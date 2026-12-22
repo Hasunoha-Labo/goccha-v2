@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TradingHouse",
+  "description": "The house of another town as a journey begins. The journey then carries what became of it.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/trading_house.schema.json"
+      ]
+    },
+    "money": {
+      "type": "integer",
+      "maximum": 1000000000,
+      "minimum": 0
+    },
+    "supplies": {
+      "description": "In the order that numbers the pieces.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Lot"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 1,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "money",
+    "supplies"
+  ],
+  "$defs": {
+    "Lot": {
+      "description": "Many of one supply, always labelled.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1
+        },
+        "item": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item",
+        "count"
+      ]
+    }
+  }
+}

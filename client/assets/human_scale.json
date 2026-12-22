@@ -1,0 +1,36 @@
+{
+  "schema": "goccha.human_scale",
+  "version": 1,
+  "reference": {
+    "actor": "actor_player_wanderer",
+    "rendered": "assets/v1/actors/actor_player_wanderer_anim.glb",
+    "standing_height": 0.84375,
+    "grasp": 0.09375,
+    "hand_width": 0.0625,
+    "torso_height": 0.25,
+    "torso_width": 0.25,
+    "shoulder_span": 0.375
+  },
+  "tolerance": 0.03,
+  "appearances": {
+    "salve": {"basis": "grasp", "multiple": 1.0, "ratio": 0.1111, "grip": true, "display": 1.5},
+    "whetstone": {"basis": "grasp", "multiple": 1.0, "ratio": 0.1111, "grip": true, "display": 2},
+    "travel_ration": {"basis": "grasp", "multiple": 1.1667, "ratio": 0.1296, "grip": true, "display": 2},
+    "repair_kit": {"basis": "grasp", "multiple": 1.6, "ratio": 0.1778, "display": 2},
+    "stone_chunk": {"basis": "grasp", "multiple": 1.2, "ratio": 0.1333, "grip": true},
+    "chitin_scrap": {"basis": "grasp", "multiple": 1.6, "ratio": 0.1778},
+    "leather_scrap": {"basis": "grasp", "multiple": 1.6, "ratio": 0.1778},
+    "scroll_identify": {"basis": "grasp", "multiple": 1.6, "ratio": 0.1778, "display": 2},
+    "parcel": {"basis": "grasp", "multiple": 1.6, "ratio": 0.1778, "anonymous": true},
+    "silver_ring": {"basis": "hand_width", "multiple": 0.5, "ratio": 0.037, "display": 3},
+    "sword": {"basis": "standing_height", "multiple": 0.5741, "ratio": 0.5741, "certified": "weapon socket on hand_r (one_hand_blade)"},
+    "spear": {"basis": "standing_height", "multiple": 1.0741, "ratio": 1.0741},
+    "vest": {"basis": "shoulder_span", "multiple": 1.1667, "ratio": 0.5185},
+    "scale_armor": {"basis": "shoulder_span", "multiple": 1.1667, "ratio": 0.5185, "certified": "shell modelled on the humanoid's cells"}
+  },
+  "sources": {
+    "item_mana_potion": {"basis": "grasp", "multiple": 1.2, "ratio": 0.1333, "grip": true, "display": 1.5},
+    "item_return_potion": {"basis": "grasp", "multiple": 1.3, "ratio": 0.1444, "grip": true, "display": 1.5},
+    "item_antidote_vial": {"basis": "grasp", "multiple": 1.2, "ratio": 0.1333, "grip": true, "display": 1.5}
+  }
+}

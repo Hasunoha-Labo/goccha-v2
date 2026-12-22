@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Shop",
+  "description": "The shop as a journey begins. The journey then carries what became of it.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/shop.schema.json"
+      ]
+    },
+    "money": {
+      "description": "All the shop can pay with, until someone buys.",
+      "type": "integer",
+      "maximum": 1000000000,
+      "minimum": 0
+    },
+    "stock": {
+      "description": "In the order that numbers the pieces. Everything here is labelled: a piece nobody has\nidentified would be a gamble at a fixed price.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Good"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 1,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "money",
+    "stock"
+  ],
+  "$defs": {
+    "Gear": {
+      "description": "One weapon or armor.",
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "labelled": {
+          "description": "Whether everyone knows what it is. Without a label it has to be appraised.",
+          "type": "boolean"
+        },
+        "material": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "worn_points": {
+          "description": "Durability already lost. Less than all of it.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item",
+        "material",
+        "worn_points",
+        "labelled"
+      ]
+    },
+    "Good": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "gear": {
+              "$ref": "#/$defs/Gear"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "gear"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "supply": {
+              "$ref": "#/$defs/Supply"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "supply"
+          ]
+        }
+      ]
+    },
+    "Supply": {
+      "description": "Several of one supply, always labelled.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "maximum": 20,
+          "minimum": 1
+        },
+        "item": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item",
+        "count"
+      ]
+    }
+  }
+}

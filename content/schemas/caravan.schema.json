@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Caravan",
+  "description": "The rules every visit follows. They hold for a whole journey, so a save names all of this.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/caravan.schema.json"
+      ]
+    },
+    "asks_permille": {
+      "description": "Of what the shop asks for a supply, what the shop pays the caravan for it.",
+      "type": "integer",
+      "maximum": 1000,
+      "minimum": 1
+    },
+    "least_stay_minutes": {
+      "description": "For how many game minutes a piece stays on the shelf before it may be taken: as long as\nwhoever sold it can count on buying it back.",
+      "type": "integer",
+      "maximum": 1440,
+      "minimum": 0
+    },
+    "pays_permille": {
+      "description": "Of what the shop asks for a piece, what the caravan pays the shop for it.",
+      "type": "integer",
+      "maximum": 1000,
+      "minimum": 1
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 1,
+      "minimum": 1
+    },
+    "visit_hours": {
+      "description": "The hours of the day, earliest first, at the first instant of which it is at the shop.",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "maximum": 23,
+        "minimum": 0
+      }
+    },
+    "visit_money": {
+      "description": "The most that one visit pays the shop.",
+      "type": "integer",
+      "maximum": 1000000,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "visit_hours",
+    "least_stay_minutes",
+    "visit_money",
+    "pays_permille",
+    "asks_permille"
+  ]
+}

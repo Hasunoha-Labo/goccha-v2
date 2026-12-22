@@ -1,0 +1,6 @@
+v1 frontier 13 3
+# Tab-separated domain rows; a resident is JSON. Both are far outside the initial view.
+item	3	38400	2560	Hidden stone	100
+resident	{"id": 4, "name": "Hidden walker", "position": {"x": 38400, "y": 2560}, "commute": null}
+move_to 4700 35328
+advance 62500

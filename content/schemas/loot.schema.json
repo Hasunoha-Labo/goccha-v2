@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Loot",
+  "description": "A roll plus the danger of the place and its depth is a quality. The quality gives a rank, and\nthe rank decides how likely the piece leaves the material its own record names and which rungs\nof the ladder it is then drawn from. With both rank chances at 0 nothing is drawn.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/loot.schema.json"
+      ]
+    },
+    "chances_permille": {
+      "$ref": "#/$defs/Chances"
+    },
+    "circulating_tier": {
+      "description": "The highest tier handed out. Higher materials are defined and skipped everywhere below.",
+      "type": "integer",
+      "maximum": 5,
+      "minimum": 0
+    },
+    "danger": {
+      "$ref": "#/$defs/Danger"
+    },
+    "first_high_rank": {
+      "description": "The first rank that takes `chances_permille.high_rank`.",
+      "type": "integer",
+      "maximum": 65535,
+      "minimum": 0
+    },
+    "ladder": {
+      "description": "Materials from the lowest rung up.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9_]+$"
+      }
+    },
+    "local_tier_distance": {
+      "description": "How many tiers a material of the place may lie from the one it replaces.",
+      "type": "integer",
+      "maximum": 5,
+      "minimum": 0
+    },
+    "places": {
+      "description": "The materials of each kind of place.",
+      "$ref": "#/$defs/Places"
+    },
+    "quality": {
+      "$ref": "#/$defs/Quality"
+    },
+    "rank_cutoffs": {
+      "description": "The least quality of each rank above 0, rising. At least one.",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "maximum": 65535,
+        "minimum": 0
+      }
+    },
+    "rungs_below_rank": {
+      "description": "How many rungs below its own a rank may still reach.",
+      "type": "integer",
+      "maximum": 65535,
+      "minimum": 0
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 1,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "circulating_tier",
+    "ladder",
+    "quality",
+    "rank_cutoffs",
+    "first_high_rank",
+    "rungs_below_rank",
+    "chances_permille",
+    "local_tier_distance",
+    "danger",
+    "places"
+  ],
+  "$defs": {
+    "Chances": {
+      "type": "object",
+      "properties": {
+        "high_rank": {
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 0
+        },
+        "local": {
+          "description": "Of a material of the place.",
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 0
+        },
+        "low_rank": {
+          "description": "Of leaving the defined material in a low rank, and in a high one.",
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 0
+        },
+        "same_tier": {
+          "description": "Of another material of the same tier.",
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "low_rank",
+        "high_rank",
+        "same_tier",
+        "local"
+      ]
+    },
+    "Danger": {
+      "description": "1 at the start of the journey and one more for each step away from it.",
+      "type": "object",
+      "properties": {
+        "highest": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "metres_per_step": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "metres_per_step",
+        "highest"
+      ]
+    },
+    "Places": {
+      "description": "None for a kind with none of its own. Weights only compare within a list.",
+      "type": "object",
+      "properties": {
+        "abandoned_mine": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Weighted"
+          }
+        },
+        "crypt": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Weighted"
+          }
+        },
+        "ruins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Weighted"
+          }
+        },
+        "watchtower": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Weighted"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "abandoned_mine",
+        "crypt",
+        "ruins",
+        "watchtower"
+      ]
+    },
+    "Quality": {
+      "type": "object",
+      "properties": {
+        "points_per_danger": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "points_per_floor": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "roll_sides": {
+          "description": "The roll is from 0 to one less than this.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "roll_sides",
+        "points_per_danger",
+        "points_per_floor"
+      ]
+    },
+    "Weighted": {
+      "type": "object",
+      "properties": {
+        "material": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "weight": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "material",
+        "weight"
+      ]
+    }
+  }
+}

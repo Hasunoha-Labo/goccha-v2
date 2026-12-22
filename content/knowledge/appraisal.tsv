@@ -1,0 +1,14 @@
+appraisal	1	1
+# intellect, dexterity, perception, magic level
+actor	11	10	10	1
+# base %, per intellect, perception threshold, per excess perception, per magic level above 1, min %, max %
+chance	40	4	10	1	4	5	95
+# base difficulty, additional difficulty for broken gear, retry ticks
+attempt	20	15	1920
+# success XP, difficulty per bonus XP, failure XP, XP per magic level, maximum magic level
+practice	8	5	0	20	10
+# body and equipped focus bonuses in percentage points
+focus	5	8
+# rank, required intellect, dexterity, magic level, total bonus in percentage points
+arcane_appraiser	1	11	10	1	12
+arcane_appraiser	2	14	12	2	24

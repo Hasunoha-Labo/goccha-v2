@@ -1,0 +1,23 @@
+[package]
+name = "goccha-sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# Reads the whole population to check that nothing is lost or doubled. For
+# goccha-lab alone: the bridge must never have it.
+audit = []
+
+[dependencies]
+hecs = "=0.11.4"
+goccha-definitions = { path = "definitions" }
+goccha-map = { path = "../map" }
+goccha-items = { path = "items" }
+goccha-residents = { path = "residents" }
+goccha-vitals = { path = "vitals" }
+serde = { version = "1", features = ["derive"] }
+postcard = { version = "1", default-features = false, features = ["alloc"] }
+crc32fast = "1"
+tempfile = { version = "3", default-features = false }

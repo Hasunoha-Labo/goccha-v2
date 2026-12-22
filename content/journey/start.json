@@ -1,0 +1,6 @@
+{
+  "$schema": "../schemas/journey_start.schema.json",
+  "version": 1,
+  "start_hour": 8,
+  "start_minute": 0
+}

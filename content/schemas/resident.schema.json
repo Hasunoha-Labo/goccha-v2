@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Resident",
+  "description": "Someone who lives in a town and what they do with a day.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/resident.schema.json"
+      ]
+    },
+    "id": {
+      "description": "Tells residents apart, here and in the world made from them.",
+      "type": "integer",
+      "maximum": 4294967295,
+      "minimum": 0
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^\\S(.*\\S)?$"
+    },
+    "schedule": {
+      "$ref": "#/$defs/Schedule"
+    },
+    "tendencies": {
+      "description": "What they tend to choose in a given situation. Undecided (#211), so the list is empty:\nits place is beside the schedule because both say how this person behaves.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Tendency"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 1,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "id",
+    "name",
+    "schedule",
+    "tendencies"
+  ],
+  "$defs": {
+    "Schedule": {
+      "description": "The daily round between home and work, in seconds of play at normal speed. The calendar's day\nis 8640 of them.",
+      "type": "object",
+      "properties": {
+        "day_seconds": {
+          "description": "From one departure to the next.",
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 1
+        },
+        "departure_seconds": {
+          "description": "From the start of the day until they leave home. Less than a day.",
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 1
+        },
+        "dwell_seconds": {
+          "description": "How long they stay at work. Less than a day.",
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 1
+        },
+        "retry_seconds": {
+          "description": "How long they wait before they try a blocked way again. Less than a day.",
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "departure_seconds",
+        "dwell_seconds",
+        "day_seconds",
+        "retry_seconds"
+      ]
+    },
+    "Tendency": {
+      "description": "Empty until the owner decides what a tendency is.",
+      "not": {}
+    }
+  }
+}

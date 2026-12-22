@@ -1,0 +1,296 @@
+{
+  "$schema": "../schemas/looks.schema.json",
+  "version": 1,
+  "records": [
+    {
+      "id": "bone",
+      "shadow": "#9c8157",
+      "base": "#b3a472",
+      "light": "#bfb58c",
+      "name": "#b3a472",
+      "metallic_percent": 0,
+      "roughness_percent": 95,
+      "glow_percent": 0
+    },
+    {
+      "id": "clay",
+      "shadow": "#733c2b",
+      "base": "#894f38",
+      "light": "#925b3b",
+      "name": "#b2755d",
+      "metallic_percent": 0,
+      "roughness_percent": 100,
+      "glow_percent": 0
+    },
+    {
+      "id": "cloth",
+      "shadow": "#7e6f5c",
+      "base": "#9a8975",
+      "light": "#a89782",
+      "name": "#9a8975",
+      "metallic_percent": 0,
+      "roughness_percent": 100,
+      "glow_percent": 0
+    },
+    {
+      "id": "leather",
+      "shadow": "#492d1b",
+      "base": "#593a26",
+      "light": "#5f422b",
+      "name": "#a07d66",
+      "metallic_percent": 0,
+      "roughness_percent": 95,
+      "glow_percent": 0
+    },
+    {
+      "id": "paper",
+      "shadow": "#b0a48f",
+      "base": "#d3cab2",
+      "light": "#e4ddcc",
+      "name": "#d3cab2",
+      "metallic_percent": 0,
+      "roughness_percent": 100,
+      "glow_percent": 0
+    },
+    {
+      "id": "salt",
+      "shadow": "#bf7e87",
+      "base": "#e59ea3",
+      "light": "#ecb5b5",
+      "name": "#e59ea3",
+      "metallic_percent": 0,
+      "roughness_percent": 95,
+      "glow_percent": 0
+    },
+    {
+      "id": "slime_jelly",
+      "shadow": "#4ba367",
+      "base": "#74c47b",
+      "light": "#9cd083",
+      "name": "#74c47b",
+      "metallic_percent": 0,
+      "roughness_percent": 95,
+      "glow_percent": 0
+    },
+    {
+      "id": "stone",
+      "shadow": "#544f47",
+      "base": "#686259",
+      "light": "#726c63",
+      "name": "#898379",
+      "metallic_percent": 0,
+      "roughness_percent": 100,
+      "glow_percent": 0
+    },
+    {
+      "id": "wood",
+      "shadow": "#775637",
+      "base": "#8d6e48",
+      "light": "#977b52",
+      "name": "#9e7e58",
+      "metallic_percent": 0,
+      "roughness_percent": 95,
+      "glow_percent": 0
+    },
+    {
+      "id": "bronze",
+      "shadow": "#5e3d01",
+      "base": "#846c2d",
+      "light": "#998546",
+      "name": "#9a8244",
+      "metallic_percent": 50,
+      "roughness_percent": 55,
+      "glow_percent": 0
+    },
+    {
+      "id": "copper",
+      "shadow": "#883d25",
+      "base": "#c17248",
+      "light": "#d09969",
+      "name": "#c17248",
+      "metallic_percent": 55,
+      "roughness_percent": 50,
+      "glow_percent": 0
+    },
+    {
+      "id": "glass",
+      "shadow": "#346e80",
+      "base": "#7fc0d0",
+      "light": "#d1f2f7",
+      "name": "#7fc0d0",
+      "metallic_percent": 25,
+      "roughness_percent": 20,
+      "glow_percent": 0
+    },
+    {
+      "id": "iron",
+      "shadow": "#6e6f6f",
+      "base": "#8e9090",
+      "light": "#a2a4a4",
+      "name": "#8e9090",
+      "metallic_percent": 50,
+      "roughness_percent": 55,
+      "glow_percent": 0
+    },
+    {
+      "id": "sulfur",
+      "shadow": "#ab9518",
+      "base": "#c0be46",
+      "light": "#cdd070",
+      "name": "#c0be46",
+      "metallic_percent": 0,
+      "roughness_percent": 95,
+      "glow_percent": 0
+    },
+    {
+      "id": "chitin",
+      "shadow": "#394e22",
+      "base": "#515f2c",
+      "light": "#62652f",
+      "name": "#7b8a56",
+      "metallic_percent": 0,
+      "roughness_percent": 95,
+      "glow_percent": 0
+    },
+    {
+      "id": "gold",
+      "shadow": "#9f5c00",
+      "base": "#d8a614",
+      "light": "#e7d372",
+      "name": "#d8a614",
+      "metallic_percent": 55,
+      "roughness_percent": 35,
+      "glow_percent": 0
+    },
+    {
+      "id": "obsidian",
+      "shadow": "#30283f",
+      "base": "#4f465e",
+      "light": "#86799c",
+      "name": "#888194",
+      "metallic_percent": 25,
+      "roughness_percent": 25,
+      "glow_percent": 0
+    },
+    {
+      "id": "silver",
+      "shadow": "#7d7f84",
+      "base": "#c5c7cd",
+      "light": "#e9ebee",
+      "name": "#c5c7cd",
+      "metallic_percent": 40,
+      "roughness_percent": 40,
+      "glow_percent": 0
+    },
+    {
+      "id": "spiritwood",
+      "shadow": "#805d8b",
+      "base": "#a274a0",
+      "light": "#ae84a5",
+      "name": "#a475a2",
+      "metallic_percent": 0,
+      "roughness_percent": 95,
+      "glow_percent": 8
+    },
+    {
+      "id": "steel",
+      "shadow": "#445679",
+      "base": "#708bb1",
+      "light": "#90a9c2",
+      "name": "#708bb1",
+      "metallic_percent": 50,
+      "roughness_percent": 40,
+      "glow_percent": 0
+    },
+    {
+      "id": "crimsonite",
+      "shadow": "#6a0012",
+      "base": "#b1243b",
+      "light": "#c65f5f",
+      "name": "#e05461",
+      "metallic_percent": 25,
+      "roughness_percent": 35,
+      "glow_percent": 30
+    },
+    {
+      "id": "cursed_iron",
+      "shadow": "#46203a",
+      "base": "#72395a",
+      "light": "#a0607f",
+      "name": "#b8769a",
+      "metallic_percent": 50,
+      "roughness_percent": 60,
+      "glow_percent": 12
+    },
+    {
+      "id": "frostcrystal",
+      "shadow": "#0f4d8f",
+      "base": "#4391d7",
+      "light": "#81c2df",
+      "name": "#4391d7",
+      "metallic_percent": 25,
+      "roughness_percent": 25,
+      "glow_percent": 30
+    },
+    {
+      "id": "mithril",
+      "shadow": "#167d70",
+      "base": "#62bfa8",
+      "light": "#a2ddc9",
+      "name": "#62bfa8",
+      "metallic_percent": 45,
+      "roughness_percent": 35,
+      "glow_percent": 0
+    },
+    {
+      "id": "adamantite",
+      "shadow": "#0b3835",
+      "base": "#2d5953",
+      "light": "#578578",
+      "name": "#608d86",
+      "metallic_percent": 60,
+      "roughness_percent": 45,
+      "glow_percent": 0
+    },
+    {
+      "id": "dragonscale",
+      "shadow": "#005533",
+      "base": "#37844c",
+      "light": "#84933b",
+      "name": "#47935a",
+      "metallic_percent": 30,
+      "roughness_percent": 40,
+      "glow_percent": 0
+    },
+    {
+      "id": "ether",
+      "shadow": "#633b99",
+      "base": "#ad7de5",
+      "light": "#ddb6f2",
+      "name": "#ad7de5",
+      "metallic_percent": 20,
+      "roughness_percent": 30,
+      "glow_percent": 50
+    },
+    {
+      "id": "stariron",
+      "shadow": "#242878",
+      "base": "#455bb2",
+      "light": "#6582be",
+      "name": "#657fd9",
+      "metallic_percent": 60,
+      "roughness_percent": 35,
+      "glow_percent": 25
+    },
+    {
+      "id": "voidglass",
+      "shadow": "#2c006b",
+      "base": "#5224a6",
+      "light": "#7747a8",
+      "name": "#8f6df1",
+      "metallic_percent": 25,
+      "roughness_percent": 20,
+      "glow_percent": 45
+    }
+  ]
+}

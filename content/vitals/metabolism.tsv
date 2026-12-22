@@ -1,0 +1,13 @@
+vitals	1	1
+protagonist	human
+species	human	32	1000	750	6
+tier	full	850	1	0	0
+tier	normal	350	1	0	0
+tier	hungry	120	0	1	0
+tier	starving	0	0	1	1
+sp_regen	2	1
+hp_regen	1	1
+deprivation	60
+burden	normal	0	0
+burden	overburdened	850	20
+burden	overloaded	1000	40

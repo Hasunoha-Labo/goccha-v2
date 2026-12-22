@@ -1,0 +1,29 @@
+[package]
+name = "goccha-definitions"
+description = "The types game definitions are written in, and the only reader of their JSON."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# Editing aids only: the JSON Schemas and the formatter. Never on in the game.
+schema = ["dep:schemars"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_path_to_error = "0.1"
+schemars = { version = "1.2", optional = true }
+
+[[bin]]
+name = "definitions"
+path = "src/main.rs"
+required-features = ["schema"]
+
+[[test]]
+name = "shipped"
+required-features = ["schema"]
+
+[dev-dependencies]
+tempfile = { version = "3", default-features = false }

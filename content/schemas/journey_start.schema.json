@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "JourneyStart",
+  "description": "The time of day at which a new journey begins, on day 1 of month 1 of year 1. Only journeys\nbegun after an edit follow it: a saved one keeps its own time.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/journey_start.schema.json"
+      ]
+    },
+    "start_hour": {
+      "type": "integer",
+      "maximum": 23,
+      "minimum": 0
+    },
+    "start_minute": {
+      "type": "integer",
+      "maximum": 59,
+      "minimum": 0
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 1,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "start_hour",
+    "start_minute"
+  ]
+}

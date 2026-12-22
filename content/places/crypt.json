@@ -1,0 +1,268 @@
+{
+  "$schema": "../schemas/place.schema.json",
+  "version": 1,
+  "kind": "crypt",
+  "dig": "rows",
+  "mouth": {
+    "flight": {
+      "most_voxels": 80
+    }
+  },
+  "drop_voxels": 40,
+  "den": {
+    "most_creatures": 5,
+    "most_sight_units": 4096
+  },
+  "plans": [
+    {
+      "storeys": 2,
+      "weight": 1,
+      "below": [
+        [
+          "town",
+          "old"
+        ],
+        [
+          "first"
+        ]
+      ],
+      "above": []
+    },
+    {
+      "storeys": 3,
+      "weight": 2,
+      "below": [
+        [
+          "town"
+        ],
+        [
+          "old"
+        ],
+        [
+          "first"
+        ]
+      ],
+      "above": []
+    }
+  ],
+  "floors": [
+    {
+      "id": "town",
+      "counted": true,
+      "over": null,
+      "rooms": [
+        "shrine",
+        "keepers_room",
+        "family_tomb",
+        "old_stair"
+      ]
+    },
+    {
+      "id": "old",
+      "counted": true,
+      "over": null,
+      "rooms": [
+        "bier_turn",
+        "family_tomb",
+        "grave_goods",
+        "water_gallery",
+        "oldest_row",
+        "sealed_mouth"
+      ]
+    },
+    {
+      "id": "first",
+      "counted": true,
+      "over": {
+        "drop_voxels": 64,
+        "why": "1人の大きな墓だけ、天井を高く掘った"
+      },
+      "rooms": [
+        "below_the_seal",
+        "round_walk",
+        "tomb",
+        "followers_grave",
+        "offering_room"
+      ]
+    }
+  ],
+  "rooms": [
+    {
+      "id": "shrine",
+      "why": "下へ行く前に灯をともして祈った",
+      "beside": null,
+      "keeps": "供え物の箱",
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "keepers_room",
+      "why": "掃き、灯を替える人が道具を置いた",
+      "beside": null,
+      "keeps": "墓守の持ち物",
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "family_tomb",
+      "why": "一つの家が隣り合って眠るために買い足した",
+      "beside": null,
+      "keeps": "家の供え物",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "old_stair",
+      "why": "昔の墓へ下りる。ふだんは閉めてある",
+      "beside": null,
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": "通り抜けるだけで、物を置いた人はいない",
+      "entered": true
+    },
+    {
+      "id": "bier_turn",
+      "why": "下ろした棺の向きを変えた",
+      "beside": null,
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": "通り抜けるだけで、物を置いた人はいない",
+      "entered": true
+    },
+    {
+      "id": "grave_goods",
+      "why": "身分のある1人を持ち物と一緒に納めた",
+      "beside": null,
+      "keeps": "副葬品",
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "water_gallery",
+      "why": "水が入り、ここから使うのをやめた",
+      "beside": null,
+      "keeps": "水に残された棺",
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "oldest_row",
+      "why": "名前を書く習わしが始まる前の列",
+      "beside": null,
+      "keeps": null,
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "sealed_mouth",
+      "why": "前からあった墓へ通じる口を、石で閉じていた",
+      "beside": "oldest_row",
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": {
+        "why": "前からあった墓を開けないよう、石で封をした",
+        "way_on": true
+      },
+      "empty": "通り抜けるだけで、物を置いた人はいない",
+      "entered": true
+    },
+    {
+      "id": "below_the_seal",
+      "why": "上の封を抜けた所",
+      "beside": null,
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": "通り抜けるだけで、物を置いた人はいない",
+      "entered": true
+    },
+    {
+      "id": "round_walk",
+      "why": "列を作って墓を一回りした",
+      "beside": null,
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "tomb",
+      "why": "ただ1人の大きな墓",
+      "beside": "round_walk",
+      "keeps": "墓の主の物",
+      "den": false,
+      "goal": true,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "followers_grave",
+      "why": "主と一緒に葬られた",
+      "beside": "round_walk",
+      "keeps": "供の持ち物",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "offering_room",
+      "why": "墓のまわりに供え物を納めた",
+      "beside": "round_walk",
+      "keeps": "供物",
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    }
+  ],
+  "ways": [
+    {
+      "from": "old",
+      "to": null,
+      "by": [
+        {
+          "form": "level",
+          "why": "水を丘の外へ抜いた"
+        },
+        {
+          "form": "ramp",
+          "why": "水を丘の外へ抜いた"
+        },
+        {
+          "form": "shaft",
+          "why": "水を汲み上げるために掘った"
+        }
+      ]
+    }
+  ]
+}

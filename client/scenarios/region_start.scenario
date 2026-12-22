@@ -1,0 +1,4 @@
+# The first item is distant. Only the one at the departure point is visible.
+v1 region 7 64 0
+item	1	512	512	Hidden stone	100
+item	2	66048	53760	Pebble	20

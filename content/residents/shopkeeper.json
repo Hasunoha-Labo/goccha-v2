@@ -1,0 +1,13 @@
+{
+  "$schema": "../schemas/resident.schema.json",
+  "version": 1,
+  "id": 1,
+  "name": "ミナ",
+  "schedule": {
+    "departure_seconds": 1,
+    "dwell_seconds": 8520,
+    "day_seconds": 8640,
+    "retry_seconds": 1
+  },
+  "tendencies": []
+}

@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Rescue",
+  "description": "What being carried back to the town costs a traveller who has fallen.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/rescue.schema.json"
+      ]
+    },
+    "asleep_minutes": {
+      "description": "Game minutes from the fall to the waking.",
+      "type": "integer",
+      "maximum": 1440,
+      "minimum": 1
+    },
+    "left_permille": {
+      "description": "How much of the bag stays where the traveller fell, in thousandths of its entries and\nrounded down. A pile of one thing is one entry. What is worn is not in the bag.",
+      "type": "integer",
+      "maximum": 1000,
+      "minimum": 0
+    },
+    "paid_permille": {
+      "description": "How much of the traveller's money goes to whoever carried it to the town, in thousandths\nand rounded down.",
+      "type": "integer",
+      "maximum": 1000,
+      "minimum": 0
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 2,
+      "minimum": 2
+    },
+    "waking": {
+      "$ref": "#/$defs/Waking"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "asleep_minutes",
+    "left_permille",
+    "paid_permille",
+    "waking"
+  ],
+  "$defs": {
+    "Waking": {
+      "description": "The body that wakes.",
+      "type": "object",
+      "properties": {
+        "hp_permille": {
+          "description": "Of the most it can have, never less than one point.",
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1
+        },
+        "least_satiety_points": {
+          "description": "A hungrier body is fed up to this, so that hunger does not fell it again at once.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "sp_permille": {
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "hp_permille",
+        "sp_permille",
+        "least_satiety_points"
+      ]
+    }
+  }
+}

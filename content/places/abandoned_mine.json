@@ -1,0 +1,278 @@
+{
+  "$schema": "../schemas/place.schema.json",
+  "version": 1,
+  "kind": "abandoned_mine",
+  "dig": "vein",
+  "mouth": {
+    "ramp": {
+      "most_voxels": 64
+    }
+  },
+  "drop_voxels": 40,
+  "den": {
+    "most_creatures": 5,
+    "most_sight_units": 4096
+  },
+  "plans": [
+    {
+      "storeys": 2,
+      "weight": 2,
+      "below": [
+        [
+          "mouth",
+          "spent"
+        ],
+        [
+          "haste",
+          "boarded_face"
+        ]
+      ],
+      "above": []
+    },
+    {
+      "storeys": 3,
+      "weight": 4,
+      "below": [
+        [
+          "mouth"
+        ],
+        [
+          "spent"
+        ],
+        [
+          "haste",
+          "boarded_face"
+        ]
+      ],
+      "above": []
+    },
+    {
+      "storeys": 4,
+      "weight": 4,
+      "below": [
+        [
+          "mouth"
+        ],
+        [
+          "spent"
+        ],
+        [
+          "haste"
+        ],
+        [
+          "face"
+        ]
+      ],
+      "above": []
+    }
+  ],
+  "floors": [
+    {
+      "id": "mouth",
+      "counted": true,
+      "over": null,
+      "rooms": [
+        "sorting_floor",
+        "tool_store",
+        "foremans_desk"
+      ]
+    },
+    {
+      "id": "spent",
+      "counted": true,
+      "over": {
+        "drop_voxels": 64,
+        "why": "鉱石を上まで掘り取り、天井が高く残った"
+      },
+      "rooms": [
+        "spent_vein",
+        "side_face"
+      ]
+    },
+    {
+      "id": "haste",
+      "counted": true,
+      "over": null,
+      "rooms": [
+        "hasty_face",
+        "coat_room",
+        "flooded_end",
+        "fallen_stretch"
+      ]
+    },
+    {
+      "id": "face",
+      "counted": true,
+      "over": null,
+      "rooms": [
+        "shaft_foot",
+        "last_face"
+      ]
+    },
+    {
+      "id": "boarded_face",
+      "counted": true,
+      "over": null,
+      "rooms": [
+        "boarded_last_face"
+      ]
+    }
+  ],
+  "rooms": [
+    {
+      "id": "sorting_floor",
+      "why": "鉱石と石くずを分けた",
+      "beside": null,
+      "keeps": "選り分けた鉱石",
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "tool_store",
+      "why": "道具を掛け、仕舞いに持ち出した",
+      "beside": "sorting_floor",
+      "keeps": "残した道具",
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "foremans_desk",
+      "why": "下りる人と上がる人を数えた",
+      "beside": null,
+      "keeps": "賃金の箱",
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "spent_vein",
+      "why": "鉱石をすべて出した。石の柱は天井のために残した",
+      "beside": null,
+      "keeps": "拾い残した鉱石",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "side_face",
+      "why": "枝の細い脈や、断層の先を追った",
+      "beside": null,
+      "keeps": "置き忘れた品",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "hasty_face",
+      "why": "人を分けて、いちどに何か所も掘った",
+      "beside": null,
+      "keeps": "置いていった荷",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "coat_room",
+      "why": "上着を脱いで仕事に行った",
+      "beside": null,
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "flooded_end",
+      "why": "掘った先から水と悪い空気が出て、やめた",
+      "beside": null,
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "fallen_stretch",
+      "why": "支えの間を空けすぎて天井が落ちた",
+      "beside": null,
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": false
+    },
+    {
+      "id": "shaft_foot",
+      "why": "脈の真ん中に下りたが、鉱石に手を付けなかった",
+      "beside": null,
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": "通り抜けるだけで、物を置いた人はいない",
+      "entered": true
+    },
+    {
+      "id": "last_face",
+      "why": "壁に突き当たり、横へ掘り広げた",
+      "beside": null,
+      "keeps": "抜いた石の奥の物",
+      "den": false,
+      "goal": true,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "boarded_last_face",
+      "why": "壁に突き当たり、横へ掘り広げた",
+      "beside": null,
+      "keeps": "抜いた石の奥の物",
+      "den": false,
+      "goal": true,
+      "gate": {
+        "why": "先へ行けないように板を打った",
+        "way_on": false
+      },
+      "empty": null,
+      "entered": true
+    }
+  ],
+  "ways": [
+    {
+      "from": "haste",
+      "to": null,
+      "by": [
+        {
+          "form": "level",
+          "why": "風を通し、近道に使った"
+        },
+        {
+          "form": "ramp",
+          "why": "風を通し、近道に使った"
+        },
+        {
+          "form": "shaft",
+          "why": "風を通すために掘り抜いた"
+        }
+      ]
+    }
+  ]
+}

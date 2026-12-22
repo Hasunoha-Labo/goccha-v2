@@ -1,0 +1,27 @@
+{
+  "$schema": "../schemas/trading_house.schema.json",
+  "version": 1,
+  "money": 100000,
+  "supplies": [
+    {
+      "item": "travel_ration",
+      "count": 36
+    },
+    {
+      "item": "salve",
+      "count": 36
+    },
+    {
+      "item": "whetstone",
+      "count": 24
+    },
+    {
+      "item": "repair_kit",
+      "count": 24
+    },
+    {
+      "item": "scroll_identify",
+      "count": 24
+    }
+  ]
+}

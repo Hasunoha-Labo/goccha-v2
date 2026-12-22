@@ -1,0 +1,25 @@
+{
+  "$schema": "../schemas/dwellers.schema.json",
+  "version": 1,
+  "places": {
+    "abandoned_mine": [
+      {
+        "enemy": "cave_bat",
+        "count": 3
+      }
+    ],
+    "crypt": [
+      {
+        "enemy": "cave_bat",
+        "count": 5
+      }
+    ],
+    "ruins": [
+      {
+        "enemy": "cave_bat",
+        "count": 4
+      }
+    ],
+    "watchtower": []
+  }
+}

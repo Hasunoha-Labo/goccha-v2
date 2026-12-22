@@ -1,0 +1,12 @@
+{
+  "$schema": "../schemas/rescue.schema.json",
+  "version": 2,
+  "asleep_minutes": 120,
+  "left_permille": 1000,
+  "paid_permille": 50,
+  "waking": {
+    "hp_permille": 500,
+    "sp_permille": 1000,
+    "least_satiety_points": 350
+  }
+}

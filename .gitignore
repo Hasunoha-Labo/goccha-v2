@@ -1,0 +1,10 @@
+/target/
+/client/.godot/
+/client/bin/
+.DS_Store
+__pycache__/
+*.pyc
+/build/
+.ruff_cache/
+.venv/
+.uv-cache/

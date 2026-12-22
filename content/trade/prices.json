@@ -1,0 +1,186 @@
+{
+  "$schema": "../schemas/prices.schema.json",
+  "version": 3,
+  "shop_asks_permille": 1000,
+  "shop_pays_permille": 500,
+  "worn_out_permille": 500,
+  "unidentified_permille": 500,
+  "items": [
+    {
+      "item": "sword",
+      "worth_money": 240
+    },
+    {
+      "item": "spear",
+      "worth_money": 120
+    },
+    {
+      "item": "scale_armor",
+      "worth_money": 480
+    },
+    {
+      "item": "vest",
+      "worth_money": 240
+    },
+    {
+      "item": "salve",
+      "worth_money": 12
+    },
+    {
+      "item": "whetstone",
+      "worth_money": 16
+    },
+    {
+      "item": "repair_kit",
+      "worth_money": 32
+    },
+    {
+      "item": "scroll_identify",
+      "worth_money": 40
+    },
+    {
+      "item": "travel_ration",
+      "worth_money": 10
+    },
+    {
+      "item": "chitin_scrap",
+      "worth_money": 21
+    },
+    {
+      "item": "leather_scrap",
+      "worth_money": 13
+    }
+  ],
+  "materials": [
+    {
+      "material": "bone",
+      "weapon_permille": 756,
+      "armor_permille": 676
+    },
+    {
+      "material": "clay",
+      "weapon_permille": 557,
+      "armor_permille": 756
+    },
+    {
+      "material": "cloth",
+      "weapon_permille": 636,
+      "armor_permille": 716
+    },
+    {
+      "material": "leather",
+      "weapon_permille": 676,
+      "armor_permille": 795
+    },
+    {
+      "material": "paper",
+      "weapon_permille": 437,
+      "armor_permille": 398
+    },
+    {
+      "material": "salt",
+      "weapon_permille": 596,
+      "armor_permille": 636
+    },
+    {
+      "material": "slime_jelly",
+      "weapon_permille": 477,
+      "armor_permille": 636
+    },
+    {
+      "material": "stone",
+      "weapon_permille": 716,
+      "armor_permille": 954
+    },
+    {
+      "material": "wood",
+      "weapon_permille": 636,
+      "armor_permille": 676
+    },
+    {
+      "material": "bronze",
+      "weapon_permille": 950,
+      "armor_permille": 1000
+    },
+    {
+      "material": "copper",
+      "weapon_permille": 900,
+      "armor_permille": 900
+    },
+    {
+      "material": "glass",
+      "weapon_permille": 1150,
+      "armor_permille": 600
+    },
+    {
+      "material": "iron",
+      "weapon_permille": 1000,
+      "armor_permille": 1000
+    },
+    {
+      "material": "sulfur",
+      "weapon_permille": 850,
+      "armor_permille": 700
+    },
+    {
+      "material": "chitin",
+      "weapon_permille": 3528,
+      "armor_permille": 4085
+    },
+    {
+      "material": "gold",
+      "weapon_permille": 6000,
+      "armor_permille": 6000
+    },
+    {
+      "material": "obsidian",
+      "weapon_permille": 4828,
+      "armor_permille": 3714
+    },
+    {
+      "material": "silver",
+      "weapon_permille": 3714,
+      "armor_permille": 3714
+    },
+    {
+      "material": "spiritwood",
+      "weapon_permille": 3342,
+      "armor_permille": 3342
+    },
+    {
+      "material": "steel",
+      "weapon_permille": 4271,
+      "armor_permille": 4271
+    },
+    {
+      "material": "crimsonite",
+      "weapon_permille": 17740,
+      "armor_permille": 14350
+    },
+    {
+      "material": "cursed_iron",
+      "weapon_permille": 19054,
+      "armor_permille": 15717
+    },
+    {
+      "material": "frostcrystal",
+      "weapon_permille": 15112,
+      "armor_permille": 12983
+    },
+    {
+      "material": "mithril",
+      "weapon_permille": 17084,
+      "armor_permille": 17084
+    }
+  ],
+  "finds": [
+    {
+      "find": "stone_chunk",
+      "worth_money": 7
+    },
+    {
+      "find": "silver_ring",
+      "worth_money": 120
+    }
+  ]
+}

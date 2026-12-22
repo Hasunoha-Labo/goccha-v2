@@ -1,0 +1,13 @@
+[package]
+name = "goccha-bridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+goccha-sim = { path = "../sim" }
+godot = { version = "=0.5.6", default-features = false, features = ["api-4-7"] }

@@ -1,0 +1,17 @@
+// Upper parts of walls that are seen through, or on their way to or from it.
+shader_type spatial;
+render_mode depth_draw_never;
+#define MELTING
+#include "res://explore/cave/wall.gdshaderinc"
+#include "res://explore/cave/wall_skin.gdshaderinc"
+#include "res://explore/cave/wall_melt.gdshaderinc"
+
+void fragment() {
+	NORMAL = flat_normal(VERTEX, VIEW);
+	float dark = dark_on_wall(world.xz);
+	ALBEDO = skin(world, (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz) * (1.0 - dark);
+	EMISSION = dark_colour * dark;
+	ROUGHNESS = 0.95;
+	SPECULAR = 0.25 * (1.0 - dark);
+	ALPHA = upper(world.xz, own);
+}

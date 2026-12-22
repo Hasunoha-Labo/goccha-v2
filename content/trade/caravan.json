@@ -1,0 +1,12 @@
+{
+  "$schema": "../schemas/caravan.schema.json",
+  "version": 1,
+  "visit_hours": [
+    6,
+    18
+  ],
+  "least_stay_minutes": 180,
+  "visit_money": 5000,
+  "pays_permille": 600,
+  "asks_permille": 500
+}

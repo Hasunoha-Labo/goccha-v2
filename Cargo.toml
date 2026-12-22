@@ -1,0 +1,25 @@
+[workspace]
+members = ["crates/sim", "crates/bridge", "crates/lab", "crates/map", "crates/sim/definitions", "crates/sim/items", "crates/sim/residents", "crates/sim/vitals"]
+default-members = ["crates/sim"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+# Keep full symbols for our crates and reduce external binding artifacts.
+[profile.dev.package."*"]
+debug = 0
+
+# New journeys verify routes across the whole region. Keep the simulation
+# and its ECS at the same settings in the bridge and the inheriting test profile.
+[profile.dev.package.goccha-sim]
+opt-level = 2
+
+[profile.dev.package.goccha-map]
+opt-level = 2
+
+[profile.dev.package.hecs]
+opt-level = 2

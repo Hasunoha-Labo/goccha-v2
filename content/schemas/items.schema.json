@@ -1,0 +1,393 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Items",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/items.schema.json"
+      ]
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Item"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 2,
+      "minimum": 2
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "records"
+  ],
+  "$defs": {
+    "Armor": {
+      "description": "Worn and made of a material, which changes its weight and protection.",
+      "type": "object",
+      "properties": {
+        "bag_size": {
+          "$ref": "#/$defs/BagSize"
+        },
+        "durability_points": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "protection_points": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "slot": {
+          "$ref": "#/$defs/Slot"
+        },
+        "wear_points_per_blow": {
+          "description": "Lost each time a blow reaches the wearer, whether or not it hurts.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "slot",
+        "bag_size",
+        "durability_points",
+        "wear_points_per_blow",
+        "protection_points"
+      ]
+    },
+    "BagSize": {
+      "description": "The cells of the bag a piece lies on before it is turned.",
+      "type": "object",
+      "properties": {
+        "height_cells": {
+          "type": "integer",
+          "maximum": 4,
+          "minimum": 1
+        },
+        "width_cells": {
+          "type": "integer",
+          "maximum": 8,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "width_cells",
+        "height_cells"
+      ]
+    },
+    "Eat": {
+      "type": "object",
+      "properties": {
+        "hp_points": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "satiety_points": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "sp_points": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "satiety_points",
+        "hp_points",
+        "sp_points"
+      ]
+    },
+    "Effect": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "heal": {
+              "$ref": "#/$defs/Heal"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "heal"
+          ]
+        },
+        {
+          "description": "Repairs the weapon in the hand.",
+          "type": "object",
+          "properties": {
+            "mend": {
+              "$ref": "#/$defs/Mend"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "mend"
+          ]
+        },
+        {
+          "description": "Repairs one chosen piece of gear, worn or in the bag.",
+          "type": "object",
+          "properties": {
+            "repair": {
+              "$ref": "#/$defs/Repair"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "repair"
+          ]
+        },
+        {
+          "description": "Reveals one carried piece.",
+          "type": "string",
+          "const": "identify"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "eat": {
+              "$ref": "#/$defs/Eat"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "eat"
+          ]
+        }
+      ]
+    },
+    "Heal": {
+      "type": "object",
+      "properties": {
+        "hp_points": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "hp_points"
+      ]
+    },
+    "Item": {
+      "type": "object",
+      "properties": {
+        "base_weight_grams": {
+          "description": "Of one piece. What a weapon or an armor weighs is this times its material's\n`multipliers_permille.weight`; anything else weighs exactly this.",
+          "type": "integer",
+          "maximum": 65536999,
+          "minimum": 1
+        },
+        "id": {
+          "description": "Also names its picture.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^\\S(.*\\S)?$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "base_weight_grams",
+        "kind"
+      ]
+    },
+    "Kind": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "weapon": {
+              "$ref": "#/$defs/Weapon"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "weapon"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "armor": {
+              "$ref": "#/$defs/Armor"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "armor"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "supply": {
+              "$ref": "#/$defs/Supply"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "supply"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "resource": {
+              "$ref": "#/$defs/Resource"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "resource"
+          ]
+        }
+      ]
+    },
+    "Mend": {
+      "type": "object",
+      "properties": {
+        "durability_points": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "durability_points"
+      ]
+    },
+    "Repair": {
+      "type": "object",
+      "properties": {
+        "up_to_permille": {
+          "description": "The share of a whole piece's durability it brings one up to.",
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "up_to_permille"
+      ]
+    },
+    "Resource": {
+      "description": "What other things are made of. Stacked like a supply, but it does nothing by itself.",
+      "type": "object",
+      "properties": {
+        "stack_limit": {
+          "type": "integer",
+          "maximum": 20,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "stack_limit"
+      ]
+    },
+    "Slot": {
+      "type": "string",
+      "enum": [
+        "body",
+        "head"
+      ]
+    },
+    "Supply": {
+      "description": "Used up, and stacked in one cell of the bag.",
+      "type": "object",
+      "properties": {
+        "effect": {
+          "$ref": "#/$defs/Effect"
+        },
+        "stack_limit": {
+          "type": "integer",
+          "maximum": 20,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "stack_limit",
+        "effect"
+      ]
+    },
+    "Weapon": {
+      "description": "Held in the hand and made of a material, which changes its weight and attack.",
+      "type": "object",
+      "properties": {
+        "attack_points": {
+          "description": "Added to the wielder's own.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "bag_size": {
+          "$ref": "#/$defs/BagSize"
+        },
+        "durability_points": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "reach_units": {
+          "description": "From the middle of one body to the middle of the other, struck as 328 wide to each side; a\nwider or narrower one by the difference farther or nearer. 1024 to a metre.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "recovery_ticks": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "wear_points_per_blow": {
+          "description": "Lost each time a blow with it reaches a body.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "windup_ticks": {
+          "description": "64 to a second.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "bag_size",
+        "durability_points",
+        "wear_points_per_blow",
+        "attack_points",
+        "reach_units",
+        "windup_ticks",
+        "recovery_ticks"
+      ]
+    }
+  }
+}

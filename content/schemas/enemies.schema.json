@@ -1,0 +1,314 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Enemies",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/enemies.schema.json"
+      ]
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Enemy"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 4,
+      "minimum": 4
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "records"
+  ],
+  "$defs": {
+    "Attack": {
+      "type": "object",
+      "properties": {
+        "contact": {
+          "$ref": "#/$defs/Contact"
+        },
+        "power_points": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "reach_units": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "recovery_ticks": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "windup_ticks": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "power_points",
+        "reach_units",
+        "windup_ticks",
+        "recovery_ticks",
+        "contact"
+      ]
+    },
+    "Body": {
+      "description": "How large it is, asked for three things apart. A flyer may be small to a blow and still need\nroom for its wings.",
+      "type": "object",
+      "properties": {
+        "stops_traveller": {
+          "description": "Whether it and the traveller stand in each other's way. If not, they pass through.",
+          "type": "boolean"
+        },
+        "struck_radius_units": {
+          "description": "Half the width a blow finds. A weapon's reach is given for a body of 328, and is longer or\nshorter by the difference. At most a tile, for a blow asks whether the middle is in sight.",
+          "type": "integer",
+          "maximum": 1024,
+          "minimum": 1
+        },
+        "walk_radius_units": {
+          "description": "Half the width it walks with, between walls and up to whom it meets. At most the\ntraveller's, 328: no way is planned or dug for anyone wider.",
+          "type": "integer",
+          "maximum": 328,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "walk_radius_units",
+        "struck_radius_units",
+        "stops_traveller"
+      ]
+    },
+    "Contact": {
+      "description": "What strikes, a horn or a pair of fangs, along the heading it committed to and within its reach.\nLengths and widths are to the middle of a body as wide as the traveller.\nIt is `near_half_width_units` to each side up to `near_units` ahead, then narrows to the far one.",
+      "type": "object",
+      "properties": {
+        "far_half_width_units": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "far_units": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "near_half_width_units": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "near_units": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "near_units",
+        "near_half_width_units",
+        "far_units",
+        "far_half_width_units"
+      ]
+    },
+    "Enemy": {
+      "description": "Lengths are in units, 1024 to a metre, and times in ticks, 64 to a second.",
+      "type": "object",
+      "properties": {
+        "attack": {
+          "$ref": "#/$defs/Attack"
+        },
+        "body": {
+          "$ref": "#/$defs/Body"
+        },
+        "gear": {
+          "description": "`null` for a body that wears nothing.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Gear"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hp_points": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "id": {
+          "description": "Also names its figure. `player` is taken.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "innate_protection_points": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        "pursuit": {
+          "$ref": "#/$defs/Pursuit"
+        },
+        "ram": {
+          "description": "`null` for one that never charges.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Ram"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "remains": {
+          "description": "`null` for a body that is of no use to anyone.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Remains"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "body",
+        "hp_points",
+        "innate_protection_points",
+        "gear",
+        "remains",
+        "attack",
+        "pursuit",
+        "ram"
+      ]
+    },
+    "Gear": {
+      "description": "What it wears. Loot may draw another material by the place it lives in.",
+      "type": "object",
+      "properties": {
+        "item": {
+          "description": "The id of an armor for the body.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "material": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item",
+        "material"
+      ]
+    },
+    "Pursuit": {
+      "type": "object",
+      "properties": {
+        "sight_units": {
+          "description": "How near its post an intruder is noticed.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "speed_permille": {
+          "description": "Of the walking speed.",
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sight_units",
+        "speed_permille"
+      ]
+    },
+    "Ram": {
+      "description": "The charge at the end of its windup, on the heading it committed to.",
+      "type": "object",
+      "properties": {
+        "duration_ticks": {
+          "description": "The last part of the windup, and less than all of it.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "far_units": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "near_units": {
+          "description": "The nearest and farthest it charges from. Beyond its reach and within its sight.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "speed_mm_per_second": {
+          "description": "At most what a walking body may move at.",
+          "type": "integer",
+          "maximum": 43500,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "near_units",
+        "far_units",
+        "speed_mm_per_second",
+        "duration_ticks"
+      ]
+    },
+    "Remains": {
+      "description": "What is found in the body once it has fallen: from `least_count` to `most_count` pieces, settled\nfor each one as the journey begins.",
+      "type": "object",
+      "properties": {
+        "item": {
+          "description": "The id of a resource, of which one stack holds all the pieces.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "least_count": {
+          "type": "integer",
+          "maximum": 20,
+          "minimum": 1
+        },
+        "most_count": {
+          "type": "integer",
+          "maximum": 20,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item",
+        "least_count",
+        "most_count"
+      ]
+    }
+  }
+}

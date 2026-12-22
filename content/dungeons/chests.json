@@ -1,0 +1,74 @@
+{
+  "$schema": "../schemas/chests.schema.json",
+  "version": 1,
+  "per_dungeon": [
+    {
+      "chests": 1,
+      "weight": 3
+    },
+    {
+      "chests": 2,
+      "weight": 1
+    }
+  ],
+  "contents": {
+    "gear": {
+      "count": 1,
+      "scarce": {
+        "from_tier": 3,
+        "kept_permille": 350
+      },
+      "kinds": [
+        {
+          "item": "sword",
+          "material": "iron",
+          "weight": 1
+        },
+        {
+          "item": "spear",
+          "material": "iron",
+          "weight": 1
+        },
+        {
+          "item": "scale_armor",
+          "material": "iron",
+          "weight": 1
+        },
+        {
+          "item": "vest",
+          "material": "iron",
+          "weight": 1
+        }
+      ]
+    },
+    "supplies": {
+      "count": 1,
+      "kinds": [
+        {
+          "item": "salve",
+          "weight": 3,
+          "at_least": 1,
+          "at_most": 3
+        },
+        {
+          "item": "travel_ration",
+          "weight": 3,
+          "at_least": 1,
+          "at_most": 3
+        },
+        {
+          "item": "whetstone",
+          "weight": 2,
+          "at_least": 1,
+          "at_most": 3
+        },
+        {
+          "item": "scroll_identify",
+          "weight": 2,
+          "at_least": 1,
+          "at_most": 3
+        }
+      ]
+    }
+  }
+}

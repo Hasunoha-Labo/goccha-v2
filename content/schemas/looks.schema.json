@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Looks",
+  "description": "One for each material of `materials.json`, and no other.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/looks.schema.json"
+      ]
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Look"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 1,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "records"
+  ],
+  "$defs": {
+    "Look": {
+      "description": "The picture of a piece, its model and its name all take their colours from here. One its holder\nhas not identified is drawn alike whatever it is made of.",
+      "type": "object",
+      "properties": {
+        "base": {
+          "description": "The colour of what a model marks in middle grey, most of the piece.",
+          "type": "string",
+          "format": "color-hex",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "glow_percent": {
+          "description": "How much of its own colour it gives off in the dark.",
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "id": {
+          "description": "The `id` of the material.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "light": {
+          "description": "The colour of what a model marks in light grey.",
+          "type": "string",
+          "format": "color-hex",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "metallic_percent": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "name": {
+          "description": "The colour the name of a piece is written in, light enough to read on a dark window.",
+          "type": "string",
+          "format": "color-hex",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "roughness_percent": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "shadow": {
+          "description": "The colour of what a model marks in dark grey. A grey between two of the three takes a\ncolour between theirs.",
+          "type": "string",
+          "format": "color-hex",
+          "pattern": "^#[0-9a-f]{6}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "shadow",
+        "base",
+        "light",
+        "name",
+        "metallic_percent",
+        "roughness_percent",
+        "glow_percent"
+      ]
+    }
+  }
+}

@@ -1,0 +1,47 @@
+# goccha-v2
+
+[English](README.md) · 日本語 · [World Studio](https://github.com/Hasunoha-Labo/world-studio/blob/main/README.ja.md)
+
+goccha-v2は**世界モデルを備えたボクセルシミュレーションアドベンチャー**です。現在は開発中で、シードから生成した地方を町外れから歩いて探索できます。地形とそこに暮らす人々の行動が影響し合い、時間とともに変化する世界を目指しています。
+
+ここでいう世界モデルはゲームの世界そのものをシミュレートする仕組みです。Rustでエンティティ・コンポーネント・システム（ECS）を使って世界の状態を更新し、プレイヤーが観測できるものをGodotで描画します。画面を使わずにテストするときも、プレイヤーが町を歩くときも、同じ規則で世界が動きます。
+
+## ゲームの起動
+
+Appleシリコン搭載のMacか、x86-64のLinuxを使います。Git、rustup、Python 3.11以降、curl、Cリンカーを用意してください。macOSではXcode Command Line Toolsを使います。Rustのバージョンは設定ファイルで1.94.0に指定しています。
+
+```sh
+git clone https://github.com/Hasunoha-Labo/goccha-v2.git
+cd goccha-v2
+python3 tools/godot.py setup
+python3 tools/godot.py run
+```
+
+`setup` はGodot 4.8の安定版をダウンロードしてファイルを検証します。手元にある場合は実行ファイルのパスを環境変数 `GODOT_BIN` に指定してください。`run` はRustとGodotをつなぐライブラリをビルドし、素材を読み込んでタイトル画面を開きます。新しい旅を選ぶと探索を始められます。画面は日本語です。
+
+## 町の住人の行動を追う
+
+[住人の予定を管理するコード](crates/sim/residents/src/lib.rs) は出発時刻になると、次の目的地への移動を要求します。住人を実際に動かすのは別の処理です。[予定を中断するテスト](crates/sim/src/explore/world/routine.rs) では、足止めされたり、その場を追われたりした住人の行動を確かめます。
+
+| ディレクトリ | 役割 |
+| --- | --- |
+| [crates/map](crates/map/) | シードから地方を生成します。 |
+| [crates/sim](crates/sim/) | 住人、アイテム、戦闘、保存する世界の状態を更新します。 |
+| [content](content/) | 住人やダンジョンの中身など、ゲームのデータを定義します。 |
+| [crates/bridge](crates/bridge/) | GDExtensionでRustとGodotをつなぎます。 |
+| [client](client/) | 世界の描画、キャラクターの動き、入力を扱います。 |
+
+## シミュレーションと画面のテスト
+
+```sh
+cargo test --locked -p goccha-sim --lib
+python3 tools/godot.py smoke felled_on_stairs
+```
+
+最初のコマンドにGodotは不要です。次のコマンドでは、探索画面でキャラクターが階段に倒れたときに体や装備がどう止まるかを調べます。この場面のテストに成功すると `GOCCHA_TEST_OK` と表示されます。
+
+## 公開範囲と素材
+
+開発時のコミット `681b82ce` をもとに、実行に使うコード、ゲームのデータ、素材、テストを収録しました。内部のビルド環境や素材の制作ツールは含みません。[音声の出典](client/assets/v1/audio/LICENSES.md)、[フォントの利用条件](client/assets/v1/fonts/LICENSES.txt)、[M PLUSのライセンス](client/assets/OFL.txt) もご覧ください。
+
+[住人の予定だけを試す](https://github.com/Hasunoha-Labo/research/blob/main/goccha-v2/README.ja.md) · [ハスノハLabo](https://github.com/Hasunoha-Labo)

@@ -1,0 +1,702 @@
+{
+  "$schema": "../schemas/materials.schema.json",
+  "version": 1,
+  "records": [
+    {
+      "id": "bone",
+      "name": "骨製",
+      "tier": 0,
+      "multipliers_permille": {
+        "weight": 700,
+        "attack": 950,
+        "protection": 850,
+        "pv": 900,
+        "magic_power": 1100,
+        "value": 600
+      },
+      "properties_percent": {
+        "flammable": 20,
+        "conductive": 5,
+        "adhesive": 0,
+        "brittle": 45,
+        "arcane_conduit": 35,
+        "absorbent": 20,
+        "sanctified": 0,
+        "cursed": 50,
+        "hardness": 40
+      }
+    },
+    {
+      "id": "clay",
+      "name": "粘土製",
+      "tier": 0,
+      "multipliers_permille": {
+        "weight": 1300,
+        "attack": 700,
+        "protection": 950,
+        "pv": 1000,
+        "magic_power": 1000,
+        "value": 400
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 5,
+        "adhesive": 25,
+        "brittle": 40,
+        "arcane_conduit": 10,
+        "absorbent": 70,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 30
+      }
+    },
+    {
+      "id": "cloth",
+      "name": "布製",
+      "tier": 0,
+      "multipliers_permille": {
+        "weight": 900,
+        "attack": 800,
+        "protection": 900,
+        "pv": 1000,
+        "magic_power": 1000,
+        "value": 700
+      },
+      "properties_percent": {
+        "flammable": 80,
+        "conductive": 5,
+        "adhesive": 10,
+        "brittle": 0,
+        "arcane_conduit": 15,
+        "absorbent": 75,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 5
+      }
+    },
+    {
+      "id": "leather",
+      "name": "革製",
+      "tier": 0,
+      "multipliers_permille": {
+        "weight": 1000,
+        "attack": 850,
+        "protection": 1000,
+        "pv": 1000,
+        "magic_power": 1000,
+        "value": 850
+      },
+      "properties_percent": {
+        "flammable": 40,
+        "conductive": 5,
+        "adhesive": 10,
+        "brittle": 0,
+        "arcane_conduit": 10,
+        "absorbent": 35,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 20
+      }
+    },
+    {
+      "id": "paper",
+      "name": "紙製",
+      "tier": 0,
+      "multipliers_permille": {
+        "weight": 150,
+        "attack": 550,
+        "protection": 500,
+        "pv": 500,
+        "magic_power": 1050,
+        "value": 300
+      },
+      "properties_percent": {
+        "flammable": 95,
+        "conductive": 0,
+        "adhesive": 15,
+        "brittle": 20,
+        "arcane_conduit": 30,
+        "absorbent": 95,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 2
+      }
+    },
+    {
+      "id": "salt",
+      "name": "塩製",
+      "tier": 0,
+      "multipliers_permille": {
+        "weight": 1100,
+        "attack": 750,
+        "protection": 800,
+        "pv": 850,
+        "magic_power": 1050,
+        "value": 750
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 30,
+        "adhesive": 0,
+        "brittle": 65,
+        "arcane_conduit": 15,
+        "absorbent": 45,
+        "sanctified": 85,
+        "cursed": 0,
+        "hardness": 20
+      }
+    },
+    {
+      "id": "slime_jelly",
+      "name": "ゼリー製",
+      "tier": 0,
+      "multipliers_permille": {
+        "weight": 550,
+        "attack": 600,
+        "protection": 800,
+        "pv": 900,
+        "magic_power": 1000,
+        "value": 700
+      },
+      "properties_percent": {
+        "flammable": 10,
+        "conductive": 5,
+        "adhesive": 95,
+        "brittle": 0,
+        "arcane_conduit": 20,
+        "absorbent": 40,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 5
+      }
+    },
+    {
+      "id": "stone",
+      "name": "石製",
+      "tier": 0,
+      "multipliers_permille": {
+        "weight": 1450,
+        "attack": 900,
+        "protection": 1200,
+        "pv": 1000,
+        "magic_power": 1000,
+        "value": 800
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 5,
+        "adhesive": 0,
+        "brittle": 35,
+        "arcane_conduit": 10,
+        "absorbent": 10,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 65
+      }
+    },
+    {
+      "id": "wood",
+      "name": "木製",
+      "tier": 0,
+      "multipliers_permille": {
+        "weight": 750,
+        "attack": 800,
+        "protection": 850,
+        "pv": 1000,
+        "magic_power": 1000,
+        "value": 650
+      },
+      "properties_percent": {
+        "flammable": 70,
+        "conductive": 5,
+        "adhesive": 5,
+        "brittle": 15,
+        "arcane_conduit": 25,
+        "absorbent": 30,
+        "sanctified": 5,
+        "cursed": 0,
+        "hardness": 25
+      }
+    },
+    {
+      "id": "bronze",
+      "name": "青銅製",
+      "tier": 1,
+      "multipliers_permille": {
+        "weight": 900,
+        "attack": 950,
+        "protection": 1000,
+        "pv": 1000,
+        "magic_power": 980,
+        "value": 950
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 60,
+        "adhesive": 0,
+        "brittle": 10,
+        "arcane_conduit": 25,
+        "absorbent": 0,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 55
+      }
+    },
+    {
+      "id": "copper",
+      "name": "銅製",
+      "tier": 1,
+      "multipliers_permille": {
+        "weight": 1100,
+        "attack": 900,
+        "protection": 900,
+        "pv": 950,
+        "magic_power": 1050,
+        "value": 900
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 95,
+        "adhesive": 0,
+        "brittle": 5,
+        "arcane_conduit": 30,
+        "absorbent": 0,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 45
+      }
+    },
+    {
+      "id": "glass",
+      "name": "ガラス製",
+      "tier": 1,
+      "multipliers_permille": {
+        "weight": 650,
+        "attack": 1150,
+        "protection": 600,
+        "pv": 600,
+        "magic_power": 1200,
+        "value": 1100
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 0,
+        "adhesive": 0,
+        "brittle": 95,
+        "arcane_conduit": 65,
+        "absorbent": 0,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 35
+      }
+    },
+    {
+      "id": "iron",
+      "name": "鉄製",
+      "tier": 1,
+      "multipliers_permille": {
+        "weight": 1000,
+        "attack": 1000,
+        "protection": 1000,
+        "pv": 1000,
+        "magic_power": 1000,
+        "value": 1000
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 70,
+        "adhesive": 0,
+        "brittle": 5,
+        "arcane_conduit": 10,
+        "absorbent": 0,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 60
+      }
+    },
+    {
+      "id": "sulfur",
+      "name": "硫黄製",
+      "tier": 1,
+      "multipliers_permille": {
+        "weight": 800,
+        "attack": 850,
+        "protection": 700,
+        "pv": 700,
+        "magic_power": 1100,
+        "value": 800
+      },
+      "properties_percent": {
+        "flammable": 95,
+        "conductive": 0,
+        "adhesive": 5,
+        "brittle": 70,
+        "arcane_conduit": 20,
+        "absorbent": 10,
+        "sanctified": 0,
+        "cursed": 10,
+        "hardness": 15
+      }
+    },
+    {
+      "id": "chitin",
+      "name": "キチン製",
+      "tier": 2,
+      "multipliers_permille": {
+        "weight": 600,
+        "attack": 950,
+        "protection": 1100,
+        "pv": 1150,
+        "magic_power": 1000,
+        "value": 1400
+      },
+      "properties_percent": {
+        "flammable": 25,
+        "conductive": 0,
+        "adhesive": 5,
+        "brittle": 20,
+        "arcane_conduit": 15,
+        "absorbent": 5,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 60
+      }
+    },
+    {
+      "id": "gold",
+      "name": "黄金製",
+      "tier": 2,
+      "multipliers_permille": {
+        "weight": 1700,
+        "attack": 750,
+        "protection": 800,
+        "pv": 800,
+        "magic_power": 1100,
+        "value": 6000
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 85,
+        "adhesive": 0,
+        "brittle": 0,
+        "arcane_conduit": 40,
+        "absorbent": 0,
+        "sanctified": 20,
+        "cursed": 0,
+        "hardness": 20
+      }
+    },
+    {
+      "id": "obsidian",
+      "name": "黒曜石製",
+      "tier": 2,
+      "multipliers_permille": {
+        "weight": 1350,
+        "attack": 1300,
+        "protection": 1000,
+        "pv": 1000,
+        "magic_power": 1050,
+        "value": 1600
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 0,
+        "adhesive": 0,
+        "brittle": 55,
+        "arcane_conduit": 35,
+        "absorbent": 0,
+        "sanctified": 0,
+        "cursed": 10,
+        "hardness": 70
+      }
+    },
+    {
+      "id": "silver",
+      "name": "銀製",
+      "tier": 2,
+      "multipliers_permille": {
+        "weight": 900,
+        "attack": 1000,
+        "protection": 1000,
+        "pv": 1000,
+        "magic_power": 1000,
+        "value": 1300
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 90,
+        "adhesive": 0,
+        "brittle": 5,
+        "arcane_conduit": 45,
+        "absorbent": 0,
+        "sanctified": 60,
+        "cursed": 0,
+        "hardness": 45
+      }
+    },
+    {
+      "id": "spiritwood",
+      "name": "霊木製",
+      "tier": 2,
+      "multipliers_permille": {
+        "weight": 700,
+        "attack": 900,
+        "protection": 900,
+        "pv": 900,
+        "magic_power": 1400,
+        "value": 1800
+      },
+      "properties_percent": {
+        "flammable": 55,
+        "conductive": 5,
+        "adhesive": 5,
+        "brittle": 10,
+        "arcane_conduit": 80,
+        "absorbent": 25,
+        "sanctified": 30,
+        "cursed": 0,
+        "hardness": 30
+      }
+    },
+    {
+      "id": "steel",
+      "name": "鋼製",
+      "tier": 2,
+      "multipliers_permille": {
+        "weight": 1050,
+        "attack": 1150,
+        "protection": 1150,
+        "pv": 1000,
+        "magic_power": 1000,
+        "value": 1500
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 65,
+        "adhesive": 0,
+        "brittle": 5,
+        "arcane_conduit": 10,
+        "absorbent": 0,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 75
+      }
+    },
+    {
+      "id": "crimsonite",
+      "name": "血晶製",
+      "tier": 3,
+      "multipliers_permille": {
+        "weight": 950,
+        "attack": 1350,
+        "protection": 1050,
+        "pv": 1050,
+        "magic_power": 1150,
+        "value": 2800
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 20,
+        "adhesive": 0,
+        "brittle": 25,
+        "arcane_conduit": 45,
+        "absorbent": 0,
+        "sanctified": 0,
+        "cursed": 35,
+        "hardness": 65
+      }
+    },
+    {
+      "id": "cursed_iron",
+      "name": "呪鉄製",
+      "tier": 3,
+      "multipliers_permille": {
+        "weight": 1250,
+        "attack": 1450,
+        "protection": 1150,
+        "pv": 1000,
+        "magic_power": 1000,
+        "value": 2000
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 60,
+        "adhesive": 0,
+        "brittle": 10,
+        "arcane_conduit": 40,
+        "absorbent": 0,
+        "sanctified": 0,
+        "cursed": 85,
+        "hardness": 70
+      }
+    },
+    {
+      "id": "frostcrystal",
+      "name": "氷晶製",
+      "tier": 3,
+      "multipliers_permille": {
+        "weight": 550,
+        "attack": 1150,
+        "protection": 950,
+        "pv": 900,
+        "magic_power": 1500,
+        "value": 2600
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 10,
+        "adhesive": 0,
+        "brittle": 60,
+        "arcane_conduit": 85,
+        "absorbent": 0,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 50
+      }
+    },
+    {
+      "id": "mithril",
+      "name": "ミスリル製",
+      "tier": 3,
+      "multipliers_permille": {
+        "weight": 600,
+        "attack": 1300,
+        "protection": 1250,
+        "pv": 1000,
+        "magic_power": 1000,
+        "value": 2700
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 55,
+        "adhesive": 0,
+        "brittle": 0,
+        "arcane_conduit": 70,
+        "absorbent": 0,
+        "sanctified": 20,
+        "cursed": 0,
+        "hardness": 80
+      }
+    },
+    {
+      "id": "adamantite",
+      "name": "アダマンタイト製",
+      "tier": 4,
+      "multipliers_permille": {
+        "weight": 1800,
+        "attack": 1350,
+        "protection": 1700,
+        "pv": 1800,
+        "magic_power": 900,
+        "value": 4200
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 40,
+        "adhesive": 0,
+        "brittle": 0,
+        "arcane_conduit": 15,
+        "absorbent": 0,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 100
+      }
+    },
+    {
+      "id": "dragonscale",
+      "name": "竜鱗製",
+      "tier": 4,
+      "multipliers_permille": {
+        "weight": 800,
+        "attack": 1250,
+        "protection": 1500,
+        "pv": 1000,
+        "magic_power": 1000,
+        "value": 3600
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 5,
+        "adhesive": 0,
+        "brittle": 0,
+        "arcane_conduit": 50,
+        "absorbent": 0,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 90
+      }
+    },
+    {
+      "id": "ether",
+      "name": "エーテル製",
+      "tier": 5,
+      "multipliers_permille": {
+        "weight": 500,
+        "attack": 1650,
+        "protection": 1450,
+        "pv": 1000,
+        "magic_power": 1000,
+        "value": 5000
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 30,
+        "adhesive": 0,
+        "brittle": 10,
+        "arcane_conduit": 95,
+        "absorbent": 0,
+        "sanctified": 0,
+        "cursed": 40,
+        "hardness": 60
+      }
+    },
+    {
+      "id": "stariron",
+      "name": "星鉄製",
+      "tier": 5,
+      "multipliers_permille": {
+        "weight": 1000,
+        "attack": 1700,
+        "protection": 1600,
+        "pv": 1600,
+        "magic_power": 1500,
+        "value": 6500
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 80,
+        "adhesive": 0,
+        "brittle": 0,
+        "arcane_conduit": 90,
+        "absorbent": 0,
+        "sanctified": 35,
+        "cursed": 0,
+        "hardness": 95
+      }
+    },
+    {
+      "id": "voidglass",
+      "name": "虚無晶製",
+      "tier": 5,
+      "multipliers_permille": {
+        "weight": 100,
+        "attack": 1400,
+        "protection": 900,
+        "pv": 850,
+        "magic_power": 2000,
+        "value": 7000
+      },
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 0,
+        "adhesive": 0,
+        "brittle": 80,
+        "arcane_conduit": 100,
+        "absorbent": 0,
+        "sanctified": 0,
+        "cursed": 55,
+        "hardness": 40
+      }
+    }
+  ]
+}

@@ -1,0 +1,579 @@
+{
+  "schema": 3,
+  "asset_id": "actor_mon_lizard_lancer",
+  "archetype": "biped_lizard",
+  "glb_file": "lizard_lancer_anim.glb",
+  "blender": "5.3.0",
+  "axes": {
+    "blender": "+Z up, model faces -Y, metres",
+    "gltf": "+Y up, model faces +Z, metres; gltf (x, y, z) = blender (x, z, -y)",
+    "bone_attachment_frame": "BoneAttachment3D sits at bone HEAD in glTF bone-local axes; static goccha props mount with godot_position + godot_quat_xyzw."
+  },
+  "fps": 30.0,
+  "bone_count": 19,
+  "bones": {
+    "pelvis": {
+      "parent": null,
+      "godot_head_m": [
+        -0.01562,
+        0.21875,
+        0.01562
+      ],
+      "blender_head_m": [
+        -0.01562,
+        -0.01562,
+        0.21875
+      ]
+    },
+    "chest": {
+      "parent": "pelvis",
+      "godot_head_m": [
+        -0.01562,
+        0.28125,
+        0.01562
+      ],
+      "blender_head_m": [
+        -0.01562,
+        -0.01562,
+        0.28125
+      ]
+    },
+    "head": {
+      "parent": "chest",
+      "godot_head_m": [
+        -0.01562,
+        0.46875,
+        0.01562
+      ],
+      "blender_head_m": [
+        -0.01562,
+        -0.01562,
+        0.46875
+      ]
+    },
+    "eyelids": {
+      "parent": "head",
+      "godot_head_m": [
+        0.0,
+        0.65438,
+        0.10938
+      ],
+      "blender_head_m": [
+        0.0,
+        -0.10938,
+        0.65438
+      ]
+    },
+    "ko_eyes": {
+      "parent": "head",
+      "godot_head_m": [
+        0.0,
+        0.625,
+        0.09375
+      ],
+      "blender_head_m": [
+        0.0,
+        -0.09375,
+        0.625
+      ]
+    },
+    "arm_l_up": {
+      "parent": "chest",
+      "godot_head_m": [
+        -0.15625,
+        0.42188,
+        0.01562
+      ],
+      "blender_head_m": [
+        -0.15625,
+        -0.01562,
+        0.42188
+      ]
+    },
+    "arm_l_lo": {
+      "parent": "arm_l_up",
+      "godot_head_m": [
+        -0.15625,
+        0.3125,
+        0.04688
+      ],
+      "blender_head_m": [
+        -0.15625,
+        -0.04688,
+        0.3125
+      ]
+    },
+    "hand_l": {
+      "parent": "arm_l_lo",
+      "godot_head_m": [
+        -0.15625,
+        0.3125,
+        0.15625
+      ],
+      "blender_head_m": [
+        -0.15625,
+        -0.15625,
+        0.3125
+      ]
+    },
+    "arm_r_up": {
+      "parent": "chest",
+      "godot_head_m": [
+        0.15625,
+        0.42188,
+        0.01562
+      ],
+      "blender_head_m": [
+        0.15625,
+        -0.01562,
+        0.42188
+      ]
+    },
+    "arm_r_lo": {
+      "parent": "arm_r_up",
+      "godot_head_m": [
+        0.1875,
+        0.3125,
+        0.04688
+      ],
+      "blender_head_m": [
+        0.1875,
+        -0.04688,
+        0.3125
+      ]
+    },
+    "hand_r": {
+      "parent": "arm_r_lo",
+      "godot_head_m": [
+        0.23438,
+        0.3125,
+        0.17188
+      ],
+      "blender_head_m": [
+        0.23438,
+        -0.17188,
+        0.3125
+      ]
+    },
+    "leg_l": {
+      "parent": "pelvis",
+      "godot_head_m": [
+        -0.07812,
+        0.21875,
+        0.01562
+      ],
+      "blender_head_m": [
+        -0.07812,
+        -0.01562,
+        0.21875
+      ]
+    },
+    "leg_r": {
+      "parent": "pelvis",
+      "godot_head_m": [
+        0.07812,
+        0.21875,
+        0.01562
+      ],
+      "blender_head_m": [
+        0.07812,
+        -0.01562,
+        0.21875
+      ]
+    },
+    "tail_0": {
+      "parent": "pelvis",
+      "godot_head_m": [
+        -0.01562,
+        0.25,
+        -0.0625
+      ],
+      "blender_head_m": [
+        -0.01562,
+        0.0625,
+        0.25
+      ]
+    },
+    "tail_1": {
+      "parent": "tail_0",
+      "godot_head_m": [
+        -0.01562,
+        0.15625,
+        -0.3125
+      ],
+      "blender_head_m": [
+        -0.01562,
+        0.3125,
+        0.15625
+      ]
+    },
+    "shin_l": {
+      "parent": "leg_l",
+      "godot_head_m": [
+        -0.07812,
+        0.14062,
+        0.01562
+      ],
+      "blender_head_m": [
+        -0.07812,
+        -0.01562,
+        0.14062
+      ]
+    },
+    "foot_l": {
+      "parent": "shin_l",
+      "godot_head_m": [
+        -0.07812,
+        0.0625,
+        0.01562
+      ],
+      "blender_head_m": [
+        -0.07812,
+        -0.01562,
+        0.0625
+      ]
+    },
+    "shin_r": {
+      "parent": "leg_r",
+      "godot_head_m": [
+        0.07812,
+        0.14062,
+        0.01562
+      ],
+      "blender_head_m": [
+        0.07812,
+        -0.01562,
+        0.14062
+      ]
+    },
+    "foot_r": {
+      "parent": "shin_r",
+      "godot_head_m": [
+        0.07812,
+        0.0625,
+        0.01562
+      ],
+      "blender_head_m": [
+        0.07812,
+        -0.01562,
+        0.0625
+      ]
+    }
+  },
+  "runtime_sockets": {
+    "head": {
+      "bone": "head",
+      "godot_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "vfx_anchor"
+    },
+    "weapon": {
+      "bone": "hand_r",
+      "godot_position": [
+        0.03125,
+        0.0,
+        0.0
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "held"
+    }
+  },
+  "wearable_skin_contract": {},
+  "certified_equip_categories": [],
+  "actions": {
+    "Idle_Ready": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 0.019,
+      "loop_seam_deg": 0.008,
+      "max_loc_jump_cm": 0.029,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": true,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {},
+      "elevation_mode": "ground",
+      "loop_closed_frame": 91
+    },
+    "Walk_Forward": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "loop": true,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {
+        "footstep_l": 0,
+        "footstep_r": 15
+      },
+      "elevation_mode": "ground",
+      "loop_closed_frame": 91,
+      "stride_cycles": 3,
+      "locomotion": {
+        "v_clip_mps": 0.7,
+        "stride_len_m": 0.7,
+        "per_limb_peak_cm": {
+          "foot_l": 0.0,
+          "foot_r": 0.0
+        }
+      }
+    },
+    "Attack_Thrust": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "loop": false,
+      "play_range": [
+        0,
+        44
+      ],
+      "start_phases": [],
+      "events": {
+        "telegraph_hold": 14,
+        "emit_start": 17,
+        "footstep_l": 19,
+        "contact": 20,
+        "emit_stop": 27,
+        "cancel_open": 32
+      },
+      "elevation_mode": "ground",
+      "playback_speed": 2.2
+    },
+    "Death_Collapse": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 3.404,
+      "loop_seam_deg": 0.0,
+      "max_loc_jump_cm": 3.079,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {
+        "contact": 38,
+        "death_settle": 52
+      },
+      "elevation_mode": "ground"
+    },
+    "Alert_Notice": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 0.656,
+      "loop_seam_deg": 0.0,
+      "max_loc_jump_cm": 0.0,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {
+        "contact": 28
+      },
+      "elevation_mode": "ground",
+      "playback_speed": 1.4,
+      "entry_support": "both"
+    },
+    "Talk_Gesture": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 0.477,
+      "loop_seam_deg": 0.0,
+      "max_loc_jump_cm": 0.0,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {
+        "contact": 39
+      },
+      "elevation_mode": "ground",
+      "playback_speed": 1.2,
+      "entry_support": "both"
+    },
+    "Search_Idle": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 0.282,
+      "loop_seam_deg": 0.108,
+      "max_loc_jump_cm": 0.195,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": true,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {},
+      "elevation_mode": "ground",
+      "loop_closed_frame": 91
+    },
+    "Threat_Display": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 2.348,
+      "loop_seam_deg": 0.0,
+      "max_loc_jump_cm": 0.246,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {
+        "contact": 37,
+        "cancel_open": 69
+      },
+      "elevation_mode": "ground",
+      "entry_support": "both"
+    },
+    "Rest_Lie": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 0.444,
+      "loop_seam_deg": 0.0,
+      "max_loc_jump_cm": 0.225,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {
+        "hold_in": 26,
+        "hold_out": 71
+      },
+      "elevation_mode": "ground",
+      "playback_speed": 0.6,
+      "entry_support": "both"
+    }
+  },
+  "frame_index": "0-based baked pose index i == Blender frame i + 1 == Godot clip time i / fps",
+  "vfx_sockets": {
+    "foot_l": {
+      "bone": "foot_l",
+      "godot_position": [
+        0.0,
+        -0.04688,
+        -0.0625
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "vfx_socket"
+    },
+    "foot_r": {
+      "bone": "foot_r",
+      "godot_position": [
+        0.0,
+        -0.04688,
+        -0.0625
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "vfx_socket"
+    },
+    "weapon_tip": {
+      "bone": "hand_r",
+      "godot_position": [
+        0.04688,
+        0.01562,
+        0.53125
+      ],
+      "godot_quat_xyzw": [
+        -0.01268,
+        0.04459,
+        0.04459,
+        0.99793
+      ],
+      "kind": "vfx_socket"
+    },
+    "fist_l": {
+      "bone": "hand_l",
+      "godot_position": [
+        -0.00446,
+        -0.03616,
+        0.03274
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "vfx_socket"
+    }
+  },
+  "derived_from": {
+    "path": "client/assets/v1/actors/actor_mon_lizard_lancer_anim.glb",
+    "sha256": "34d2ccfaa52486125b7926447435857362e91752793154bd8b0cc7aa658b21a7",
+    "redrawn": [
+      "Walk_Forward",
+      "Attack_Thrust"
+    ]
+  }
+}

@@ -1,0 +1,353 @@
+"""Install the pinned editor, stage the Rust bridge, and run the client."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import errno
+import filecmp
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import time
+from tempfile import TemporaryDirectory
+from threading import Event, Thread
+
+ROOT = Path(__file__).resolve().parents[1]
+CLIENT = ROOT / "client"
+VERSION = "4.8-stable"
+SHA256 = {
+    "macos.arm64": "dfeed8673bc0795672fd895cec7ec0b0a7fe11185b1bff75cfe9883af6f1868a",
+    "macos.x86_64": "257f25b6b488a922db01ada7bb417284d77b8655cde27bb7f52a2835db39fdde",
+    "linux.arm64": "0d9b5588338eec74d190e0b48f2c5667a67dbfc6571be2ef1372a1363fdda8eb",
+    "linux.x86_64": "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893",
+}
+
+
+def verify(binary: Path) -> Path:
+    version = subprocess.check_output(
+        [binary, "--headless", "--version"], text=True
+    ).strip()
+    if not version.startswith(VERSION.replace("-", ".") + ".official."):
+        sys.exit(f"Expected official Godot {VERSION}, got {version} at {binary}")
+    return binary
+
+
+def editor() -> Path:
+    if override := os.environ.get("GODOT_BIN"):
+        return verify(Path(override).expanduser().resolve())
+    system = {"Darwin": "macos", "Linux": "linux"}.get(platform.system())
+    arch = platform.machine().replace("aarch64", "arm64")
+    target = f"{system}.{arch}"
+    if target not in SHA256:
+        sys.exit(f"Unsupported Godot platform: {platform.system()} {arch}")
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache").resolve()
+    folder = cache / "goccha-v2" / "godot" / VERSION / target
+    name = f"Godot_v{VERSION}_{target}"
+    program = "Godot.app/Contents/MacOS/Godot" if system == "macos" else name
+    if not folder.exists():
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=folder.parent) as temp:
+            archive = Path(temp) / "godot.zip"
+            unpack = Path(temp) / "unpacked"
+            url = f"https://github.com/godotengine/godot-builds/releases/download/{VERSION}/{name}.zip"
+            print(f"Installing Godot {VERSION} for {target}", flush=True)
+            subprocess.run(
+                ["curl", "-fsSL", "--retry", "3", "-o", archive, url], check=True
+            )
+            if hashlib.sha256(archive.read_bytes()).hexdigest() != SHA256[target]:
+                sys.exit(f"SHA-256 mismatch for {name}.zip")
+            if system == "macos":
+                subprocess.run(["ditto", "-x", "-k", archive, unpack], check=True)
+            else:
+                subprocess.run(["unzip", "-q", archive, "-d", unpack], check=True)
+            verify(unpack / program)
+            try:
+                unpack.rename(folder)
+            except OSError as exc:
+                # Another worktree can finish installing the same release first.
+                if exc.errno not in (errno.EEXIST, errno.ENOTEMPTY):
+                    raise
+    return verify(folder / program)
+
+
+def build_bridge() -> None:
+    output = subprocess.check_output(
+        [
+            "cargo",
+            "build",
+            "--locked",
+            "-p",
+            "goccha-bridge",
+            "--message-format=json-render-diagnostics",
+        ],
+        cwd=ROOT,
+        text=True,
+    )
+    for message in map(json.loads, output.splitlines()):
+        if (
+            message["reason"] != "compiler-artifact"
+            or message["target"]["name"] != "goccha_bridge"
+        ):
+            continue
+        for name in message["filenames"]:
+            library = Path(name)
+            if library.suffix in (".dylib", ".so"):
+                dest = CLIENT / "bin"
+                dest.mkdir(exist_ok=True)
+                staged_path = dest / library.name
+                if staged_path.is_file() and filecmp.cmp(
+                    library, staged_path, shallow=False
+                ):
+                    return
+                with TemporaryDirectory(dir=dest) as temp:
+                    staged = Path(temp) / library.name
+                    shutil.copy2(library, staged)
+                    staged.replace(staged_path)
+                return
+    sys.exit("Missing goccha_bridge cdylib in Cargo build output")
+
+
+WATCHDOG_SECONDS = 120
+# A runtime error ends the function it is in, so the script may never reach its quit(). One that
+# reports with push_error goes on to more failures and to its own quit, and is left to it.
+RUNTIME_ERROR = b"SCRIPT ERROR:"
+# Leave room for the backtrace, and for a script that quits all the same.
+ERROR_GRACE_SECONDS = 1.5
+
+
+def headless(binary: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+    cmd = [binary, "--headless", *args]
+    stop_on_error = "--import" not in args
+    chunks: list[bytes] = []
+    saw_error = False
+    wakeup = Event()
+
+    def reader(pipe) -> None:
+        nonlocal saw_error
+        tail = b""
+        try:
+            while chunk := os.read(pipe.fileno(), 4096):
+                chunks.append(chunk)
+                tail += chunk
+                if stop_on_error and not saw_error and RUNTIME_ERROR in tail:
+                    saw_error = True
+                    wakeup.set()
+                tail = tail[1 - len(RUNTIME_ERROR) :]
+        except OSError:
+            pass
+        finally:
+            wakeup.set()
+
+    deadline = time.perf_counter() + WATCHDOG_SECONDS
+    stopped = False
+    with subprocess.Popen(
+        cmd, cwd=CLIENT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+    ) as proc:
+        thread = Thread(target=reader, args=(proc.stdout,), daemon=True)
+        thread.start()
+        try:
+            wakeup.wait(timeout=max(0.0, deadline - time.perf_counter()))
+            grace = time.perf_counter() + ERROR_GRACE_SECONDS
+            wait_until = min(deadline, grace) if saw_error else deadline
+            try:
+                proc.wait(timeout=max(0.0, wait_until - time.perf_counter()))
+            except subprocess.TimeoutExpired:
+                if not saw_error:
+                    proc.kill()
+                    proc.wait()
+                    thread.join(timeout=1)
+                    raise subprocess.TimeoutExpired(cmd, WATCHDOG_SECONDS, output=b"".join(chunks))
+                stopped = True
+                proc.terminate()
+                try:
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+            thread.join(timeout=1)
+            assert proc.returncode is not None
+            code = proc.returncode if not stopped or proc.returncode > 0 else 1
+            return subprocess.CompletedProcess(cmd, code, b"".join(chunks).decode(errors="replace"))
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
+def checked_output(result: subprocess.CompletedProcess[str]) -> str:
+    if result.returncode or "ERROR:" in result.stdout:
+        print(result.stdout, file=sys.stderr)
+        sys.exit(result.returncode or 1)
+    return result.stdout
+
+
+SMOKE = "res://tests/smoke.gd"
+# At the client's root only: what Godot, the build and vendors put there.
+SKIPPED_DIRS = {".godot", "bin", "addons"}
+
+
+def discover_tests(client: Path) -> list[str]:
+    """The fixed smoke scene test, then every `*_test.gd` under the client."""
+    found = sorted(
+        "res://" + path.relative_to(client).as_posix()
+        for path in client.rglob("*_test.gd")
+        if path.relative_to(client).parts[0] not in SKIPPED_DIRS
+    )
+    return [SMOKE, *found]
+
+
+def marker(script: str) -> str:
+    return "GOCCHA_SMOKE_OK" if script == SMOKE else "GOCCHA_TEST_OK"
+
+
+def isolated_env(home: str) -> dict[str, str]:
+    return dict(
+        os.environ,
+        HOME=home,
+        XDG_DATA_HOME=f"{home}/data",
+        XDG_CACHE_HOME=f"{home}/cache",
+        XDG_CONFIG_HOME=f"{home}/config",
+    )
+
+
+def split_frame_sample(output: str) -> tuple[str, str]:
+    """Keep the latest engine sample without burying the script's last message."""
+    lines = []
+    sample = ""
+    for line in output.splitlines(keepends=True):
+        if line.startswith("Project FPS: "):
+            sample = line.strip()
+        else:
+            lines.append(line)
+    return "".join(lines), sample
+
+
+def run_tests(binary: Path, scripts: list[str], jobs: int) -> None:
+    def run(script: str) -> tuple[subprocess.CompletedProcess[str] | subprocess.TimeoutExpired, float]:
+        start = time.perf_counter()
+        with TemporaryDirectory() as home:
+            # Scripts quit themselves. Runtime errors stop the child after a short
+            # grace period; the subprocess watchdog bounds a silent hang.
+            try:
+                result = headless(binary, isolated_env(home), "--print-fps", "--script", script)
+            except subprocess.TimeoutExpired as error:
+                # Measure here, before waiting for earlier scripts in the pool.
+                return error, time.perf_counter() - start
+        return result, time.perf_counter() - start
+
+    # Only the consumer reports errors, in the same order as a serial run.
+    pool = ThreadPoolExecutor(max_workers=jobs)
+    try:
+        results = map(run, scripts) if jobs == 1 else pool.map(run, scripts)
+        for script in scripts:
+            try:
+                result, elapsed = next(results)
+                if isinstance(result, subprocess.TimeoutExpired):
+                    raise result
+                output = checked_output(result)
+            except subprocess.TimeoutExpired as error:
+                # TimeoutExpired holds bytes even in text mode, possibly
+                # cut in the middle of a UTF-8 character.
+                output, sample = split_frame_sample((error.output or b"").decode(errors="replace"))
+                print(
+                    f"Godot timed out: {script} after {elapsed:.3f}s (limit {error.timeout}s)\n"
+                    f"{sample or '(no frame rate reported)'}\n"
+                    f"{output[-4096:] or '(no Godot output)'}",
+                    file=sys.stderr,
+                )
+                raise
+            except (SystemExit, OSError, subprocess.SubprocessError):
+                print(f"Godot failed: {script}", file=sys.stderr)
+                raise
+            print(split_frame_sample(output)[0], end="")
+            print(f"godot-test {script} {elapsed:.3f}s", flush=True)
+            # A script that fails to parse can still exit 0, so require its own marker.
+            if marker(script) not in output.splitlines():
+                sys.exit(f"Missing {marker(script)} from {script}")
+    finally:
+        pool.shutdown(cancel_futures=True)
+
+
+def scene_argument(client: Path, scene: str) -> list[str]:
+    """Godot arguments that start `scene` (relative to the client) instead of the main scene."""
+    if not scene:
+        return []
+    relative = scene.removeprefix("res://")
+    path = (client / relative).resolve()
+    if path.suffix not in (".tscn", ".scn") or not path.is_relative_to(client.resolve()):
+        sys.exit(f"Not a scene inside the client: {scene}")
+    if not path.is_file():
+        sys.exit(f"Missing scene: {scene}")
+    return ["--scene", "res://" + path.relative_to(client.resolve()).as_posix()]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("setup", "smoke", "run"))
+    parser.add_argument("--reimport", action="store_true")
+    parser.add_argument(
+        "target",
+        nargs="?",
+        default="",
+        help="run: scene to start; smoke: only tests whose path contains this text",
+    )
+    args = parser.parse_args()
+    command = args.command
+    start = time.perf_counter()
+    scene = scene_argument(CLIENT, args.target) if command == "run" else []
+    tests = [t for t in discover_tests(CLIENT) if args.target in t]
+    if command == "smoke" and not tests:
+        sys.exit(f"No Godot test matches {args.target!r}")
+    jobs = os.environ.get("GOCCHA_SMOKE_JOBS", "1")
+    if command == "smoke" and jobs not in ("1", "2", "3", "4", "5"):
+        sys.exit("GOCCHA_SMOKE_JOBS must be 1, 2, 3, 4 or 5")
+    binary = editor()
+    if command == "setup":
+        print(f"Godot {VERSION}: {binary}")
+        return
+    from import_cache import fingerprint
+
+    before_build = time.perf_counter()
+    build_bridge()
+    built = time.perf_counter()
+    # Godot 4.8 on macOS crashes on exit if the first import hot-loads the bridge.
+    # Register it before startup so clean and warm worktrees load it identically.
+    registry = CLIENT / ".godot" / "extension_list.cfg"
+    registry.parent.mkdir(exist_ok=True)
+    if not registry.exists():
+        registry.write_text("res://goccha.gdextension\n", encoding="utf-8")
+    stamp = registry.parent / "goccha-import.sha256"
+    cached = (
+        not args.reimport
+        and stamp.is_file()
+        and stamp.read_bytes() == fingerprint(CLIENT, binary).encode()
+    )
+    if not cached:
+        stamp.unlink(missing_ok=True)
+        with TemporaryDirectory() as home:
+            checked_output(headless(binary, isolated_env(home), "--import"))
+        stamp.write_bytes(fingerprint(CLIENT, binary).encode())
+    imported = time.perf_counter()
+    if command == "smoke":
+        run_tests(binary, tests, int(jobs))
+        finished = time.perf_counter()
+        print(
+            f"bridge={built - before_build:.3f}s "
+            f"import={imported - built:.3f}s ({'cached' if cached else 'checked'}) "
+            f"tests={len(tests)} smoke={finished - imported:.3f}s "
+            f"total={finished - start:.3f}s jobs={jobs}"
+        )
+        return
+    os.chdir(CLIENT)
+    os.execv(binary, [str(binary), *scene])
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, subprocess.SubprocessError) as error:
+        sys.exit(str(error))

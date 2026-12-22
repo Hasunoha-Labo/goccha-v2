@@ -1,0 +1,401 @@
+{
+  "$schema": "../schemas/place.schema.json",
+  "version": 1,
+  "kind": "ruins",
+  "dig": "axis",
+  "mouth": {
+    "flight": {
+      "most_voxels": 80
+    }
+  },
+  "drop_voxels": 40,
+  "den": {
+    "most_creatures": 5,
+    "most_sight_units": 4096
+  },
+  "plans": [
+    {
+      "storeys": 3,
+      "weight": 1,
+      "below": [
+        [
+          "stores"
+        ],
+        [
+          "rite"
+        ],
+        [
+          "home",
+          "vault"
+        ]
+      ],
+      "above": []
+    },
+    {
+      "storeys": 4,
+      "weight": 2,
+      "below": [
+        [
+          "stores"
+        ],
+        [
+          "rite"
+        ],
+        [
+          "home",
+          "desk"
+        ],
+        [
+          "vault"
+        ]
+      ],
+      "above": []
+    },
+    {
+      "storeys": 5,
+      "weight": 1,
+      "below": [
+        [
+          "stores"
+        ],
+        [
+          "rite"
+        ],
+        [
+          "home"
+        ],
+        [
+          "desk"
+        ],
+        [
+          "vault"
+        ]
+      ],
+      "above": []
+    }
+  ],
+  "floors": [
+    {
+      "id": "stores",
+      "counted": true,
+      "over": null,
+      "rooms": [
+        "well_court",
+        "house_store"
+      ]
+    },
+    {
+      "id": "rite",
+      "counted": true,
+      "over": {
+        "drop_voxels": 64,
+        "why": "大勢が祭壇を見上げられるよう、広間を高く掘った"
+      },
+      "rooms": [
+        "waiting_room",
+        "colonnade",
+        "altar_room",
+        "offering_store",
+        "side_room",
+        "robing_room",
+        "incense_store",
+        "fallen_roof",
+        "way_down"
+      ]
+    },
+    {
+      "id": "home",
+      "counted": true,
+      "over": null,
+      "rooms": [
+        "round_the_stone",
+        "sleeping_cell",
+        "mess",
+        "kitchen",
+        "way_down"
+      ]
+    },
+    {
+      "id": "desk",
+      "counted": true,
+      "over": null,
+      "rooms": [
+        "round_the_stone",
+        "record_room",
+        "clay_room",
+        "dressing_room",
+        "old_records",
+        "way_down"
+      ]
+    },
+    {
+      "id": "vault",
+      "counted": true,
+      "over": null,
+      "rooms": [
+        "before_the_door",
+        "watch_room",
+        "closed_room"
+      ]
+    }
+  ],
+  "rooms": [
+    {
+      "id": "well_court",
+      "why": "家々の人が水を汲み、足場を伝って井戸をさらった",
+      "beside": null,
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "house_store",
+      "why": "上の家が使った蔵",
+      "beside": null,
+      "keeps": "家の貯え",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "waiting_room",
+      "why": "階段を下り、列を作って待った",
+      "beside": null,
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "colonnade",
+      "why": "大勢が並んで祭壇を見た",
+      "beside": "waiting_room",
+      "keeps": null,
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "altar_room",
+      "why": "いちばん大事なことをした",
+      "beside": "colonnade",
+      "keeps": "祭具",
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "offering_store",
+      "why": "供え物を受け取り、並べた",
+      "beside": null,
+      "keeps": "供え物",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "side_room",
+      "why": "順番を待った",
+      "beside": null,
+      "keeps": null,
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "robing_room",
+      "why": "祈りの前に身なりを整えた",
+      "beside": null,
+      "keeps": "式の衣",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "incense_store",
+      "why": "祈りに使う物をしまった",
+      "beside": null,
+      "keeps": "香と油",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "fallen_roof",
+      "why": "柱が折れ、天井が落ちた",
+      "beside": "colonnade",
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": false
+    },
+    {
+      "id": "way_down",
+      "why": "番の者だけが下りた",
+      "beside": null,
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": "通り抜けるだけで、物を置いた人はいない",
+      "entered": true
+    },
+    {
+      "id": "round_the_stone",
+      "why": "前からあった石をよけて掘った",
+      "beside": null,
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "sleeping_cell",
+      "why": "2人が眠った",
+      "beside": "round_the_stone",
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "mess",
+      "why": "みなで食べた",
+      "beside": "round_the_stone",
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "kitchen",
+      "why": "煮炊きした",
+      "beside": "mess",
+      "keeps": "台所の壺",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "record_room",
+      "why": "下で見たことを粘土に書き、順に並べた",
+      "beside": "round_the_stone",
+      "keeps": "割れていない板",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "clay_room",
+      "why": "書く板をこしらえた",
+      "beside": "round_the_stone",
+      "keeps": null,
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "dressing_room",
+      "why": "番に下りる前に身なりを改めた",
+      "beside": "round_the_stone",
+      "keeps": "番の道具",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "old_records",
+      "why": "書き終えた板を積んだ",
+      "beside": "record_room",
+      "keeps": "古い板",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "before_the_door",
+      "why": "番の者が座った",
+      "beside": null,
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": "通り抜けるだけで、物を置いた人はいない",
+      "entered": true
+    },
+    {
+      "id": "watch_room",
+      "why": "次に座る者が待った",
+      "beside": null,
+      "keeps": "番の荷",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "closed_room",
+      "why": "何かを中に入れて閉じた",
+      "beside": "before_the_door",
+      "keeps": null,
+      "den": false,
+      "goal": true,
+      "gate": {
+        "why": "中の物を出さないように閉じた",
+        "way_on": false
+      },
+      "empty": "中に何があるかを、まだ決めていない",
+      "entered": true
+    }
+  ],
+  "ways": [
+    {
+      "from": "home",
+      "to": "stores",
+      "by": [
+        {
+          "form": "shaft",
+          "why": "ひび割れた壁が、井戸の縦穴へ抜けた"
+        }
+      ]
+    }
+  ]
+}

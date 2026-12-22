@@ -1,0 +1,16 @@
+[package]
+name = "goccha-map"
+description = "What a tile allows, and the file format of maps drawn on the game's land."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# The rule for the World Studio's page, built for wasm32-unknown-unknown.
+[[example]]
+name = "page"
+crate-type = ["cdylib"]

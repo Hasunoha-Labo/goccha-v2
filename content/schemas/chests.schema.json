@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Chests",
+  "description": "Read once, as a journey begins and its floors are filled. The chests and all they hold are\nstate from then on, so a save neither names this file nor changes when it is tuned.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/chests.schema.json"
+      ]
+    },
+    "contents": {
+      "description": "What each chest holds, wherever it stands.",
+      "$ref": "#/$defs/Contents"
+    },
+    "per_dungeon": {
+      "description": "How many a dungeon has, one of these drawn for each entrance.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Number"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 1,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "per_dungeon",
+    "contents"
+  ],
+  "$defs": {
+    "Contents": {
+      "type": "object",
+      "properties": {
+        "gear": {
+          "$ref": "#/$defs/Gear"
+        },
+        "supplies": {
+          "$ref": "#/$defs/Supplies"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "gear",
+        "supplies"
+      ]
+    },
+    "Gear": {
+      "description": "Weapons and armor, none of them labelled.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "maximum": 4,
+          "minimum": 0
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GearKind"
+          }
+        },
+        "scarce": {
+          "$ref": "#/$defs/Scarce"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "count",
+        "scarce",
+        "kinds"
+      ]
+    },
+    "GearKind": {
+      "description": "Weights only compare within a list.",
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "material": {
+          "description": "What the draw of loot starts from, and may replace. Never a scarce one.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "weight": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item",
+        "material",
+        "weight"
+      ]
+    },
+    "Number": {
+      "description": "Weights only compare within the list. A chest stands only in a corner out of everybody's way,\none to a room, so a dungeon with too few of those has fewer than were drawn.",
+      "type": "object",
+      "properties": {
+        "chests": {
+          "type": "integer",
+          "maximum": 8,
+          "minimum": 0
+        },
+        "weight": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "chests",
+        "weight"
+      ]
+    },
+    "Scarce": {
+      "description": "Materials of `from_tier` and above are kept this often and drawn again otherwise, on top of\nwhat the draw of loot gives them. The others keep their odds to each other.",
+      "type": "object",
+      "properties": {
+        "from_tier": {
+          "type": "integer",
+          "maximum": 5,
+          "minimum": 0
+        },
+        "kept_permille": {
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from_tier",
+        "kept_permille"
+      ]
+    },
+    "Supplies": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "How many times a kind is drawn. The same one may come again.",
+          "type": "integer",
+          "maximum": 4,
+          "minimum": 0
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SupplyKind"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "count",
+        "kinds"
+      ]
+    },
+    "SupplyKind": {
+      "description": "The pieces of one draw are from `at_least` to `at_most`, each number as likely, and never\nmore than a stack holds.",
+      "type": "object",
+      "properties": {
+        "at_least": {
+          "type": "integer",
+          "maximum": 20,
+          "minimum": 1
+        },
+        "at_most": {
+          "type": "integer",
+          "maximum": 20,
+          "minimum": 1
+        },
+        "item": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "weight": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item",
+        "weight",
+        "at_least",
+        "at_most"
+      ]
+    }
+  }
+}

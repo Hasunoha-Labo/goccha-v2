@@ -1,0 +1,325 @@
+{
+  "$schema": "../schemas/place.schema.json",
+  "version": 1,
+  "kind": "watchtower",
+  "dig": {
+    "tower": {
+      "sizes": [
+        {
+          "width_cells": 7,
+          "depth_cells": 7
+        }
+      ]
+    }
+  },
+  "mouth": "level",
+  "drop_voxels": 40,
+  "den": {
+    "most_creatures": 2,
+    "most_sight_units": 4096
+  },
+  "plans": [
+    {
+      "storeys": 3,
+      "weight": 1,
+      "below": [
+        [
+          "cellar"
+        ]
+      ],
+      "above": [
+        [
+          "gate"
+        ],
+        [
+          "guard"
+        ],
+        [
+          "gaol"
+        ],
+        [
+          "roof"
+        ]
+      ]
+    },
+    {
+      "storeys": 4,
+      "weight": 1,
+      "below": [
+        [
+          "cellar"
+        ]
+      ],
+      "above": [
+        [
+          "gate"
+        ],
+        [
+          "guard"
+        ],
+        [
+          "bunks"
+        ],
+        [
+          "gaol"
+        ],
+        [
+          "roof"
+        ]
+      ]
+    },
+    {
+      "storeys": 5,
+      "weight": 1,
+      "below": [
+        [
+          "cellar"
+        ]
+      ],
+      "above": [
+        [
+          "gate"
+        ],
+        [
+          "guard"
+        ],
+        [
+          "bunks"
+        ],
+        [
+          "inquiry"
+        ],
+        [
+          "gaol"
+        ],
+        [
+          "roof"
+        ]
+      ]
+    }
+  ],
+  "floors": [
+    {
+      "id": "cellar",
+      "counted": false,
+      "over": null,
+      "rooms": [
+        "winter_store",
+        "low_door_room"
+      ]
+    },
+    {
+      "id": "gate",
+      "counted": true,
+      "over": null,
+      "rooms": [
+        "gate_room",
+        "shield_store"
+      ]
+    },
+    {
+      "id": "guard",
+      "counted": true,
+      "over": null,
+      "rooms": [
+        "guard_room",
+        "armoury"
+      ]
+    },
+    {
+      "id": "bunks",
+      "counted": true,
+      "over": null,
+      "rooms": [
+        "bunk_room",
+        "oil_store"
+      ]
+    },
+    {
+      "id": "inquiry",
+      "counted": true,
+      "over": null,
+      "rooms": [
+        "search_room",
+        "question_room"
+      ]
+    },
+    {
+      "id": "gaol",
+      "counted": true,
+      "over": null,
+      "rooms": [
+        "cell",
+        "gaolers_seat"
+      ]
+    },
+    {
+      "id": "roof",
+      "counted": false,
+      "over": null,
+      "rooms": [
+        "lookout"
+      ]
+    }
+  ],
+  "rooms": [
+    {
+      "id": "winter_store",
+      "why": "ひと冬分をしまった",
+      "beside": null,
+      "keeps": "手付かずの樽",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "low_door_room",
+      "why": "街道から見えない側へ出た",
+      "beside": null,
+      "keeps": null,
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "oil_store",
+      "why": "火を切らさないために運び上げた",
+      "beside": null,
+      "keeps": "油の樽",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "gate_room",
+      "why": "荷と人を改めた",
+      "beside": null,
+      "keeps": null,
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "shield_store",
+      "why": "出る者がここで取った",
+      "beside": null,
+      "keeps": "残された盾",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "search_room",
+      "why": "通る荷をあけて見た",
+      "beside": null,
+      "keeps": "取り上げた荷",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "guard_room",
+      "why": "食べ、休み、番を待った",
+      "beside": null,
+      "keeps": null,
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "bunk_room",
+      "why": "交代で眠った",
+      "beside": null,
+      "keeps": null,
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "armoury",
+      "why": "武器をそろえて置いた",
+      "beside": null,
+      "keeps": "残された武具",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "cell",
+      "why": "捕らえた者を入れた",
+      "beside": null,
+      "keeps": "預かった荷",
+      "den": false,
+      "goal": false,
+      "gate": {
+        "why": "捕らえた者を出さないよう、檻に戸を付けた",
+        "way_on": false
+      },
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "gaolers_seat",
+      "why": "檻を見ていた",
+      "beside": null,
+      "keeps": null,
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "question_room",
+      "why": "話を聞いて書いた",
+      "beside": null,
+      "keeps": "書き付け",
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
+      "id": "lookout",
+      "why": "街道と街を見張り、火で知らせた",
+      "beside": null,
+      "keeps": null,
+      "den": false,
+      "goal": true,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    }
+  ],
+  "ways": [
+    {
+      "from": "cellar",
+      "to": null,
+      "by": [
+        {
+          "form": "flight",
+          "why": "街道から見えない側へ出るために付けた"
+        }
+      ]
+    }
+  ]
+}

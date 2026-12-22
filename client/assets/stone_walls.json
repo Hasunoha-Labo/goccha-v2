@@ -1,0 +1,269 @@
+{
+  "$schema": "../../tools/art/terrain/stone_walls.schema.json",
+  "version": 1,
+  "stones": [
+    {
+      "id": "dungeon",
+      "hue_degrees": 255,
+      "chroma_permille": 20,
+      "masonry_step": 20,
+      "cap_step": 20,
+      "bond": "coursed",
+      "wear": "none",
+      "deposit": "none"
+    },
+    {
+      "id": "ancient_ruins",
+      "hue_degrees": 78,
+      "chroma_permille": 29,
+      "masonry_step": 24,
+      "cap_step": 23,
+      "bond": "coursed",
+      "wear": {
+        "clustered": {
+          "seed": 7213
+        }
+      },
+      "deposit": {
+        "seepage": {
+          "masonry_mottle_millisteps": 650,
+          "film_millisteps": 4000,
+          "film_fade_millisteps_per_pixel": 120,
+          "tide_lines": [
+            {
+              "below_pixels": 24,
+              "change_millisteps": -2000
+            }
+          ],
+          "cap_mottle_millisteps": 1220,
+          "cap_hollow_millisteps": -2000
+        }
+      }
+    },
+    {
+      "id": "moss_crypt",
+      "hue_degrees": 141,
+      "chroma_permille": 23,
+      "masonry_step": 24,
+      "cap_step": 23,
+      "bond": "coursed",
+      "wear": {
+        "clustered": {
+          "seed": 3407
+        }
+      },
+      "deposit": {
+        "seepage": {
+          "masonry_mottle_millisteps": 620,
+          "film_millisteps": -6000,
+          "film_fade_millisteps_per_pixel": 85,
+          "tide_lines": [
+            {
+              "below_pixels": 22,
+              "change_millisteps": -3000
+            },
+            {
+              "below_pixels": 20,
+              "change_millisteps": 1000
+            }
+          ],
+          "cap_mottle_millisteps": 1220,
+          "cap_hollow_millisteps": -2000
+        }
+      }
+    },
+    {
+      "id": "volcanic_caldera",
+      "hue_degrees": 44,
+      "chroma_permille": 29,
+      "masonry_step": 22,
+      "cap_step": 21,
+      "bond": "coursed",
+      "wear": "chipped",
+      "deposit": {
+        "ash": {
+          "masonry_mottle_millisteps": 400,
+          "soot_millisteps": -3300,
+          "cap_mottle_millisteps": 1200,
+          "cap_ash_millisteps": 2000
+        }
+      }
+    },
+    {
+      "id": "frost_vault",
+      "hue_degrees": 230,
+      "chroma_permille": 31,
+      "masonry_step": 24,
+      "cap_step": 23,
+      "bond": "coursed",
+      "wear": "slight",
+      "deposit": {
+        "frost": {
+          "ground_millisteps": 2000,
+          "ice_millisteps": 1650,
+          "crust_millisteps": 3000
+        }
+      }
+    },
+    {
+      "id": "madness_abyss",
+      "hue_degrees": 301,
+      "chroma_permille": 23,
+      "masonry_step": 24,
+      "cap_step": 23,
+      "bond": "coursed",
+      "wear": "slight",
+      "deposit": {
+        "veins": {
+          "ground_millisteps": -1000,
+          "mottle_millisteps": 600,
+          "vein_millisteps": 2500
+        }
+      }
+    },
+    {
+      "id": "old_ruins",
+      "hue_degrees": 78,
+      "chroma_permille": 29,
+      "masonry_step": 24,
+      "cap_step": 23,
+      "bond": {
+        "random": {
+          "seed": 4
+        }
+      },
+      "wear": {
+        "clustered": {
+          "seed": 7213
+        }
+      },
+      "deposit": {
+        "seepage": {
+          "masonry_mottle_millisteps": 650,
+          "film_millisteps": 4000,
+          "film_fade_millisteps_per_pixel": 120,
+          "tide_lines": [
+            {
+              "below_pixels": 24,
+              "change_millisteps": -2000
+            }
+          ],
+          "cap_mottle_millisteps": 1220,
+          "cap_hollow_millisteps": -2000
+        }
+      }
+    },
+    {
+      "id": "old_crypt",
+      "hue_degrees": 141,
+      "chroma_permille": 23,
+      "masonry_step": 24,
+      "cap_step": 23,
+      "bond": {
+        "random": {
+          "seed": 11
+        }
+      },
+      "wear": {
+        "clustered": {
+          "seed": 3407
+        }
+      },
+      "deposit": {
+        "seepage": {
+          "masonry_mottle_millisteps": 620,
+          "film_millisteps": -6000,
+          "film_fade_millisteps_per_pixel": 85,
+          "tide_lines": [
+            {
+              "below_pixels": 22,
+              "change_millisteps": -3000
+            },
+            {
+              "below_pixels": 20,
+              "change_millisteps": 1000
+            }
+          ],
+          "cap_mottle_millisteps": 1220,
+          "cap_hollow_millisteps": -2000
+        }
+      }
+    },
+    {
+      "id": "old_tower",
+      "hue_degrees": 255,
+      "chroma_permille": 20,
+      "masonry_step": 20,
+      "cap_step": 20,
+      "bond": {
+        "random": {
+          "seed": 23
+        }
+      },
+      "wear": "none",
+      "deposit": "none"
+    }
+  ],
+  "places": [
+    {
+      "id": "ruins",
+      "face": {
+        "folder": "v2",
+        "picture": "tile_old_ruins_masonry",
+        "wide_metres": 9,
+        "high_metres": 3
+      },
+      "cap": {
+        "folder": "v2",
+        "picture": "tile_old_ruins_cap",
+        "wide_metres": 9,
+        "high_metres": 9
+      }
+    },
+    {
+      "id": "crypt",
+      "face": {
+        "folder": "v2",
+        "picture": "tile_old_crypt_masonry",
+        "wide_metres": 9,
+        "high_metres": 3
+      },
+      "cap": {
+        "folder": "v2",
+        "picture": "tile_old_crypt_cap",
+        "wide_metres": 9,
+        "high_metres": 9
+      }
+    },
+    {
+      "id": "watchtower",
+      "face": {
+        "folder": "v2",
+        "picture": "tile_old_tower_masonry",
+        "wide_metres": 9,
+        "high_metres": 3
+      },
+      "cap": {
+        "folder": "v2",
+        "picture": "tile_old_tower_cap",
+        "wide_metres": 9,
+        "high_metres": 9
+      }
+    },
+    {
+      "id": "abandoned_mine",
+      "face": {
+        "folder": "v1",
+        "picture": "tile_bedrock",
+        "wide_metres": 12,
+        "high_metres": 12
+      },
+      "cap": {
+        "folder": "v1",
+        "picture": "tile_bedrock",
+        "wide_metres": 12,
+        "high_metres": 12
+      }
+    }
+  ]
+}

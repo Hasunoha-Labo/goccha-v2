@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Dwellers",
+  "description": "Read once, as a journey begins and its floors are filled. The creatures are state from then on,\nso a save neither names this file nor changes when it is tuned.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/dwellers.schema.json"
+      ]
+    },
+    "places": {
+      "$ref": "#/$defs/Places"
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 1,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "places"
+  ],
+  "$defs": {
+    "Dweller": {
+      "description": "All of one entry wait together, in a room that nobody sees from the arrival and that leaves a\nway past to what the floor holds. A floor without such a room goes without.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "How many wait together, at most.",
+          "type": "integer",
+          "maximum": 8,
+          "minimum": 1
+        },
+        "enemy": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enemy",
+        "count"
+      ]
+    },
+    "Places": {
+      "description": "The creatures of each kind of place. None for a kind with none.",
+      "type": "object",
+      "properties": {
+        "abandoned_mine": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Dweller"
+          }
+        },
+        "crypt": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Dweller"
+          }
+        },
+        "ruins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Dweller"
+          }
+        },
+        "watchtower": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Dweller"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "abandoned_mine",
+        "crypt",
+        "ruins",
+        "watchtower"
+      ]
+    }
+  }
+}

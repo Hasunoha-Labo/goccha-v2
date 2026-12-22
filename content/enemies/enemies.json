@@ -1,0 +1,79 @@
+{
+  "$schema": "../schemas/enemies.schema.json",
+  "version": 4,
+  "records": [
+    {
+      "id": "iron_beetle",
+      "name": "鉄甲虫",
+      "body": {
+        "walk_radius_units": 328,
+        "struck_radius_units": 328,
+        "stops_traveller": true
+      },
+      "hp_points": 44,
+      "innate_protection_points": 38,
+      "gear": null,
+      "remains": {
+        "item": "chitin_scrap",
+        "least_count": 1,
+        "most_count": 2
+      },
+      "attack": {
+        "power_points": 11,
+        "reach_units": 980,
+        "windup_ticks": 48,
+        "recovery_ticks": 44,
+        "contact": {
+          "near_units": 553,
+          "near_half_width_units": 362,
+          "far_units": 614,
+          "far_half_width_units": 276
+        }
+      },
+      "pursuit": {
+        "sight_units": 4096,
+        "speed_permille": 540
+      },
+      "ram": {
+        "near_units": 2048,
+        "far_units": 2400,
+        "speed_mm_per_second": 5800,
+        "duration_ticks": 16
+      }
+    },
+    {
+      "id": "cave_bat",
+      "name": "洞窟コウモリ",
+      "body": {
+        "walk_radius_units": 328,
+        "struck_radius_units": 328,
+        "stops_traveller": true
+      },
+      "hp_points": 14,
+      "innate_protection_points": 1,
+      "gear": null,
+      "remains": {
+        "item": "leather_scrap",
+        "least_count": 1,
+        "most_count": 2
+      },
+      "attack": {
+        "power_points": 6,
+        "reach_units": 980,
+        "windup_ticks": 24,
+        "recovery_ticks": 33,
+        "contact": {
+          "near_units": 553,
+          "near_half_width_units": 362,
+          "far_units": 614,
+          "far_half_width_units": 276
+        }
+      },
+      "pursuit": {
+        "sight_units": 4096,
+        "speed_permille": 760
+      },
+      "ram": null
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+# v1 region SEED RADIUS_METRES INITIAL_TICKS
+v1 region 7 64 0
+# Held intent in thousandths. Each advance is one real frame in microseconds.
+move 1000 0
+advance 50000
+pause
+advance 250000
+resume
+advance 75000
+stop
+advance 15625
+scale 2 1
+pick_up 999
+advance 15625

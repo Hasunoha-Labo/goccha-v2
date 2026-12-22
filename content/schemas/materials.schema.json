@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Materials",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/materials.schema.json"
+      ]
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Material"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 1,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "records"
+  ],
+  "$defs": {
+    "Material": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "multipliers_permille": {
+          "$ref": "#/$defs/Multipliers"
+        },
+        "name": {
+          "description": "Goes before the name of a piece, as in 鉄製の剣.",
+          "type": "string",
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        "properties_percent": {
+          "$ref": "#/$defs/Properties"
+        },
+        "tier": {
+          "description": "A tier above `circulating_tier` of the loot is defined and never handed out.",
+          "type": "integer",
+          "maximum": 5,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "tier",
+        "multipliers_permille",
+        "properties_percent"
+      ]
+    },
+    "Multipliers": {
+      "description": "Thousandths of the same number of the plain piece. The game applies the first three so far.",
+      "type": "object",
+      "properties": {
+        "attack": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "magic_power": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "protection": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "pv": {
+          "description": "v1's PV, which took a part off each physical blow.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "value": {
+          "description": "v1's. What gear of the material is worth here is in `prices.json`.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "weight": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "weight",
+        "attack",
+        "protection",
+        "pv",
+        "magic_power",
+        "value"
+      ]
+    },
+    "Properties": {
+      "description": "No rule reads these yet.",
+      "type": "object",
+      "properties": {
+        "absorbent": {
+          "description": "Soaks up liquid.",
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "adhesive": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "arcane_conduit": {
+          "description": "Lets magic flow through.",
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "brittle": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "conductive": {
+          "description": "Carries electricity, not heat.",
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "cursed": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "flammable": {
+          "description": "Catches fire easily.",
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "hardness": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "sanctified": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "flammable",
+        "conductive",
+        "adhesive",
+        "brittle",
+        "arcane_conduit",
+        "absorbent",
+        "sanctified",
+        "cursed",
+        "hardness"
+      ]
+    }
+  }
+}

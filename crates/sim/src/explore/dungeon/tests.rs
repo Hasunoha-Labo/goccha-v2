@@ -1,0 +1,660 @@
+use super::catalog::CatalogError;
+use super::*;
+use crate::explore::knowledge::Knowledge;
+use crate::explore::{Cell, EntranceKind, Ground, RegionInput, SurfaceTuning, Tile};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+const KINDS: [EntranceKind; 4] = [
+    EntranceKind::Crypt,
+    EntranceKind::Watchtower,
+    EntranceKind::AbandonedMine,
+    EntranceKind::Ruins,
+];
+
+/// A flat surface with one entrance of each kind at fixed cells.
+fn surface() -> Area {
+    let places: Vec<Place> = (0..4)
+        .map(|i| Place {
+            id: EntityId(100 + i),
+            kind: EntityKind::DungeonEntrance,
+            position: Cell::new(2 + 3 * i as i32, 2).center(),
+        })
+        .collect();
+    let roles = places
+        .iter()
+        .zip(KINDS)
+        .map(|(p, k)| (p.id, SiteRole::Entrance(k)))
+        .collect();
+    Area::new(
+        16,
+        6,
+        vec![
+            Tile {
+                ground: Ground::Grass,
+                feature: None
+            };
+            96
+        ],
+        vec![0; 17 * 7],
+        places,
+        Cell::new(1, 1),
+    )
+    .unwrap()
+    .with_roles(roles)
+}
+
+/// The built-in layouts with room for the creature of the encounter table.
+fn laws() -> FloorLaws {
+    FloorLaws::new(BUILT_IN, Guard::new(4096, 6)).unwrap()
+}
+
+fn excavated(seed: u64, laws: &FloorLaws) -> Area {
+    let mut surface = surface();
+    dig(&mut surface, seed, laws, ATTEMPTS);
+    surface
+}
+
+fn floors(surface: &Area) -> Vec<(EntranceKind, &Area, &Layout)> {
+    surface
+        .places()
+        .iter()
+        .filter_map(|p| {
+            let SiteRole::Entrance(kind) = surface.role(p.id)? else {
+                return None;
+            };
+            let plane = Plane::below(p.id);
+            Some((kind, plane.area(surface)?, plane.layout(surface)?))
+        })
+        .collect()
+}
+
+/// Walkable tiles reached from `from` without entering `blocked`.
+fn reach(area: &Area, from: Cell, blocked: &BTreeSet<Cell>) -> BTreeSet<Cell> {
+    let mut seen = BTreeSet::from([from]);
+    let mut queue = VecDeque::from([from]);
+    while let Some(at) = queue.pop_front() {
+        for (dx, dy) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+            let next = Cell::new(at.x + dx, at.y + dy);
+            if area.walkable(next) && !blocked.contains(&next) && seen.insert(next) {
+                queue.push_back(next);
+            }
+        }
+    }
+    seen
+}
+
+fn walkable_cells(area: &Area) -> BTreeSet<Cell> {
+    (0..area.height())
+        .flat_map(|y| (0..area.width()).map(move |x| Cell::new(x, y)))
+        .filter(|&c| area.walkable(c))
+        .collect()
+}
+
+/// Room joins that are not bridges of the room graph.
+fn loop_links(layout: &Layout) -> Vec<usize> {
+    (0..layout.links.len())
+        .filter(|&skip| {
+            let mut seen = BTreeSet::from([layout.landing]);
+            let mut stack = vec![layout.landing];
+            while let Some(at) = stack.pop() {
+                for (i, link) in layout.links.iter().enumerate() {
+                    let (a, b) = link.rooms;
+                    let other = if a == at {
+                        b
+                    } else if b == at {
+                        a
+                    } else {
+                        continue;
+                    };
+                    if i != skip && seen.insert(other) {
+                        stack.push(other);
+                    }
+                }
+            }
+            seen.len() == layout.rooms.len()
+        })
+        .collect()
+}
+
+/// Whether `from` still reaches `target` after losing any single join.
+fn two_ways(layout: &Layout, from: usize, target: usize) -> bool {
+    (0..layout.links.len()).all(|skip| {
+        let mut seen = BTreeSet::from([from]);
+        let mut stack = vec![from];
+        while let Some(at) = stack.pop() {
+            for (i, link) in layout.links.iter().enumerate() {
+                let (a, b) = link.rooms;
+                let other = if a == at {
+                    b
+                } else if b == at {
+                    a
+                } else {
+                    continue;
+                };
+                if i != skip && seen.insert(other) {
+                    stack.push(other);
+                }
+            }
+        }
+        seen.contains(&target)
+    })
+}
+
+/// The room a dead end hangs off, else the room itself.
+fn attach(layout: &Layout, room: usize) -> usize {
+    let joins: Vec<_> = layout
+        .links
+        .iter()
+        .filter_map(|l| match l.rooms {
+            (a, b) if a == room => Some(b),
+            (a, b) if b == room => Some(a),
+            _ => None,
+        })
+        .collect();
+    if joins.len() == 1 { joins[0] } else { room }
+}
+
+/// The built-in table without its comments.
+fn rows() -> Vec<&'static str> {
+    BUILT_IN.lines().filter(|l| !l.starts_with('#')).collect()
+}
+
+#[test]
+fn built_in_styles_parse_and_every_kind_has_a_style() {
+    let styles = Styles::parse(BUILT_IN).unwrap();
+    assert_eq!(styles.revision().get(), 1);
+    let distinct: BTreeSet<_> = KINDS
+        .iter()
+        .map(|&k| format!("{:?}", styles.style(k)))
+        .collect();
+    assert_eq!(distinct.len(), KINDS.len());
+    println!(
+        "built-in dungeon styles: revision {}, {} kinds",
+        styles.revision(),
+        distinct.len()
+    );
+}
+
+#[test]
+fn malformed_styles_are_rejected_before_any_world_uses_them() {
+    let rows = rows();
+    let with = |replace: usize, line: &str| {
+        let mut r = rows.clone();
+        r[replace] = line;
+        r.join("\n")
+    };
+    let crypt = rows[1];
+    let field = |i: usize, value: &str| {
+        let mut f: Vec<&str> = crypt.split('\t').collect();
+        f[i] = value;
+        f.join("\t")
+    };
+    let cases = [
+        (with(0, "layouts\t2\t1"), CatalogError::Header),
+        (with(0, "layouts\t1\t0"), CatalogError::Header),
+        (with(1, &field(2, "15")), CatalogError::InvalidRow(2)),
+        (with(1, &field(4, "1")), CatalogError::InvalidRow(2)),
+        (with(1, &field(6, "8")), CatalogError::InvalidRow(2)),
+        (with(1, &field(8, "1001")), CatalogError::InvalidRow(2)),
+        (with(1, &field(10, "3")), CatalogError::InvalidRow(2)),
+        (with(1, &field(11, "yes")), CatalogError::InvalidRow(2)),
+        (with(1, &field(14, "lava")), CatalogError::InvalidRow(2)),
+        (with(1, &field(1, "tower")), CatalogError::InvalidRow(2)),
+        (with(1, &format!("{crypt}\t1")), CatalogError::InvalidRow(2)),
+        (with(1, rows[2]), CatalogError::Duplicate(3)),
+        (
+            rows[..4].join("\n"),
+            CatalogError::Missing(EntranceKind::Watchtower),
+        ),
+    ];
+    // Comments shift the numbers an editor shows, and are not rows.
+    let noted = with(1, &format!("# the old burial halls\n{}", field(2, "15")));
+    assert_eq!(Styles::parse(&noted), Err(CatalogError::InvalidRow(3)));
+    assert!(Styles::parse(&with(1, &format!("# the old burial halls\n{crypt}"))).is_ok());
+    for (text, error) in &cases {
+        assert_eq!(Styles::parse(text), Err(*error), "{text}");
+    }
+    println!("malformed dungeon styles: {} rejected", cases.len());
+}
+
+#[test]
+fn numeric_boundaries_are_judged_without_overflow_or_division_by_zero() {
+    let rows = rows();
+    // Crypt: 44 x 34 on a 5 x 3 grid, so cells span 8 x 10 tiles and the
+    // smallest room may be at most 6 x 8.
+    let parse = |i: usize, value: &str| {
+        let mut f: Vec<&str> = rows[1].split('\t').collect();
+        f[i] = value;
+        let mut r = rows.clone();
+        let line = f.join("\t");
+        r[1] = &line;
+        Styles::parse(&r.join("\n"))
+    };
+    let extremes = ["-2147483648", "2147483647", "2147483648", "-1", "0", ""];
+    let mut judged = 0;
+    for i in 2..=13 {
+        for value in extremes {
+            let accepted = matches!((i, value), (8 | 9 | 12 | 13, "0") | (11, "0"));
+            let result = parse(i, value);
+            assert_eq!(result.is_ok(), accepted, "field {i} = {value:?}");
+            if !accepted {
+                assert_eq!(result, Err(CatalogError::InvalidRow(2)), "field {i}");
+            }
+            judged += 1;
+        }
+    }
+    let edges = [
+        (2, "15", false),
+        (2, "16", false), // 14 / 5 leaves cells too small for any room
+        (2, "96", true),
+        (2, "97", false),
+        (4, "1", false),
+        (4, "2", true),
+        (4, "8", false), // 42 / 8 leaves cells too small for 4-wide rooms
+        (4, "9", false),
+        (6, "2", false),
+        (6, "3", true),
+        (6, "6", true),
+        (6, "7", false),
+        (7, "8", true),
+        (7, "9", false),
+        (8, "1000", true),
+        (8, "1001", false),
+        (9, "32", true),
+        (9, "33", false),
+        (10, "1", true),
+        (10, "2", true),
+        (10, "3", false),
+        (12, "8", true),
+        (12, "9", false),
+        (13, "64", true),
+        (13, "65", false),
+        (16, "1000", true),
+        (16, "1001", false),
+        (16, "-1", false),
+    ];
+    for (i, value, accepted) in edges {
+        assert_eq!(parse(i, value).is_ok(), accepted, "field {i} = {value}");
+        judged += 1;
+    }
+    println!("dungeon style boundaries: {judged} judged");
+}
+
+#[test]
+fn every_floor_is_connected_readable_looped_and_hides_its_relic() {
+    let laws = laws();
+    let mut cases = 0;
+    let mut loops = 0;
+    let mut in_vaults = 0;
+    for seed in 0..40u64 {
+        let surface = excavated(seed.wrapping_mul(0x9e37_79b9), &laws);
+        let floors = floors(&surface);
+        assert_eq!(floors.len(), KINDS.len());
+        for (kind, area, layout) in floors {
+            let style = laws.styles.style(kind);
+            let landing = area.start();
+            assert_eq!(landing, layout.rooms[layout.landing].centre);
+            let open = walkable_cells(area);
+            assert_eq!(
+                reach(area, landing, &BTreeSet::new()),
+                open,
+                "{kind:?} {seed}"
+            );
+            assert!(open.contains(&layout.relic));
+            assert!(!layout.rooms[layout.landing].contains(layout.relic));
+            for room in &layout.rooms {
+                assert!(room.size.x >= style.room_min.0 && room.size.y >= style.room_min.1);
+                assert!(area.walkable(room.centre));
+            }
+            assert!(
+                layout.rooms.len() >= 4,
+                "{kind:?} {seed}: {}",
+                layout.rooms.len()
+            );
+            // Each loop is a real second way round: closing its corridor
+            // still leaves its two rooms joined.
+            let cycle = loop_links(layout);
+            assert!(!cycle.is_empty(), "{kind:?} {seed}: no loop");
+            for &i in &cycle {
+                let link = &layout.links[i];
+                let blocked: BTreeSet<Cell> = link.cells.iter().copied().collect();
+                let (a, b) = link.rooms;
+                let around = reach(area, layout.rooms[a].centre, &blocked);
+                assert!(
+                    around.contains(&layout.rooms[b].centre),
+                    "{kind:?} {seed} link {i}"
+                );
+            }
+            // Losing any one passage from the landing on leaves another way.
+            let treasure = layout.treasure;
+            assert!(layout.rooms[treasure].contains(layout.relic));
+            assert_ne!(treasure, layout.landing);
+            assert!(
+                two_ways(layout, layout.landing, attach(layout, treasure)),
+                "{kind:?} {seed}: one way to the relic"
+            );
+            in_vaults += usize::from(layout.vaults.contains(&treasure));
+            loops += cycle.len();
+            cases += 1;
+        }
+    }
+    assert!(cases > 0);
+    println!(
+        "dungeon floors: {cases} connected and looped ({loops} loop joins), \
+         treasure among the listed vaults in {in_vaults}"
+    );
+}
+
+#[test]
+fn perception_from_anywhere_in_the_landing_room_never_sees_the_relic() {
+    let laws = laws();
+    let tuning = SurfaceTuning {
+        sight_radius: SurfaceTuning::MAX_DETAIL_RADIUS,
+        ..SurfaceTuning::STANDARD
+    };
+    let mut eyes = 0;
+    for seed in 0..10u64 {
+        let surface = excavated(seed, &laws);
+        for (kind, area, layout) in floors(&surface) {
+            let room = &layout.rooms[layout.landing];
+            let mut knowledge = Knowledge::new(area, tuning);
+            for (tick, eye) in walkable_cells(area)
+                .into_iter()
+                .filter(|&c| room.contains(c))
+                .enumerate()
+            {
+                knowledge.perceive(area, eye, tick as u64 + 1);
+                let seen = knowledge
+                    .land_since(0)
+                    .into_iter()
+                    .any(|v| v.visible && v.cell == layout.relic);
+                assert!(!seen, "{kind:?} seed {seed}: relic seen from {eye:?}");
+                eyes += 1;
+            }
+        }
+    }
+    println!("landing lookouts: {eyes}, relic never seen");
+}
+
+#[test]
+fn floors_differ_by_world_entrance_and_kind_but_repeat_for_the_same_key() {
+    let laws = laws();
+    let mut layouts = BTreeMap::new();
+    let mut landings = BTreeSet::new();
+    let mut relics = BTreeSet::new();
+    for seed in 0..12u64 {
+        let surface = excavated(seed, &laws);
+        let mut again = surface.clone();
+        dig(&mut again, seed, &laws, ATTEMPTS);
+        assert_eq!(surface, again);
+        for (kind, area, layout) in floors(&surface) {
+            assert!(layouts.insert(format!("{area:?}"), (seed, kind)).is_none());
+            landings.insert(layout.rooms[layout.landing].centre);
+            relics.insert(layout.relic);
+        }
+    }
+    // Same entrance kind and seed under a different place ID.
+    let a = excavate_one(7, EntityId(1), &laws, EntranceKind::Crypt, ATTEMPTS);
+    let b = excavate_one(7, EntityId(2), &laws, EntranceKind::Crypt, ATTEMPTS);
+    assert_ne!(a.area, b.area);
+    assert_eq!(
+        a,
+        excavate_one(7, EntityId(1), &laws, EntranceKind::Crypt, ATTEMPTS)
+    );
+    assert!(landings.len() >= 12 && relics.len() >= 12);
+    println!(
+        "distinct floors: {} layouts, {} landings, {} relic spots",
+        layouts.len(),
+        landings.len(),
+        relics.len()
+    );
+}
+
+#[test]
+fn kinds_keep_their_character_across_seeds() {
+    let laws = laws();
+    let mut rooms = BTreeMap::<String, (usize, usize)>::new();
+    let mut wide = BTreeMap::<String, usize>::new();
+    for seed in 0..12u64 {
+        let surface = excavated(seed, &laws);
+        for (kind, area, layout) in floors(&surface) {
+            let e = rooms.entry(format!("{kind:?}")).or_default();
+            e.0 += layout.rooms.len();
+            e.1 += 1;
+            // Two-wide corridors: a corridor tile with an open side neighbour.
+            *wide.entry(format!("{kind:?}")).or_default() += layout
+                .links
+                .iter()
+                .flat_map(|l| &l.cells)
+                .filter(|c| {
+                    area.walkable(Cell::new(c.x + 1, c.y)) && area.walkable(Cell::new(c.x, c.y + 1))
+                })
+                .count();
+        }
+    }
+    let mean = |k: &str| rooms[k].0 as f64 / rooms[k].1 as f64;
+    println!("rooms per floor: {rooms:?}, wide corridor tiles: {wide:?}");
+    assert!(mean("Crypt") > mean("AbandonedMine"));
+    assert!(wide["AbandonedMine"] > 4 * wide["Ruins"].max(1));
+}
+
+#[test]
+fn one_changed_definition_changes_the_floor_for_the_same_seed() {
+    let base = laws();
+    let mut changed = base.clone();
+    changed.styles.style_mut(EntranceKind::Ruins).room_min = (7, 7);
+    let mut differ = 0;
+    for seed in 0..6u64 {
+        let before = excavate_one(seed, EntityId(5), &base, EntranceKind::Ruins, ATTEMPTS);
+        let after = excavate_one(seed, EntityId(5), &changed, EntranceKind::Ruins, ATTEMPTS);
+        differ += usize::from(before.area != after.area);
+        assert!(
+            before
+                .layout
+                .rooms
+                .iter()
+                .any(|r| r.size.x < 7 || r.size.y < 7)
+        );
+        assert!(
+            after
+                .layout
+                .rooms
+                .iter()
+                .all(|r| r.size.x >= 7 && r.size.y >= 7)
+        );
+    }
+    assert_eq!(differ, 6);
+    println!("changed smallest room: {differ}/6 floors differ");
+}
+
+#[test]
+fn the_default_regions_dig_their_own_floor_below_every_entrance() {
+    let dig = |seed| {
+        let region = RegionInput::from_seed(seed, SurfaceTuning::STANDARD);
+        let mut surface = region.surface(seed).unwrap();
+        excavate(&mut surface, seed, &laws());
+        surface
+    };
+    let (a, b) = (dig(7), dig(8));
+    for surface in [&a, &b] {
+        let entrances = surface
+            .places()
+            .iter()
+            .filter(|p| entrance(surface, p))
+            .count();
+        assert!(entrances > 0);
+        assert_eq!(floors(surface).len(), entrances);
+    }
+    for (kind, area, layout) in floors(&a) {
+        println!(
+            "seed 7 {kind:?}: {} rooms, {} joins, vaults {:?}",
+            layout.rooms.len(),
+            layout.links.len(),
+            layout.vaults
+        );
+        for y in 0..area.height() {
+            let row: String = (0..area.width())
+                .map(|x| {
+                    let c = Cell::new(x, y);
+                    match area.tile(c).unwrap().ground {
+                        _ if c == area.start() => 'L',
+                        _ if c == layout.relic => 'R',
+                        Ground::Rock => '#',
+                        Ground::Dirt => ',',
+                        _ => '.',
+                    }
+                })
+                .collect();
+            println!("  {row}");
+        }
+    }
+    let mine: BTreeSet<_> = floors(&a).iter().map(|f| format!("{:?}", f.1)).collect();
+    assert!(
+        floors(&b)
+            .iter()
+            .all(|f| !mine.contains(&format!("{:?}", f.1)))
+    );
+    println!(
+        "default regions: {} and {} floors, none shared",
+        mine.len(),
+        floors(&b).len()
+    );
+}
+
+/// The ring used when every draw is rejected. Sampled: every seventh pairing
+/// of the tight and wide room and gap sizes the catalog accepts, with both
+/// passage widths, with no guard, the encounter's and the widest six tiles allow.
+#[test]
+fn exhausted_draws_still_give_every_accepted_style_a_whole_floor() {
+    let rows = rows();
+    let mut spans = BTreeMap::new();
+    for side in 16..=Styles::MAX_SIDE {
+        for cells in 2..=8 {
+            let span = (side - 2) / cells;
+            let lasts = [3, 4, 5, 6, 7, 8, span - 3, span - 2];
+            for room in lasts.into_iter().filter(|&r| (3..=span - 2).contains(&r)) {
+                // Only the room and the gap to the far cell shape the ring.
+                let gap = (cells - 1) * span - room;
+                if gap <= 8 || gap >= 40 {
+                    spans.entry((room, gap)).or_insert((side, cells));
+                }
+            }
+        }
+    }
+    let axes: Vec<_> = spans
+        .into_iter()
+        .map(|((room, _), at)| (room, at))
+        .collect();
+    let mut rings = 0;
+    for (i, &(x, (width, grid_x))) in axes.iter().enumerate() {
+        for &(y, (height, grid_y)) in axes.iter().skip(i % 7).step_by(7) {
+            for corridor in [1, 1, 2, 2] {
+                let line = format!(
+                    "style\tcrypt\t{width}\t{height}\t{grid_x}\t{grid_y}\t{x}\t{y}\
+                     \t1000\t0\t{corridor}\t0\t2\t7\tdirt\tstone\t0"
+                );
+                let mut text = rows.clone();
+                text[1] = &line;
+                let guard = [None, Guard::new(4096, 6), Guard::new(5631, 96)][rings % 3];
+                assert_eq!(guard.is_none(), rings % 3 == 0);
+                let laws = FloorLaws::new(&text.join("\n"), guard).unwrap();
+                let Basement { area, layout } =
+                    excavate_one(7, EntityId(1), &laws, EntranceKind::Crypt, 0);
+                let open = walkable_cells(&area);
+                assert_eq!(reach(&area, area.start(), &BTreeSet::new()), open, "{line}");
+                assert!(two_ways(&layout, layout.landing, layout.treasure));
+                assert!(layout.rooms[layout.treasure].contains(layout.relic));
+                assert!(open.contains(&layout.relic) && open.contains(&layout.post));
+                rings += 1;
+            }
+        }
+    }
+    println!(
+        "ring floors: {rings} across {} room and gap pairs",
+        axes.len()
+    );
+    // Exhaustion differs from a drawn floor and repeats, like any other key.
+    let laws = laws();
+    let mut closed = surface();
+    dig(&mut closed, 7, &laws, 0);
+    assert_eq!(floors(&closed).len(), KINDS.len());
+    assert_ne!(closed, excavated(7, &laws));
+    let mut again = surface();
+    dig(&mut again, 7, &laws, 0);
+    assert_eq!(closed, again);
+}
+
+#[test]
+fn rejected_draws_are_rare_so_the_ring_stays_exceptional() {
+    let laws = laws();
+    for kind in KINDS {
+        let style = laws.styles.style(kind);
+        let mut most = 0;
+        let mut redraws = 0;
+        for seed in 0..400u64 {
+            let key = mix(seed);
+            let first = (0..ATTEMPTS)
+                .position(|a| {
+                    let mut draw = layout::Draw::new(mix(key ^ a));
+                    layout::generate(&mut draw, style, laws.guard.as_ref()).is_some()
+                })
+                .unwrap_or_else(|| panic!("{kind:?} {seed}: every draw rejected"));
+            most = most.max(first);
+            redraws += first;
+        }
+        println!("{kind:?}: {redraws} redraws for 400 floors, at most {most}");
+    }
+}
+
+/// A change here means saved games from the previous build are refused. Bump
+/// the revision in layouts.tsv for a data change, `GENERATOR_VERSION` for a
+/// code change, then pin the new floors.
+#[test]
+fn the_same_versions_keep_the_same_floors() {
+    // The same land record a saved game compares, and where its ring starts.
+    struct Land<'a>(&'a Area);
+    impl serde::Serialize for Land<'_> {
+        fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            crate::explore::area::record::serialize(self.0, s)
+        }
+    }
+    let mut bytes = Vec::new();
+    for seed in 0..8 {
+        let mut surface = surface();
+        excavate(&mut surface, seed, &laws());
+        for (_, area, layout) in floors(&surface) {
+            bytes = postcard::to_extend(&(Land(area), layout.relic), bytes).unwrap();
+        }
+    }
+    let print = crc32fast::hash(&bytes);
+    let versions = (GENERATOR_VERSION, laws().styles.revision().get());
+    assert_eq!((versions, print), ((1, 1), 0xd9ec706e), "{print:#x}");
+}
+
+#[test]
+fn the_guard_follows_the_encounter_and_never_fails_for_some_worlds_only() {
+    let guard = |near, far, watch| Some(Guard { near, far, watch });
+    for (sight, distance, expected) in [
+        // The shipped territory: five tiles clear it, six are preferred.
+        (4096, 6, guard(5, 6, 4608)),
+        (4096, 5, guard(5, 5, 4608)),
+        (3000, 8, guard(4, 8, 3512)),
+        (1, 1, guard(1, 1, 513)),
+        // The arrival itself would lie in the territory or on its edge.
+        (4096, 4, None),
+        (4608, 5, None),
+        (0, 6, None),
+        (-1, 6, None),
+        (i32::MAX, i32::MAX, None),
+    ] {
+        assert_eq!(Guard::new(sight, distance), expected, "{sight} {distance}");
+    }
+    // Laws are judged on the one plain floor each style has, not on a seed.
+    assert!(FloorLaws::new(BUILT_IN, Guard::new(7000, 8)).is_some());
+    let mut tight = rows();
+    let line = "style\tcrypt\t16\t16\t2\t2\t3\t3\t1000\t0\t1\t0\t2\t7\tdirt\tstone\t0";
+    tight[1] = line;
+    let tight = tight.join("\n");
+    assert!(FloorLaws::new(&tight, Guard::new(4096, 6)).is_some());
+    assert!(FloorLaws::new(&tight, Guard::new(20 * UNITS_PER_TILE, 24)).is_none());
+}

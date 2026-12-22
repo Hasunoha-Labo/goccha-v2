@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Taking",
+  "description": "The window that shows what a fallen body holds or what lies at the feet, how far G reaches\nfor a thing, and from how near the character takes one.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/taking.schema.json"
+      ]
+    },
+    "columns": {
+      "description": "Bag cells the window opens with, side by side.",
+      "type": "integer",
+      "maximum": 32,
+      "minimum": 1
+    },
+    "fewest_columns": {
+      "description": "On a screen too narrow beside the open bag the window has fewer columns, but never fewer\nthan this.",
+      "type": "integer",
+      "maximum": 32,
+      "minimum": 1
+    },
+    "rows": {
+      "description": "Bag cells the window opens with, one below another. More things than fit are scrolled to.",
+      "type": "integer",
+      "maximum": 32,
+      "minimum": 1
+    },
+    "take_within_percent": {
+      "description": "How near the character stands before it picks a thing up, in hundredths of a tile: where\nits hand goes down to the thing. The rules give a thing from a whole tile away, so the\ncharacter walks the rest, and takes it from farther only where it cannot get nearer.",
+      "type": "integer",
+      "maximum": 100,
+      "minimum": 1
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 2,
+      "minimum": 2
+    },
+    "walk_up_tiles": {
+      "description": "How far from the character G still walks up to a thing in sight before picking it up.",
+      "type": "integer",
+      "maximum": 32,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "columns",
+    "rows",
+    "fewest_columns",
+    "walk_up_tiles",
+    "take_within_percent"
+  ]
+}

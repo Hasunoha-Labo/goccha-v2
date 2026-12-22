@@ -1,0 +1,501 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Place",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/place.schema.json"
+      ]
+    },
+    "den": {
+      "description": "The most that may live there. The ground is laid out for it whatever `dwellers.json` says,\nso tuning that file never moves a wall.",
+      "$ref": "#/$defs/Den"
+    },
+    "dig": {
+      "$ref": "#/$defs/Dig"
+    },
+    "drop_voxels": {
+      "description": "Between two floors where neither asks for more.",
+      "type": "integer",
+      "maximum": 120,
+      "minimum": 40
+    },
+    "floors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Floor"
+      }
+    },
+    "kind": {
+      "$ref": "#/$defs/Kind"
+    },
+    "mouth": {
+      "$ref": "#/$defs/Mouth"
+    },
+    "plans": {
+      "description": "One of these is drawn for each place.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Plan"
+      }
+    },
+    "rooms": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Room"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 1,
+      "minimum": 1
+    },
+    "ways": {
+      "description": "The other ways in and out. At least one.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Way"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "kind",
+    "dig",
+    "mouth",
+    "drop_voxels",
+    "den",
+    "plans",
+    "floors",
+    "rooms",
+    "ways"
+  ],
+  "$defs": {
+    "Den": {
+      "description": "What `dwellers.json` may ask of the place. A journey that asks for more does not begin.",
+      "type": "object",
+      "properties": {
+        "most_creatures": {
+          "description": "All its entries together.",
+          "type": "integer",
+          "maximum": 8,
+          "minimum": 1
+        },
+        "most_sight_units": {
+          "description": "How far any of them notices.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "most_creatures",
+        "most_sight_units"
+      ]
+    },
+    "Descent": {
+      "description": "It varies with the ground, up to this.",
+      "type": "object",
+      "properties": {
+        "most_voxels": {
+          "type": "integer",
+          "maximum": 120,
+          "minimum": 40
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "most_voxels"
+      ]
+    },
+    "Dig": {
+      "description": "What the plan grows from. Each of these is code of its own.",
+      "oneOf": [
+        {
+          "description": "Along a vein that bends, and all floors share.",
+          "type": "string",
+          "const": "vein"
+        },
+        {
+          "description": "Passages with rows on both sides.",
+          "type": "string",
+          "const": "rows"
+        },
+        {
+          "description": "One axis, alike on both sides.",
+          "type": "string",
+          "const": "axis"
+        },
+        {
+          "description": "Outer walls that all floors share. The only one with floors above the ground.",
+          "type": "object",
+          "properties": {
+            "tower": {
+              "$ref": "#/$defs/Tower"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "tower"
+          ]
+        }
+      ]
+    },
+    "Floor": {
+      "type": "object",
+      "properties": {
+        "counted": {
+          "description": "Whether it is one of the storeys, of which half have a den.",
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "over": {
+          "description": "`null` where the ordinary drop leaves its rooms height enough.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Over"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rooms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "counted",
+        "over",
+        "rooms"
+      ]
+    },
+    "Form": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "ramp"
+          ]
+        },
+        {
+          "description": "Where the ground outside is as low as the floor.",
+          "type": "string",
+          "const": "level"
+        },
+        {
+          "description": "Stairs.",
+          "type": "string",
+          "const": "flight"
+        },
+        {
+          "description": "A ladder, in a shaft of one cell.",
+          "type": "string",
+          "const": "shaft"
+        }
+      ]
+    },
+    "Gate": {
+      "description": "Nobody comes into the room but through it.",
+      "type": "object",
+      "properties": {
+        "way_on": {
+          "description": "The way on leads through it, so that it never closes.",
+          "type": "boolean"
+        },
+        "why": {
+          "type": "string",
+          "pattern": "^\\S(.*\\S)?$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "why",
+        "way_on"
+      ]
+    },
+    "Kind": {
+      "type": "string",
+      "enum": [
+        "abandoned_mine",
+        "crypt",
+        "ruins",
+        "watchtower"
+      ]
+    },
+    "Mouth": {
+      "description": "How the entrance reaches the first floor.",
+      "oneOf": [
+        {
+          "description": "The floor is as high as the ground.",
+          "type": "string",
+          "const": "level"
+        },
+        {
+          "description": "A slope a cart can take.",
+          "type": "object",
+          "properties": {
+            "ramp": {
+              "$ref": "#/$defs/Descent"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ramp"
+          ]
+        },
+        {
+          "description": "Stairs.",
+          "type": "object",
+          "properties": {
+            "flight": {
+              "$ref": "#/$defs/Descent"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "flight"
+          ]
+        }
+      ]
+    },
+    "Over": {
+      "description": "The drop from the floor above, more than the ordinary one.",
+      "type": "object",
+      "properties": {
+        "drop_voxels": {
+          "type": "integer",
+          "maximum": 120,
+          "minimum": 40
+        },
+        "why": {
+          "type": "string",
+          "pattern": "^\\S(.*\\S)?$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "drop_voxels",
+        "why"
+      ]
+    },
+    "Passage": {
+      "type": "object",
+      "properties": {
+        "form": {
+          "$ref": "#/$defs/Form"
+        },
+        "why": {
+          "type": "string",
+          "pattern": "^\\S(.*\\S)?$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "form",
+        "why"
+      ]
+    },
+    "Plan": {
+      "description": "The floors of a place with this many storeys, each made of one or more of `floors`: a place\nwith fewer storeys folds several into one, or goes without some.",
+      "type": "object",
+      "properties": {
+        "above": {
+          "description": "From the ground up.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+$"
+            }
+          }
+        },
+        "below": {
+          "description": "From the ground down.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+$"
+            }
+          }
+        },
+        "storeys": {
+          "description": "The floors that are `counted`.",
+          "type": "integer",
+          "maximum": 5,
+          "minimum": 1
+        },
+        "weight": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "storeys",
+        "weight",
+        "below",
+        "above"
+      ]
+    },
+    "Room": {
+      "type": "object",
+      "properties": {
+        "beside": {
+          "description": "The room it opens off. `null` for one off the way through the floor.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "den": {
+          "description": "Whether creatures may wait there.",
+          "type": "boolean"
+        },
+        "empty": {
+          "description": "Why nothing need stand in it. `null` for one that is to be furnished.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        "entered": {
+          "description": "`false` for one nobody need be able to enter.",
+          "type": "boolean"
+        },
+        "gate": {
+          "description": "What closes it off. `null` for one that is open.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Gate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "goal": {
+          "description": "Whether the place leads to it: one on the last floor of every plan.",
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "keeps": {
+          "description": "What was kept there, which a chest may stand for. `null` where none may.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        "why": {
+          "description": "What people did there, or what happened to it.",
+          "type": "string",
+          "pattern": "^\\S(.*\\S)?$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "why",
+        "beside",
+        "keeps",
+        "den",
+        "goal",
+        "gate",
+        "empty",
+        "entered"
+      ]
+    },
+    "Size": {
+      "description": "Inside the outer walls. Whether a tower of this size can be dug is for the generator to say.",
+      "type": "object",
+      "properties": {
+        "depth_cells": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "width_cells": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "width_cells",
+        "depth_cells"
+      ]
+    },
+    "Tower": {
+      "type": "object",
+      "properties": {
+        "sizes": {
+          "description": "The sizes the ground may give it.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Size"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sizes"
+      ]
+    },
+    "Way": {
+      "description": "A way besides the mouth and the stairs, from one floor to the ground or to another floor.",
+      "type": "object",
+      "properties": {
+        "by": {
+          "description": "The first of these that the ground allows.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Passage"
+          }
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "to": {
+          "description": "`null` for the ground.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-z0-9_]+$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "by"
+      ]
+    }
+  }
+}

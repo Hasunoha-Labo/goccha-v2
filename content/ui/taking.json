@@ -1,0 +1,9 @@
+{
+  "$schema": "../schemas/taking.schema.json",
+  "version": 2,
+  "columns": 8,
+  "rows": 8,
+  "fewest_columns": 4,
+  "walk_up_tiles": 3,
+  "take_within_percent": 25
+}

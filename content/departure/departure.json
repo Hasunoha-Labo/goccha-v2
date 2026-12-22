@@ -1,0 +1,70 @@
+{
+  "$schema": "../schemas/departure.schema.json",
+  "version": 1,
+  "goods": [
+    {
+      "gear": {
+        "item": "sword",
+        "material": "iron",
+        "worn_points": 12,
+        "labelled": true
+      }
+    },
+    {
+      "gear": {
+        "item": "spear",
+        "material": "iron",
+        "worn_points": 0,
+        "labelled": true
+      }
+    },
+    {
+      "gear": {
+        "item": "vest",
+        "material": "iron",
+        "worn_points": 0,
+        "labelled": true
+      }
+    },
+    {
+      "gear": {
+        "item": "scale_armor",
+        "material": "iron",
+        "worn_points": 0,
+        "labelled": true
+      }
+    },
+    {
+      "gear": {
+        "item": "sword",
+        "material": "silver",
+        "worn_points": 0,
+        "labelled": false
+      }
+    },
+    {
+      "supply": {
+        "item": "whetstone",
+        "count": 2
+      }
+    },
+    {
+      "supply": {
+        "item": "salve",
+        "count": 2
+      }
+    },
+    {
+      "supply": {
+        "item": "scroll_identify",
+        "count": 1
+      }
+    },
+    {
+      "supply": {
+        "item": "travel_ration",
+        "count": 2
+      }
+    }
+  ]
+}

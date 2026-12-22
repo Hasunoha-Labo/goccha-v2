@@ -1,0 +1,735 @@
+//! `studio-land.json` and `studio-house.json` are real saves: the World Studio's own page was
+//! operated through its controls and its save button pressed. `studio-walk.json` is what the
+//! studio's own `walkable` said of the first one then.
+use super::*;
+use crate::explore::items::shipped::CONTENT;
+use crate::explore::{Command, Definitions, Feature, Ground, MoveIntent, Pos};
+use crate::explore::{TICK_MICROS, TICKS_PER_SECOND, Tile};
+use goccha_definitions::Value;
+use goccha_definitions::json;
+use goccha_map::{MAX_CELLS, MAX_CORNERS, MAX_MAP_BYTES};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
+
+macro_rules! file {
+    ($name:literal) => {
+        include_str!(concat!("../../../../../", $name))
+    };
+}
+const SAVED: &str = file!("client/explore/tests/maps/studio-land.json");
+const HOUSE: &str = file!("client/explore/tests/maps/studio-house.json");
+const WALK: &str = file!("client/explore/tests/maps/studio-walk.json");
+/// [`SAVED`] in today's format.
+const TODAY: &str = file!("client/explore/tests/maps/land.json");
+const KEPT: &str = file!("crates/map/land.json");
+const APPRAISAL: &str = file!("content/knowledge/appraisal.tsv");
+const COMBAT: &str = file!("client/combat.tsv");
+const VITALS: &str = file!("content/vitals/metabolism.tsv");
+const LAYOUTS: &str = file!("content/dungeons/layouts.tsv");
+
+/// The generated land is the slow part and the same for every map.
+static LAND: LazyLock<Land> = LazyLock::new(map_land);
+
+fn read(map: &str) -> Result<Map, goccha_map::Refusal> {
+    Map::read(map.as_bytes())
+}
+
+fn begin(map: &str) -> Result<(World, Report), MapRefusal> {
+    let map = read(map)?;
+    World::expedition_on_map(&map, &CONTENT, APPRAISAL, COMBAT, VITALS, LAYOUTS)
+}
+
+fn draw(map: &str) -> Result<(Land, Report), goccha_map::Refusal> {
+    LAND.draw(&read(map)?)
+}
+
+fn without_a_map() -> World {
+    World::expedition(
+        SEED,
+        &region(),
+        &CONTENT,
+        APPRAISAL,
+        COMBAT,
+        VITALS,
+        LAYOUTS,
+    )
+    .unwrap()
+}
+
+fn definitions() -> Definitions<'static> {
+    Definitions {
+        content: Some(&CONTENT),
+        appraisal: Some(APPRAISAL),
+        combat: Some(COMBAT),
+        vitals: Some(VITALS),
+        layouts: Some(LAYOUTS),
+    }
+}
+
+fn saved(world: &World) -> Vec<u8> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journey");
+    world.save_with(&path, definitions()).unwrap();
+    std::fs::read(path).unwrap()
+}
+
+fn resumed(journey: &[u8]) -> World {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journey");
+    std::fs::write(&path, journey).unwrap();
+    World::resume_with(&path, definitions()).unwrap()
+}
+
+/// A map in any format as one drawn on the land of this build. A change to the generator then
+/// fails the test of the kept land and not each test that plays on a map.
+fn redrawn(text: &str) -> String {
+    let land = json!({ "seed": SEED, "fingerprint": LAND.fingerprint() });
+    with(&read(text).unwrap().write(), "land", land)
+}
+
+/// `text` with one field replaced or added.
+fn with(text: &str, field: &str, value: Value) -> String {
+    let mut map: Value = text.parse().unwrap();
+    map[field] = value;
+    map.to_string()
+}
+
+/// A map in today's format.
+fn map(heights: Value, ground: Value, standing: Value) -> String {
+    json!({
+        "format": "goccha.map", "version": 1, "title": "", "author": "",
+        "land": { "seed": 7, "fingerprint": LAND.fingerprint() },
+        "heights": heights, "ground": ground, "standing": standing, "buildings": [],
+    })
+    .to_string()
+}
+
+fn unedited() -> String {
+    map(json!([]), json!([]), json!([]))
+}
+
+fn ground(cells: impl IntoIterator<Item = (i32, i32)>, name: &str) -> Value {
+    cells
+        .into_iter()
+        .map(|(x, y)| json!([x, y, name]))
+        .collect()
+}
+
+/// Holds one direction for `seconds` and returns every place stood at.
+fn hold(w: &mut World, x: i64, y: i64, seconds: f64) -> Vec<Pos> {
+    w.apply(Command::SetMove(MoveIntent::new(x, y))).unwrap();
+    let ticks = (seconds * TICKS_PER_SECOND as f64) as usize;
+    let track = (0..ticks).map(|_| {
+        w.advance(TICK_MICROS);
+        w.observe().player.position
+    });
+    track.collect()
+}
+
+/// From the start: north off the paved street, west over the raised ground and the road, south
+/// over the stones to the fence.
+fn cross(w: &mut World) -> Vec<Pos> {
+    let mut track = hold(w, 0, -1000, 0.7);
+    track.extend(hold(w, -1000, 0, 3.65));
+    track.extend(hold(w, 0, 1000, 4.0));
+    track
+}
+
+// The land and what tells it apart.
+
+/// `just map-land` writes the file anew.
+#[test]
+fn the_land_kept_for_the_studio_is_the_land_this_build_generates() {
+    assert!(
+        KEPT == LAND.manifest(),
+        "crates/map/land.json is stale: the land is {} now. Run `just map-land`.",
+        LAND.fingerprint()
+    );
+}
+
+#[test]
+fn the_export_is_the_same_every_time_and_holds_the_whole_land() {
+    let again = map_land();
+    assert!(again.manifest() == LAND.manifest() && again.bytes() == LAND.bytes());
+    let (side, bytes) = (1536, LAND.bytes());
+    assert_eq!(bytes.len(), (side + 1) * (side + 1) + 2 * side * side);
+    let kept: Value = LAND.manifest().parse().unwrap();
+    let (grounds, tiles) = (&kept["ground"], (side + 1) * (side + 1));
+    let name = |x: usize, y: usize| &grounds[usize::from(bytes[tiles + y * side + x])];
+    assert_eq!(name(768, 750), "road");
+    let on = |x: usize, y: usize| {
+        &kept["standing"][usize::from(bytes[tiles + side * side + y * side + x])]
+    };
+    let shown = [
+        on(766, 750),
+        on(768, 733),
+        on(769, 733),
+        on(769, 742),
+        on(768, 750),
+    ];
+    assert_eq!(shown, ["house", "entrance", "tower", "fence", "none"]);
+}
+
+#[test]
+fn the_fingerprint_changes_with_everything_the_rules_read_and_with_nothing_else() {
+    let own = LAND.fingerprint();
+    let changed = |change: fn(&mut Land)| {
+        let mut land = LAND.clone();
+        change(&mut land);
+        land.fingerprint() != own
+    };
+    type Change = fn(&mut Land);
+    let rules: [(&str, Change); 9] = [
+        ("height", |l| l.heights[70_000] += 1),
+        ("ground", |l| l.tiles[70_000].ground = Ground::Water),
+        ("feature", |l| {
+            l.tiles[70_000].feature = Some(Feature::Landmark)
+        }),
+        ("start", |l| l.start.x += 1),
+        ("facing", |l| l.facing = (1, 0)),
+        ("place", |l| l.sites[3].at.x += 1),
+        ("door", |l| l.sites[3].door.x += 1),
+        ("role", |l| l.sites[3].kind = "cairn".into()),
+        ("seed", |l| l.seed += 1),
+    ];
+    for (what, change) in rules {
+        assert!(changed(change), "{what}");
+    }
+    // What a map owes to a place and what lies ready are choices, not land.
+    assert!(!changed(|l| l.sites[3].duty = Duty::Reach));
+    assert!(!changed(|l| l.goods.clear()));
+}
+
+/// Today's land looks north, as any land does that says nothing. Another way is kept too.
+#[test]
+fn a_land_described_and_built_again_is_the_same_land() {
+    let grass = Tile {
+        ground: Ground::Grass,
+        feature: None,
+    };
+    for facing in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
+        // One step from corner to corner, so that every tile can be walked and none is flat.
+        let heights = (0..4).chain(1..5).chain(2..6).collect();
+        let start = Cell::new(1, 1);
+        let mut base = Area::new(3, 2, vec![grass; 6], heights, vec![], start).unwrap();
+        base.facing = facing;
+        let land = describe(&base);
+        assert_eq!(land.facing, facing);
+        assert_eq!(rebuilt(&base, land).unwrap(), base);
+    }
+}
+
+// The format, and the studio's saves from before it.
+
+#[test]
+fn a_studio_save_reaches_the_format_without_a_hand_on_it() {
+    let map = read(SAVED).unwrap();
+    assert_eq!(map.write(), TODAY.trim_end());
+    assert_eq!(read(TODAY).unwrap(), map);
+    let today: Value = TODAY.parse().unwrap();
+    assert_eq!(
+        (&today["format"], &today["version"]),
+        (&json!("goccha.map"), &json!(1))
+    );
+    // It plays for as long as the game's land is the one the studio recorded.
+    let recorded = today["land"]["fingerprint"] == LAND.fingerprint();
+    match draw(SAVED) {
+        Ok(drawn) => assert!(recorded && drawn == draw(TODAY).unwrap()),
+        Err(refusal) => assert!(!recorded && refusal == Reason::OtherLand.into()),
+    }
+}
+
+/// The studio writes version 3 only once something of a building was drawn; a design that lost
+/// it again, and saves of a studio that no longer writes its walking test, are made here.
+#[test]
+fn saves_of_version_3_and_without_the_walking_test_read_the_same() {
+    let map = read(SAVED).unwrap();
+    assert_eq!(read(&with(SAVED, "version", json!(3))).unwrap(), map);
+    let mut newer: Value = SAVED.parse().unwrap();
+    assert!(newer.as_object_mut().unwrap().remove("route").is_some());
+    assert_eq!(read(&newer.to_string()).unwrap(), map);
+}
+
+/// Every pair of numbers a cell of an older save can hold, and some it cannot. What is expected is
+/// not taken from our table but from the studio's own source at cd4ce754, `world/sandbox.js` and
+/// `world/building.js`. That names all but dirt and rock, which are the numbers of the land it
+/// recorded.
+#[test]
+fn every_number_of_an_older_save_means_what_the_studio_meant() {
+    use Reason::{Invalid, NotYet};
+    let ground = |number| match number {
+        0 => Some("grass"),
+        1 => Some("road"),
+        2 => Some("dirt"),
+        3 => Some("water"),
+        5 => Some("stone"),
+        _ => None,
+    };
+    let thing = |number| match number {
+        0 => Ok("none"),
+        1 => Ok("tree"),
+        2 => Ok("house"),
+        3 => Ok("tower"),
+        4 => Ok("fence"),
+        5 => Ok("stones"),
+        // Parts of a building with rooms: floor, wall, window, door, bed, counter, table, fire, rug.
+        6..=14 => Err(NotYet),
+        _ => Err(Invalid),
+    };
+    let numbers = |last: i64| (-1..=last).chain([255, 256, i64::MIN, i64::MAX]);
+    for version in [2, 3] {
+        let save = with(SAVED, "version", json!(version));
+        for (under, on) in numbers(8).flat_map(|g| numbers(17).map(move |o| (g, o))) {
+            let converted = read(&with(&save, "cells", json!([[760, 744, under, on]])));
+            let expected = thing(on).and_then(|on| Ok((ground(under).ok_or(Invalid)?, on)));
+            let shown = format!("version {version}, ground {under}, thing {on}");
+            match (converted, expected) {
+                (Ok(map), Ok((under, on))) => {
+                    let map: Value = map.write().parse().unwrap();
+                    assert_eq!(map["ground"], json!([[760, 744, under]]), "{shown}");
+                    assert_eq!(map["standing"], json!([[760, 744, on]]), "{shown}");
+                }
+                (Err(refusal), Err(reason)) => {
+                    let at = Some(Cell::new(760, 744));
+                    assert_eq!((refusal.reason, refusal.at), (reason, at), "{shown}");
+                }
+                (converted, expected) => panic!("{shown}: {converted:?}, not {expected:?}"),
+            }
+        }
+    }
+}
+
+/// The largest save the studio can write still fits once it is converted.
+#[test]
+fn the_largest_studio_save_converts_to_a_file_that_is_read() {
+    let cells: Vec<_> = (0..MAX_CELLS as i32)
+        .map(|i| json!([1400 + i % 64, 1400 + i / 64, 5, 0]))
+        .collect();
+    let heights: Vec<_> = (0..MAX_CORNERS as i32)
+        .map(|i| json!([1200 + i % 128, 1200 + i / 128, 10]))
+        .collect();
+    let save = with(
+        &with(SAVED, "cells", cells.into()),
+        "heights",
+        heights.into(),
+    );
+    let map = read(&save).unwrap();
+    let text = map.write();
+    assert!(text.len() <= MAX_MAP_BYTES, "{}", text.len());
+    assert_eq!(read(&text).unwrap(), map);
+}
+
+// Playing on it.
+
+#[test]
+fn the_studio_and_the_game_agree_on_where_one_can_stand() {
+    let studio: Value = WALK.parse().unwrap();
+    let (land, _) = draw(&redrawn(SAVED)).unwrap();
+    let (west, north) = (studio["x"].as_i64().unwrap(), studio["y"].as_i64().unwrap());
+    let rows = studio["rows"].as_array().unwrap();
+    let mut blocked = 0;
+    for (y, row) in rows.iter().enumerate() {
+        for (x, there) in row.as_str().unwrap().chars().enumerate() {
+            let cell = Cell::new(west as i32 + x as i32, north as i32 + y as i32);
+            assert_eq!(there == '.', land.walkable(cell), "{cell:?}");
+            blocked += usize::from(there == '#');
+        }
+    }
+    assert!(rows.len() == 48 && blocked > 40, "{blocked}");
+}
+
+#[test]
+fn a_walk_crosses_the_edits_and_ends_at_a_fence_that_only_the_map_has() {
+    let (mut edited, _) = begin(&redrawn(SAVED)).unwrap();
+    let mut plain = without_a_map();
+    let (on_map, without) = (cross(&mut edited), cross(&mut plain));
+    let height = |w: &mut World, p: &Pos| w.area_mut().elevation(*p).unwrap() / 1024;
+    let heights: BTreeSet<_> = on_map.iter().map(|p| height(&mut edited, p)).collect();
+    assert!(heights.contains(&4) && heights.contains(&5), "{heights:?}");
+    assert!(without.iter().all(|p| height(&mut plain, p) == 4));
+
+    let stones = Cell::new(759, 751);
+    assert!(on_map.iter().any(|p| p.cell() == stones));
+    let end = on_map.last().unwrap();
+    assert_eq!(end.cell(), Cell::new(759, 753), "stopped before the fence");
+    assert_eq!(on_map[on_map.len() - 10], *end, "and held there");
+    let fence = Cell::new(759, 754);
+    assert!(without.iter().any(|p| p.cell() == fence), "free without it");
+}
+
+#[test]
+fn a_map_without_changes_begins_the_same_journey_as_no_map() {
+    let mut plain = without_a_map();
+    let (mut mapped, report) = begin(&unedited()).unwrap();
+    assert_eq!(report, Report::default());
+    assert!(saved(&plain) == saved(&mapped));
+    for w in [&mut plain, &mut mapped] {
+        cross(w);
+    }
+    assert!(saved(&plain) == saved(&mapped));
+}
+
+#[test]
+fn a_journey_on_a_map_repeats_and_resumes_without_the_file() {
+    let (mut first, _) = begin(&redrawn(SAVED)).unwrap();
+    let (mut again, _) = begin(&redrawn(SAVED)).unwrap();
+    for w in [&mut first, &mut again] {
+        hold(w, 0, -1000, 0.7);
+        hold(w, -1000, 0, 2.0);
+    }
+    let halfway = saved(&first);
+    assert!(halfway == saved(&again));
+    let mut resumed = resumed(&halfway);
+    assert_eq!(*resumed.area_mut(), *first.area_mut());
+    for w in [&mut first, &mut resumed] {
+        hold(w, -1000, 0, 1.65);
+        hold(w, 0, 1000, 4.0);
+    }
+    assert_eq!(first.observe().player.position.cell(), Cell::new(759, 753));
+    assert!(saved(&first) == saved(&resumed));
+}
+
+/// The studio lets one raise the ground under a tree of the land and saves only the heights. The
+/// tree stays and is as good as any other: in the way, seen, saved and resumed. However the same
+/// land is written, it is the same journey.
+#[test]
+fn a_tree_left_on_a_cliff_is_walked_up_to_saved_and_resumed() {
+    let (tree, north) = (Cell::new(792, 706), json!([[792, 706, 9], [793, 706, 9]]));
+    assert_eq!(LAND.tile(tree).unwrap().feature, Some(Feature::Tree));
+    let older = with(SAVED, "heights", north.clone());
+    let same = [
+        map(north.clone(), json!([]), json!([])),
+        map(north.clone(), json!([]), json!([[792, 706, "tree"]])),
+        map(
+            north,
+            json!([[792, 706, "grass"]]),
+            json!([[792, 706, "tree"]]),
+        ),
+        redrawn(&with(&older, "cells", json!([]))),
+        redrawn(&with(&older, "cells", json!([[792, 706, 0, 1]]))),
+    ];
+    let (land, report) = draw(&same[0]).unwrap();
+    assert!(land.corners(tree).unwrap().cliff());
+    assert_eq!(land.tile(tree), LAND.tile(tree));
+    assert_eq!((report.changed_cells, report.changed_corners), (0, 2));
+    for text in &same {
+        assert!(draw(text).unwrap() == (land.clone(), report.clone()));
+    }
+    let (mut world, _) = begin(&same[0]).unwrap();
+    assert!(saved(&world) == saved(&begin(&same[4]).unwrap().0));
+
+    // Off the street to the north, east past the houses and north until the tree is in the way.
+    hold(&mut world, 0, -1000, 1.0);
+    hold(&mut world, 1000, 0, 24.6 / 2.5);
+    let track = hold(&mut world, 0, -1000, 45.0 / 2.5);
+    let end = track.last().unwrap();
+    assert_eq!(end.cell(), Cell::new(792, 707), "stands before the tree");
+    let halfway = saved(&world);
+    let mut resumed = resumed(&halfway);
+    assert_eq!(resumed.area_mut().tile(tree), LAND.tile(tree));
+    for w in [&mut world, &mut resumed] {
+        hold(w, 0, -1000, 0.5);
+        // Around it and past it on the west.
+        hold(w, -1000, 0, 0.8);
+        let past = hold(w, 0, -1000, 2.0);
+        assert!(past.last().unwrap().cell().y < tree.y);
+    }
+    assert!(saved(&world) == saved(&resumed));
+}
+
+/// Water and walls on all of the start's surroundings but the straight way to the tomb: the
+/// smallest land a map can leave. `World::with_encounter` goes on without an enemy where it finds
+/// no safe spot, and here it must find one.
+#[test]
+fn the_narrowest_way_to_the_first_tomb_still_has_its_enemy() {
+    let sides = (732..=752).flat_map(|y| [(767, y), (769, y)]);
+    let ends = [(768, 732), (768, 751), (768, 752)];
+    let own = |&(x, y): &(i32, i32)| {
+        let feature = LAND.tile(Cell::new(x, y)).unwrap().feature;
+        matches!(feature, None | Some(Feature::Tree))
+    };
+    let moat: Vec<_> = sides.chain(ends).filter(own).collect();
+    let cleared = ground(moat.iter().copied(), "none");
+    let text = map(json!([]), ground(moat, "water"), cleared);
+    let (mut world, report) = begin(&text).unwrap();
+    assert_eq!(report.cut_off.len(), 8, "{:?}", report.cut_off);
+    hold(&mut world, 0, -1000, 0.5);
+    let foes = world.objects().combatants;
+    assert!(!foes.is_empty(), "nobody guards the way");
+    let mut resumed = resumed(&saved(&world));
+    assert_eq!(resumed.objects().combatants.len(), foes.len());
+    hold(&mut resumed, 0, 1000, 0.5);
+}
+
+/// The owner chose that such a map is played. That the shopkeeper stays away for the whole journey,
+/// and not only until the way is open, is what residents do today (#235).
+#[test]
+fn a_town_with_its_doors_shut_is_played_without_a_shopkeeper_and_told() {
+    let doors = |kinds: &[&str]| -> Vec<(i32, i32)> {
+        let sites = LAND
+            .sites
+            .iter()
+            .filter(|s| kinds.contains(&s.kind.as_str()));
+        sites.map(|s| (s.door.x, s.door.y)).collect()
+    };
+    let shut = |kinds: &[&str]| map(json!([]), json!([]), ground(doors(kinds), "fence"));
+    let settled =
+        |w: &mut World| crate::explore::residents::settle(w.area_mut(), CONTENT.shopkeeper()).len();
+    assert_eq!(settled(&mut without_a_map()), 1);
+    let cases = [
+        (vec!["town.general_store"], vec!["general_store"]),
+        (vec!["town.house"], vec!["town_houses"]),
+        (vec!["hamlet_1.house"], vec![]),
+        (
+            vec!["hamlet_1.house", "hamlet_1.workshop.forestry"],
+            vec!["hamlet.forestry"],
+        ),
+    ];
+    for (kinds, told) in cases {
+        let (mut world, report) = begin(&shut(&kinds)).unwrap();
+        assert_eq!(report.cut_off, told, "{kinds:?}");
+        let town = kinds[0].starts_with("town");
+        assert_eq!(settled(&mut world), usize::from(!town), "{kinds:?}");
+        hold(&mut world, 0, -1000, 2.0);
+        assert!(saved(&world) == saved(&resumed(&saved(&world))));
+    }
+}
+
+/// Also those that no hamlet of today's land lives on.
+#[test]
+fn a_hamlet_is_told_of_by_what_it_lives_on() {
+    for (living, name) in [
+        (Livelihood::Farming, "farming"),
+        (Livelihood::Fishing, "fishing"),
+        (Livelihood::Forestry, "forestry"),
+        (Livelihood::Mining, "mining"),
+        (Livelihood::Trade, "trade"),
+    ] {
+        let livings = BTreeMap::from([(4, super::name(living))]);
+        let role = |role| SiteRole::Building {
+            settlement: Settlement::Hamlet(4),
+            role,
+            frontage: (0, 1),
+        };
+        let told = Duty::Tell(format!("hamlet.{name}"));
+        let home = site(Cell::new(3, 3), role(BuildingRole::House), &livings);
+        assert_eq!((home.kind.as_str(), &home.duty), ("hamlet_4.house", &told));
+        assert_eq!(home.door, Cell::new(3, 4));
+        let work = site(
+            Cell::new(3, 3),
+            role(BuildingRole::Workshop(living)),
+            &livings,
+        );
+        assert_eq!(
+            (work.kind, work.duty),
+            (format!("hamlet_4.workshop.{name}"), told)
+        );
+    }
+}
+
+/// Places told of together share a name. Two hamlets never do, or the player could not tell which.
+#[test]
+fn every_place_that_can_be_cut_off_has_a_name_of_its_own() {
+    let mut named = BTreeMap::<&str, BTreeSet<&str>>::new();
+    for site in &LAND.sites {
+        if let Duty::Tell(name) = &site.duty {
+            let hamlet = site
+                .kind
+                .split_once('.')
+                .filter(|_| !site.kind.starts_with("town"));
+            let place = hamlet.map_or(site.kind.as_str(), |(hamlet, _)| hamlet);
+            named.entry(name).or_default().insert(place);
+        }
+    }
+    let named: Vec<_> = named
+        .into_iter()
+        .map(|(name, places)| (name, places.into_iter().collect::<Vec<_>>()))
+        .collect();
+    let expected = [
+        ("abandoned_mine", "abandoned_mine"),
+        ("general_store", "town.general_store"),
+        ("hamlet.fishing", "hamlet_2"),
+        ("hamlet.forestry", "hamlet_1"),
+        ("hamlet.mining", "hamlet_0"),
+        ("ruins", "ruins"),
+        ("town_houses", "town.house"),
+        ("watchtower", "watchtower"),
+    ];
+    assert_eq!(named, expected.map(|(name, place)| (name, vec![place])));
+}
+
+// Refusing. The rules themselves are in `tests/map_rules.rs`, on lands made there.
+
+/// What the land of the game itself asks of a map: its start, what lies before it, and its places.
+#[test]
+fn the_places_of_the_game_are_kept() {
+    use Reason::*;
+    let place = |kind: &str| LAND.sites.iter().find(|s| s.kind == kind).unwrap().at;
+    let ring = (767..=769).flat_map(|x| (748..=752).map(move |y| (x, y)));
+    let ring = ring.filter(|cell| ![(768, 749), (768, 750)].contains(cell));
+    let fence = |cell: Cell| map(json!([]), json!([]), json!([[cell.x, cell.y, "fence"]]));
+    let mut cases = vec![
+        (fence(Cell::new(768, 750)), StartBlocked, (768, 750)),
+        (fence(Cell::new(768, 749)), GoodsBuried, (768, 749)),
+        (
+            map(json!([]), ground(ring, "water"), json!([])),
+            TombCutOff,
+            (768, 733),
+        ),
+        // A house, the tower of the tomb and a fence of the game.
+        (fence(Cell::new(766, 750)), Protected, (766, 750)),
+        (
+            map(json!([[770, 734, 6]]), json!([]), json!([])),
+            Protected,
+            (769, 733),
+        ),
+        (
+            map(json!([]), json!([[769, 742, "road"]]), json!([])),
+            Protected,
+            (769, 742),
+        ),
+    ];
+    cases.extend(["camp", "cemetery", "cairn"].map(|kind| {
+        let at = place(kind);
+        (fence(at), PlaceBlocked, (at.x, at.y))
+    }));
+    for (text, reason, (x, y)) in cases {
+        let refusal = draw(&text).unwrap_err();
+        assert_eq!(
+            (refusal.reason, refusal.at),
+            (reason, Some(Cell::new(x, y)))
+        );
+    }
+}
+
+/// Text no writer of a map would write, and the real save of a studio with buildings in it.
+#[test]
+fn a_file_that_is_no_such_map_is_refused() {
+    let huge = unedited().replacen('{', "{\"x\":1e999,", 1);
+    for text in ["", "{}", &huge, &"[".repeat(100_000)] {
+        assert_eq!(read(text).unwrap_err(), Reason::Unreadable.into());
+    }
+    let refusal = read(HOUSE).unwrap_err();
+    let at = Some(Cell::new(756, 753));
+    assert_eq!((refusal.reason, refusal.at), (Reason::NotYet, at));
+}
+
+/// A map is all of its file or nothing: cut off anywhere, with a byte too many anywhere, or with a
+/// byte that is no text anywhere, it is damaged.
+#[test]
+fn a_file_damaged_anywhere_is_refused() {
+    let refused = |bytes: &[u8], how: &str| {
+        let refusal = Map::read(bytes).expect_err(how);
+        assert_eq!(refusal, Reason::Unreadable.into(), "{how}");
+    };
+    for whole in [SAVED, TODAY] {
+        let whole = whole.trim_end().as_bytes();
+        let map = Map::read(whole).unwrap();
+        for at in 0..=whole.len() {
+            let (before, after) = whole.split_at(at);
+            if !after.is_empty() {
+                refused(before, &format!("cut off at {at}"));
+            }
+            for byte in [0, 0x1b, 0x80, 0xc3, 0xff] {
+                let more = [before, &[byte], after].concat();
+                refused(&more, &format!("{byte:#x} put in at {at}"));
+                if let Some((_, rest)) = after.split_first() {
+                    let other = [before, &[byte], rest].concat();
+                    refused(&other, &format!("{byte:#x} in place of {at}"));
+                }
+            }
+        }
+        for byte in 0..=u8::MAX {
+            for (more, how) in [
+                ([whole, &[byte]].concat(), "after the end"),
+                ([&[byte], whole].concat(), "before the start"),
+            ] {
+                // Blank space around the text is part of a well-formed one.
+                if b" \t\r\n".contains(&byte) {
+                    assert_eq!(Map::read(&more).unwrap(), map);
+                } else {
+                    refused(&more, &format!("{byte:#x} {how}"));
+                }
+            }
+        }
+        for (end, how) in [
+            (&b"\0broken suffix"[..], "text after a NUL"),
+            (b"\0\0\0\0", "NULs after the end"),
+            (b"\n{}", "a second text"),
+            (whole, "the map twice"),
+        ] {
+            refused(&[whole, end].concat(), how);
+        }
+        refused(&[&b"\xef\xbb\xbf"[..], whole].concat(), "a byte order mark");
+        let wide: Vec<u8> = whole.iter().flat_map(|&byte| [byte, 0]).collect();
+        refused(&wide, "UTF-16");
+    }
+}
+
+/// Damaged bytes and well-formed nonsense. Whatever is taken has to begin and run.
+#[test]
+fn no_file_brings_the_game_down() {
+    let mut state = 0x5eed_u64;
+    let mut below = |n: usize| {
+        state = super::super::dungeon::mix(state);
+        (state % n as u64) as usize
+    };
+    for whole in [SAVED, TODAY] {
+        let mut refused = 0;
+        for _ in 0..4_000 {
+            let mut bytes = whole.as_bytes().to_vec();
+            for _ in 0..=below(4) {
+                let at = below(bytes.len().max(1));
+                if bytes.len() < 2 {
+                    break;
+                }
+                match below(3) {
+                    0 => bytes[at] = b"0123456789[]{},.-e\"\\ "[below(21)],
+                    1 => drop(bytes.remove(at)),
+                    _ => bytes.truncate(at.max(1)),
+                }
+            }
+            refused += usize::from(Map::read(&bytes).is_err());
+        }
+        assert!((1_000..4_000).contains(&refused), "{refused}");
+    }
+
+    let (mut begun, mut turned_away) = (0, 0);
+    for _ in 0..16 {
+        let mut rows = [BTreeMap::new(), BTreeMap::new(), BTreeMap::new()];
+        for _ in 0..below(8) {
+            rows[0].insert((752 + below(12), 742 + below(8)), json!(below(21)));
+        }
+        // Moats and fences close around the start, the enemy's ground and the town.
+        for _ in 0..below(500) {
+            let cell = (752 + below(36), 736 + below(50));
+            if matches!(cell.0, 766 | 768 | 770) || cell == (769, 742) {
+                continue;
+            }
+            let under = ["grass", "road", "dirt", "water", "stone"][below(5)];
+            let on = match (under, below(3)) {
+                (_, 0) => "none",
+                ("water", _) => "stones",
+                (_, 1) => "fence",
+                _ => "house",
+            };
+            rows[1].insert(cell, json!(under));
+            rows[2].insert(cell, json!(on));
+        }
+        let [heights, under, on] = rows.map(|rows| {
+            let rows = rows.iter().map(|((x, y), what)| json!([x, y, what]));
+            rows.collect::<Value>()
+        });
+        match begin(&map(heights, under, on)) {
+            Ok((mut world, _)) => {
+                hold(&mut world, 0, 1000, 4.0);
+                hold(&mut world, -1000, 0, 4.0);
+                saved(&world);
+                begun += 1;
+            }
+            Err(MapRefusal::Definitions(refusal)) => panic!("{refusal}"),
+            Err(_) => turned_away += 1,
+        }
+    }
+    assert!(begun >= 4, "{begun} begun, {turned_away} refused");
+}

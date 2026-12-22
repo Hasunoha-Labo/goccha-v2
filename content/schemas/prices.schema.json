@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Prices",
+  "description": "The one place that says what a thing is worth. Prices hold for a whole journey, so a save\nnames all of this.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/prices.schema.json"
+      ]
+    },
+    "finds": {
+      "description": "Every loose find the world makes without a record in `items.json`, once.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FindWorth"
+      }
+    },
+    "items": {
+      "description": "Every item of `items.json`, once.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ItemWorth"
+      }
+    },
+    "materials": {
+      "description": "Every material in circulation, once. A tier for which the pricing rule of #124 has no\nnumber, 4 and 5 so far, is left out on purpose: no shop deals in an identified piece of\nit, and a trade of one is refused as `not_traded`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/MaterialWorth"
+      }
+    },
+    "shop_asks_permille": {
+      "description": "Of a piece's worth, what the shop asks for it. No less than it pays, or buying and\nselling back would earn money.",
+      "type": "integer",
+      "maximum": 65535,
+      "minimum": 1
+    },
+    "shop_pays_permille": {
+      "description": "Of a piece's worth, what the shop pays for it.",
+      "type": "integer",
+      "maximum": 65535,
+      "minimum": 1
+    },
+    "unidentified_permille": {
+      "description": "Of the worth of its type, what gear counts for while its buyer or seller has not\nidentified it. Its material then has no part in the price.",
+      "type": "integer",
+      "maximum": 65535,
+      "minimum": 1
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 3,
+      "minimum": 3
+    },
+    "worn_out_permille": {
+      "description": "Of its worth when whole, what identified gear is still worth at no durability. In between\nit is worth more in proportion to the durability left. No less than the shop pays of what\nit asks, or buying a worn piece, mending it and selling it back would earn money.",
+      "type": "integer",
+      "maximum": 1000,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "shop_asks_permille",
+    "shop_pays_permille",
+    "worn_out_permille",
+    "unidentified_permille",
+    "items",
+    "materials",
+    "finds"
+  ],
+  "$defs": {
+    "FindWorth": {
+      "type": "object",
+      "properties": {
+        "find": {
+          "description": "The key of its picture.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "worth_money": {
+          "description": "Of one piece, whatever it is made of. `null` for what no shop deals in.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "maximum": 1000000,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "find",
+        "worth_money"
+      ]
+    },
+    "ItemWorth": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "worth_money": {
+          "description": "Of one piece, and of iron if it is a weapon or armor: what an identified one is worth then\nfollows from `materials`. `null` for what no shop deals in.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "maximum": 1000000,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item",
+        "worth_money"
+      ]
+    },
+    "MaterialWorth": {
+      "description": "What a weapon and an armor are worth for their material, in thousandths of the same piece of\niron. Two numbers, as a material can be good for the one and poor for the other.",
+      "type": "object",
+      "properties": {
+        "armor_permille": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "material": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "weapon_permille": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "material",
+        "weapon_permille",
+        "armor_permille"
+      ]
+    }
+  }
+}

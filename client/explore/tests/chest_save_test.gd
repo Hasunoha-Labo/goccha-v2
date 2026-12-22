@@ -1,0 +1,71 @@
+extends "floor_save_test.gd"
+## A chest of the game's own crypt through the real world: what the bridge tells of it before and
+## after it is opened, and that a journey saved while its lid goes up comes back with it open and
+## at rest, once opened for good.
+
+## Places to walk to, in tiles, from the landing of the crypt by the start to the room at the
+## back with the chest. They hold for the region of WorldPort.SEED alone.
+const WAY: Array[Vector2] = [Vector2(13.5, 21.5), Vector2(11.5, 16.5), Vector2(6.5, 16.5), Vector2(6.5, 11.5), Vector2(6.2, 8.4)]
+const KEYS := ["heading", "last_seen_tick", "observed_id", "opened", "position", "visible"]
+
+
+func _cases() -> Array:
+	return [_a_chest_below]
+
+
+func _a_chest_below() -> String:
+	await _open("chest")
+	var failure := _reach_the_stairs()
+	if failure != "":
+		return failure
+	_use_stairs()
+	var port: RefCounted = drive.view.port
+	if port.stairs.return_at == null or not port.objects.chests.is_empty():
+		return "on arrival below: %s" % [port.objects.chests]
+	for at in WAY:
+		if not port.move_to(Vector3(at.x, 0, at.y)):
+			return "the walk to %s was refused" % at
+		for i in 400:
+			drive.frame(8 * TICK)
+			if port.snapshot.player.destination == null:
+				break
+	if port.objects.chests.size() != 1:
+		return "in the room with the chest: %s" % [port.objects.chests]
+	var row: Dictionary = port.objects.chests[0]
+	var id: int = row.observed_id
+	var keys := row.keys()
+	keys.sort()
+	if keys != KEYS or row.opened or not row.visible or port.query_loot(id) != {"reason": "out_of_reach", "items": [], "take_all_blocked": ""} \
+			or port.query_open_chest(id) != "out_of_reach":
+		return "a shut chest across the room: %s, %s, %s" % [row, port.query_loot(id), port.query_open_chest(id)]
+	drive.view._order(drive.view.WorldOrders.OPEN, {"kind": "chest", "id": id, "point": port.point(row.position, 0)})
+	while port.query_open_chest(id) == "out_of_reach" and drive.view.orders.active():
+		drive.frame()
+	if port.query_loot(id) != {"reason": "closed", "items": [], "take_all_blocked": ""} or port.loot_action(id, 0, "take_all") == "":
+		return "beside the shut chest: %s" % [port.query_loot(id)]
+	for i in 200:
+		drive.frame()
+		if drive.view.chests.raised(id) > 0.0:
+			break
+	var lid: float = drive.view.chests.raised(id)
+	if not port.chest(id).opened or lid <= 0.0 or lid >= 0.95 or drive.view.loot.visible:
+		return "the lid at %s, opened %s, the window %s" % [lid, port.chest(id).opened, drive.view.loot.visible]
+	var inside: Dictionary = port.query_loot(id)
+	if inside.reason != "" or inside.items.size() != 2:
+		return "the open chest holds %s" % [inside]
+	failure = _save()
+	if failure == "":
+		failure = await _load()
+	if failure != "":
+		return failure
+	port = drive.view.port
+	if absf(drive.view.chests.raised(id) - 1.0) > 0.001 or not port.chest(id).opened or port.query_loot(id) != inside:
+		return "resumed with the lid at %s and %s inside" % [drive.view.chests.raised(id), port.query_loot(id)]
+	for i in 40:
+		drive.frame()
+	if drive.view.loot.visible or drive.view.player.observe().clip == "Interact_Reach" or drive.view.sounds._world_voice.stream != null:
+		return "the opening went on after the journey was resumed"
+	if port.query_open_chest(id) != "unavailable" or port.loot_action(id, 0, "take_all") != "" or not port.query_loot(id).items.is_empty():
+		return "after it: %s, %s" % [port.query_open_chest(id), port.query_loot(id)]
+	drive.frame()
+	return "" if port.chest(id).opened and drive.view.chests.shown(id) != null else "the emptied chest is gone"

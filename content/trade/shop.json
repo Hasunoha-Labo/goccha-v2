@@ -1,0 +1,69 @@
+{
+  "$schema": "../schemas/shop.schema.json",
+  "version": 1,
+  "money": 3000,
+  "stock": [
+    {
+      "gear": {
+        "item": "sword",
+        "material": "iron",
+        "worn_points": 0,
+        "labelled": true
+      }
+    },
+    {
+      "gear": {
+        "item": "vest",
+        "material": "iron",
+        "worn_points": 0,
+        "labelled": true
+      }
+    },
+    {
+      "gear": {
+        "item": "sword",
+        "material": "steel",
+        "worn_points": 0,
+        "labelled": true
+      }
+    },
+    {
+      "gear": {
+        "item": "vest",
+        "material": "steel",
+        "worn_points": 0,
+        "labelled": true
+      }
+    },
+    {
+      "supply": {
+        "item": "travel_ration",
+        "count": 3
+      }
+    },
+    {
+      "supply": {
+        "item": "salve",
+        "count": 3
+      }
+    },
+    {
+      "supply": {
+        "item": "whetstone",
+        "count": 2
+      }
+    },
+    {
+      "supply": {
+        "item": "repair_kit",
+        "count": 2
+      }
+    },
+    {
+      "supply": {
+        "item": "scroll_identify",
+        "count": 2
+      }
+    }
+  ]
+}

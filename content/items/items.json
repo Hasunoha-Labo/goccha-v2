@@ -1,0 +1,171 @@
+{
+  "$schema": "../schemas/items.schema.json",
+  "version": 2,
+  "records": [
+    {
+      "id": "sword",
+      "name": "剣",
+      "base_weight_grams": 3600,
+      "kind": {
+        "weapon": {
+          "bag_size": {
+            "width_cells": 1,
+            "height_cells": 3
+          },
+          "durability_points": 40,
+          "wear_points_per_blow": 2,
+          "attack_points": 12,
+          "reach_units": 1536,
+          "windup_ticks": 10,
+          "recovery_ticks": 16
+        }
+      }
+    },
+    {
+      "id": "spear",
+      "name": "槍",
+      "base_weight_grams": 4200,
+      "kind": {
+        "weapon": {
+          "bag_size": {
+            "width_cells": 1,
+            "height_cells": 4
+          },
+          "durability_points": 45,
+          "wear_points_per_blow": 2,
+          "attack_points": 10,
+          "reach_units": 2304,
+          "windup_ticks": 20,
+          "recovery_ticks": 24
+        }
+      }
+    },
+    {
+      "id": "scale_armor",
+      "name": "鱗鎧",
+      "base_weight_grams": 6200,
+      "kind": {
+        "armor": {
+          "slot": "body",
+          "bag_size": {
+            "width_cells": 2,
+            "height_cells": 2
+          },
+          "durability_points": 60,
+          "wear_points_per_blow": 3,
+          "protection_points": 12
+        }
+      }
+    },
+    {
+      "id": "vest",
+      "name": "胸当て",
+      "base_weight_grams": 2400,
+      "kind": {
+        "armor": {
+          "slot": "body",
+          "bag_size": {
+            "width_cells": 2,
+            "height_cells": 2
+          },
+          "durability_points": 35,
+          "wear_points_per_blow": 3,
+          "protection_points": 6
+        }
+      }
+    },
+    {
+      "id": "salve",
+      "name": "薬草軟膏",
+      "base_weight_grams": 300,
+      "kind": {
+        "supply": {
+          "stack_limit": 10,
+          "effect": {
+            "heal": {
+              "hp_points": 12
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "whetstone",
+      "name": "砥石",
+      "base_weight_grams": 150,
+      "kind": {
+        "supply": {
+          "stack_limit": 10,
+          "effect": {
+            "mend": {
+              "durability_points": 8
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "repair_kit",
+      "name": "修理キット",
+      "base_weight_grams": 500,
+      "kind": {
+        "supply": {
+          "stack_limit": 5,
+          "effect": {
+            "repair": {
+              "up_to_permille": 750
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "scroll_identify",
+      "name": "鑑定の巻物",
+      "base_weight_grams": 100,
+      "kind": {
+        "supply": {
+          "stack_limit": 5,
+          "effect": "identify"
+        }
+      }
+    },
+    {
+      "id": "travel_ration",
+      "name": "携帯食",
+      "base_weight_grams": 300,
+      "kind": {
+        "supply": {
+          "stack_limit": 4,
+          "effect": {
+            "eat": {
+              "satiety_points": 320,
+              "hp_points": 4,
+              "sp_points": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "chitin_scrap",
+      "name": "キチンの素材片",
+      "base_weight_grams": 180,
+      "kind": {
+        "resource": {
+          "stack_limit": 20
+        }
+      }
+    },
+    {
+      "id": "leather_scrap",
+      "name": "革の素材片",
+      "base_weight_grams": 300,
+      "kind": {
+        "resource": {
+          "stack_limit": 20
+        }
+      }
+    }
+  ]
+}

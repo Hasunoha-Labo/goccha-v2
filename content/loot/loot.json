@@ -1,0 +1,150 @@
+{
+  "$schema": "../schemas/loot.schema.json",
+  "version": 1,
+  "circulating_tier": 3,
+  "ladder": [
+    "wood",
+    "iron",
+    "stone",
+    "steel",
+    "mithril",
+    "cursed_iron",
+    "dragonscale",
+    "ether"
+  ],
+  "quality": {
+    "roll_sides": 100,
+    "points_per_danger": 4,
+    "points_per_floor": 3
+  },
+  "rank_cutoffs": [
+    18,
+    55,
+    79,
+    105,
+    127
+  ],
+  "first_high_rank": 2,
+  "rungs_below_rank": 2,
+  "chances_permille": {
+    "low_rank": 250,
+    "high_rank": 1000,
+    "same_tier": 400,
+    "local": 650
+  },
+  "local_tier_distance": 1,
+  "danger": {
+    "metres_per_step": 250,
+    "highest": 8
+  },
+  "places": {
+    "abandoned_mine": [
+      {
+        "material": "obsidian",
+        "weight": 5
+      },
+      {
+        "material": "crimsonite",
+        "weight": 4
+      },
+      {
+        "material": "iron",
+        "weight": 3
+      },
+      {
+        "material": "sulfur",
+        "weight": 3
+      },
+      {
+        "material": "gold",
+        "weight": 2
+      },
+      {
+        "material": "dragonscale",
+        "weight": 3
+      }
+    ],
+    "crypt": [
+      {
+        "material": "bone",
+        "weight": 4
+      },
+      {
+        "material": "salt",
+        "weight": 2
+      },
+      {
+        "material": "slime_jelly",
+        "weight": 3
+      },
+      {
+        "material": "chitin",
+        "weight": 3
+      },
+      {
+        "material": "spiritwood",
+        "weight": 3
+      },
+      {
+        "material": "frostcrystal",
+        "weight": 3
+      },
+      {
+        "material": "cursed_iron",
+        "weight": 2
+      }
+    ],
+    "ruins": [
+      {
+        "material": "stone",
+        "weight": 3
+      },
+      {
+        "material": "bronze",
+        "weight": 4
+      },
+      {
+        "material": "iron",
+        "weight": 5
+      },
+      {
+        "material": "clay",
+        "weight": 2
+      },
+      {
+        "material": "cloth",
+        "weight": 2
+      },
+      {
+        "material": "leather",
+        "weight": 2
+      }
+    ],
+    "watchtower": [
+      {
+        "material": "stone",
+        "weight": 3
+      },
+      {
+        "material": "bronze",
+        "weight": 4
+      },
+      {
+        "material": "iron",
+        "weight": 5
+      },
+      {
+        "material": "clay",
+        "weight": 2
+      },
+      {
+        "material": "cloth",
+        "weight": 2
+      },
+      {
+        "material": "leather",
+        "weight": 2
+      }
+    ]
+  }
+}
