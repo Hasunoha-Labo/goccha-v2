@@ -21,7 +21,7 @@ Setup downloads the pinned Godot 4.8 stable editor and checks the archive. To us
 
 ## Walk through a map drawn in World Studio
 
-You can walk through land you have shaped in [World Studio](https://github.com/Hasunoha-Labo/world-studio), such as a new road or a raised hill. Save the world to a file in World Studio. In the game, choose **ニューゲーム** (new game), then **描いた地図** (drawn map). The game lists the maps in your Downloads folder. Pick one to set out.
+You can walk through land you have shaped in [World Studio](https://github.com/Hasunoha-Labo/world-studio), such as a new road or a raised hill. The preview starts with an inn that has rooms, so [clear it before you draw](https://github.com/Hasunoha-Labo/world-studio#walk-through-your-land-in-the-game). Save the world to a file. In the game, choose **ニューゲーム** (new game), then **描いた地図** (drawn map). The game lists the maps in your Downloads folder. Pick one to set out.
 
 Worlds with rooms or furniture do not open yet. The map screen says why a file cannot be played.
 

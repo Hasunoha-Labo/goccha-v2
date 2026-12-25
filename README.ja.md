@@ -21,7 +21,7 @@ python3 tools/godot.py run
 
 ## World Studioで描いた地図を歩く
 
-[World Studio](https://github.com/Hasunoha-Labo/world-studio/blob/main/README.ja.md) で道を引いたり地面を高くしたりした世界は、ゲームの中で歩けます。World Studioで世界をファイルに保存し、ゲームの「ニューゲーム」から「描いた地図」を開いてください。ダウンロードフォルダにある地図が並ぶので、選んで旅に出ます。
+[World Studio](https://github.com/Hasunoha-Labo/world-studio/blob/main/README.ja.md) で道を引いたり地面を高くしたりした世界は、ゲームの中で歩けます。体験版に最初から建っている宿は部屋があるため、[先に消してから](https://github.com/Hasunoha-Labo/world-studio/blob/main/README.ja.md#作った地形をゲームで歩く)描きます。世界をファイルに保存し、ゲームの「ニューゲーム」から「描いた地図」を開いてください。ダウンロードフォルダにある地図が並ぶので、選んで旅に出ます。
 
 部屋や家具のある世界はまだ開けません。開けない理由は地図を選ぶ画面に表示されます。
 
