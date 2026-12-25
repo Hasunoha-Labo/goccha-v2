@@ -1,154 +1,120 @@
 extends RefCounted
-## Which rock to draw low and which trees see-through, so that a fight, a chest, a sack or a cart in
-## sight can be read. Below ground cave/cave_field.gd tells: walls with known floor right behind
-## them, and those near the camera's side of the player and of every opponent, chest, sack and cart
-## in sight. Above ground an outcrop is no room's wall: the cells are those the lines from the
-## camera to those bodies pass through below the rock's top. A tree goes as a whole.
-## Only what the observer sees right now asks for it, and only rock and trees the observer has seen
-## give way: it uncovers ground and bodies that are drawn already, and adds nothing to them.
+## What to draw see-through, so that a fight, a person, a chest or whatever else has a body can be
+## read while it is in sight. Below ground cave/cave_field.gd tells: walls with known floor right
+## behind them, and those near the camera's side of the player and of every body in sight. Above
+## ground whatever stands free, be it a tree, a rock, a house or a fence, goes as a whole by one rule.
+## Only what the observer sees right now asks for it, and only what the observer has seen gives way:
+## it uncovers ground and bodies that are drawn already, and adds nothing to them.
 
 const CombatView := preload("res://explore/combat_view.gd")
-const Kit := preload("res://explore/v1_look/kit.gd")
+const Things := preload("res://explore/see_through/things.gd")
+const SeeThrough := preload("res://explore/see_through/see_through.gd")
+const FreeCamera := preload("res://explore/free_camera.gd")
 ## Half the width kept clear for a body and its weapon or horn [m].
 const HALF_WIDTH := 0.3
-## Rock further than this in front of a body stays whole, however low the camera is tilted:
-## v1's two cells, corner to corner [m].
-const REACH := 2.8
+## Which of what things() gives are the houses.
+const HOUSES := 2
 ## How far before an opponent its horn is looked at [m].
 const HORN := 0.6
 
 
-## Lowers what stands in front of the bodies in sight, and lets the rest rise.
-static func clear(camera: Camera3D, player: Vector3, port: RefCounted, terrain: Node3D, land: Node3D, delta: float) -> void:
+## Thins what stands in front of the bodies in sight, and brings the rest back.
+static func clear(camera: Camera3D, player: Vector3, port: RefCounted, terrain: Node3D, land: Node3D, houses: Node3D, delta: float) -> void:
+	SeeThrough.seen_from(camera.global_position.distance_to(camera.look + Vector3.UP * FreeCamera.TARGET_HEIGHT))
 	if terrain.cave != null:
 		terrain.cave.advance(deg_to_rad(camera.yaw), bodies(player, port), delta)
 	else:
 		var points := spots(player, port, terrain)
-		terrain.sink(cells(camera.global_position, points, terrain, land), delta)
-		terrain.thin(trees(camera.global_position, points, terrain, land), delta)
+		var before := things(camera.global_position, points, terrain, land, houses)
+		terrain.thin(before[0], delta)
+		land.thin(before[1], delta)
+		houses.thin(before[2], delta)
 
 
-## Where the player and every opponent, chest, sack and cart in sight stand, exactly: a wall goes down
-## by as much as one of them comes nearer, so a cell would not do.
+## Where the player and every body near them in sight stand, exactly: a wall goes down by as much as
+## one of them comes nearer, so a cell would not do.
 static func bodies(player: Vector3, port: RefCounted) -> Array[Vector2]:
 	var found: Array[Vector2] = [Vector2(player.x, player.z)]
 	for row in _in_sight(port):
 		var at: Vector3 = port.point(row.position, 0)
 		found.append(Vector2(at.x, at.z))
-	for at in _holders(port):
-		found.append(Vector2(at.x, at.z))
 	return found
 
 
+## Every body near the observer that it sees right now, but its own: people, opponents, chests, sacks,
+## carts and whatever the world comes to tell of beside them. Only what lies on the ground is too
+## small to be one.
 static func _in_sight(port: RefCounted) -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
-	var rows: Variant = port.objects.get("combatants")
-	for row: Variant in rows if rows is Array else []:
-		if CombatView.problem(row) == "" and row.observed_id != 0 and row.get("visible", true):
-			found.append(row)
+	for kind: String in port.objects:
+		var rows: Variant = port.objects[kind]
+		if kind == "items" or not rows is Array:
+			continue
+		for row: Variant in rows:
+			if kind == "combatants" and (CombatView.problem(row) != "" or row.observed_id == 0):
+				continue
+			# What is part of a wall has no body before it.
+			if row.get("visible", kind == "combatants") and row.get("blocks", true) and port.is_near(row.position):
+				found.append(row)
 	return found
 
 
-## Chests, sacks and carts.
-static func _holders(port: RefCounted) -> Array[Vector3]:
-	var found: Array[Vector3] = []
-	for list: String in ["chests", "sacks", "carts"]:
-		for row: Dictionary in port.objects.get(list, []):
-			if row.visible:
-				found.append(port.point(row.position, 0))
-	return found
-
-
-## Ground points to keep in view: the player's feet, every chest, sack and cart in sight, and for every
-## opponent in sight its body and its horn.
+## Ground points to keep in view: the player's feet, every body in sight, and before one that
+## fights its horn.
 static func spots(player: Vector3, port: RefCounted, terrain: Node3D) -> Array[Vector3]:
 	var found: Array[Vector3] = [player]
-	for holder in _holders(port):
-		holder.y = terrain.height(holder)
-		found.append(holder)
 	for row in _in_sight(port):
 		var at: Vector3 = port.point(row.position, 0)
-		var ahead := Vector3(sin(row.heading), 0.0, cos(row.heading))
-		for reach: float in [0.0, HORN]:
-			var point := at + ahead * reach
-			point.y = terrain.height(point)
-			# Past the rock a horn runs into there is nothing more to show.
-			if not point.is_finite() or terrain.rock_top(_cell(point)) > -INF:
-				break
-			found.append(point)
-	return found
-
-
-## Cells of seen rock between `eye` and any of `spots`.
-static func cells(eye: Vector3, points: Array[Vector3], terrain: Node3D, land: Node3D) -> Dictionary:
-	var found := {}
-	for point in points:
-		var away := Vector3(eye.x - point.x, 0.0, eye.z - point.z)
-		if away.length() < HALF_WIDTH:
+		at.y = terrain.height(at)
+		if not at.is_finite():
 			continue
-		var side := away.normalized().cross(Vector3.UP) * HALF_WIDTH
-		for shift: float in [-1.0, 0.0, 1.0]:
-			_follow(point + side * shift, eye + side * shift, terrain, land, found)
+		found.append(at)
+		if not row.has("phase"):
+			continue
+		var horn := at + Vector3(sin(row.heading), 0.0, cos(row.heading)) * HORN
+		horn.y = terrain.height(horn)
+		if horn.is_finite():
+			found.append(horn)
 	return found
 
 
-## The cells of the seen trees that hide some of a body at any of `points` from `eye`. A tree is
-## judged as a whole, by how far it reaches; from low down one hides a body from many cells off.
-static func trees(eye: Vector3, points: Array[Vector3], terrain: Node3D, land: Node3D) -> Dictionary:
-	var found := {}
+## The cells of what stands free and hides some of a body at any of `points` from `eye`, as
+## [of those the terrain draws, of those the land view draws, of the houses]. A thing is judged as a whole, by its
+## drawn shape and nothing else, and at any distance: from low down it hides a body far behind it.
+## The terrain also draws trees nobody has seen; they stay as they are. Of a house only what was seen
+## of it is told, so all of it gives way.
+static func things(eye: Vector3, points: Array[Vector3], terrain: Node3D, land: Node3D, houses: Node3D) -> Array[Dictionary]:
+	var sources: Array[Node3D] = [terrain, land, houses]
+	var found: Array[Dictionary] = [{}, {}, {}]
 	for point in points:
+		# A thing that reaches over many cells is asked once.
+		var asked := {}
 		var flat := Vector2(eye.x - point.x, eye.z - point.z)
 		var far := flat.length()
 		if far < HALF_WIDTH:
 			continue
 		var way := flat / far
-		var rise := (eye.y - point.y) / far
-		# Row by row along the longer side of the line, the cells near enough to it.
+		# Row by row along the longer side of the line, the cells from which something reaches into
+		# the band to the eye.
 		var along := Vector2i.RIGHT if absf(way.x) >= absf(way.y) else Vector2i.DOWN
 		var across := Vector2i.ONE - along
-		var pace := way.dot(along)
-		var wide := (HALF_WIDTH + Kit.widest()) / absf(pace)
+		var lean := way.dot(across) / way.dot(along)
+		var wide := (HALF_WIDTH + Things.OVERHANG) / absf(way.dot(along)) + absf(lean) * 0.5
 		var from := Vector2(point.x, point.z)
 		var start := floori(from.dot(along))
 		for i in absi(floori(Vector2(eye.x, eye.z).dot(along)) - start) + 1:
-			var row := start + i * int(signf(pace))
-			var middle := from.dot(across) + way.dot(across) * (row + 0.5 - from.dot(along)) / pace
+			var row := start + i * int(signf(way.dot(along)))
+			var middle := from.dot(across) + lean * (row + 0.5 - from.dot(along))
 			for column in range(floori(middle - wide), floori(middle + wide) + 1):
 				var cell := along * row + across * column
-				var tree: Dictionary = {} if found.has(cell) else terrain.tree(cell)
-				if tree.is_empty():
-					continue
-				var off := Vector2(tree.at.x, tree.at.z) - from
-				var ahead := off.dot(way)
-				if ahead > 0.0 and ahead < far and absf(off.cross(way)) < tree.reach + HALF_WIDTH \
-						and tree.top > point.y + rise * maxf(ahead - tree.reach, 0.0) and land.has_seen(cell):
-					found[cell] = true
+				var seen: bool = land.has_seen(cell)
+				for source in sources.size():
+					if found[source].has(cell) or not (seen or source == HOUSES):
+						continue
+					var thing: Things.Standing = sources[source].standing(cell)
+					if thing == null or asked.has(thing) or found[source].has(thing.cell):
+						continue
+					asked[thing] = true
+					if thing.hides(point, eye, HALF_WIDTH):
+						found[source][thing.cell] = true
 	return found
-
-
-## Walks the cells under the line from the ground at `from` up to `eye`.
-static func _follow(from: Vector3, eye: Vector3, terrain: Node3D, land: Node3D, found: Dictionary) -> void:
-	var flat := Vector2(eye.x - from.x, eye.z - from.z)
-	var way := flat.normalized()
-	var rise := (eye.y - from.y) / flat.length()
-	var cell := _cell(from)
-	# The body's edge reaches into rock beside it, which is not in front of it.
-	if terrain.rock_top(cell) > -INF:
-		return
-	var turn := Vector2i(int(signf(way.x)), int(signf(way.y)))
-	while true:
-		var east := (cell.x + maxi(turn.x, 0) - from.x) / way.x if turn.x != 0 else INF
-		var south := (cell.y + maxi(turn.y, 0) - from.z) / way.y if turn.y != 0 else INF
-		var gone := minf(east, south)
-		if gone >= minf(REACH, flat.length()):
-			return
-		if east < south:
-			cell.x += turn.x
-		else:
-			cell.y += turn.y
-		if land.has_seen(cell) and terrain.rock_top(cell) > from.y + rise * gone:
-			found[cell] = true
-
-
-static func _cell(point: Vector3) -> Vector2i:
-	return Vector2i(floori(point.x), floori(point.z))

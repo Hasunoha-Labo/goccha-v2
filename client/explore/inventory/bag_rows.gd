@@ -14,7 +14,8 @@ const REFUSALS := BagContract.REFUSALS
 ## Equipment slots the observation names (not in the bridge's vocabulary yet). Empty: not worn.
 const SLOTS: PackedStringArray = ["hand", "body", "head"]
 ## The integers `gear_stats` (#76) carries per slot: what a fight counts with the piece on now.
-const GEAR_FIELDS := {"hand": ["attack", "reach", "windup_ticks", "recovery_ticks"], "body": ["protection"]}
+const GEAR_FIELDS := {"hand": ["force", "hardness", "reach", "windup_ticks", "recovery_ticks"],
+	"body": ["thickness", "hardness"]}
 ## How worn a piece is, as Rust names it (goccha_items Condition), from whole to useless.
 const CONDITIONS: PackedStringArray = ["good", "used", "worn", "broken"]
 ## The tray is eight columns wide; its height follows max_slots.

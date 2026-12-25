@@ -13,9 +13,8 @@ extends RefCounted
 const BrokenLook := preload("res://explore/broken_look.gd")
 const BrokenShape := preload("res://explore/broken_shape.gd")
 const ItemLook := preload("res://explore/item_look.gd")
-const SkinContract := preload("res://actor/skin_contract.gd")
+const LookSurfaces := preload("res://actor/look_surfaces.gd")
 const DATA := "res://actor/worn_looks.json"
-const CORNERS: Array[Vector2i] = [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1)]
 const ARM_BONES := {"l": ["arm_l_up", "arm_l_lo", "hand_l"], "r": ["arm_r_up", "arm_r_lo", "hand_r"]}
 
 ## The materials of composed characters by name, so every mesh of one colour shares one.
@@ -35,21 +34,17 @@ static func has_look(key: String) -> bool:
 	return (data().looks as Dictionary).has(key)
 
 
-## Adds a look composed at run time (character_parts.gd) under `key`: cell -> [material name,
-## region], the materials named "rgb/<rrggbb>/<roughness>/<metallic>". `skin` colours the lids,
-## `neck` the neck plug. The arms stay where the bare body has them.
-static func add_look(key: String, composed: Dictionary, skin: String, neck: String) -> void:
-	var doc := data()
-	var names: Array = doc.materials
-	var flat := []
-	for cell: Vector3i in composed:
-		var material: String = composed[cell][0]
-		if not names.has(material):
-			names.append(material)
-		flat.append_array([cell.x, cell.y, cell.z, names.find(material), composed[cell][1]])
-	if not names.has(neck):
-		names.append(neck)
-	doc.looks[key] = {"cells": flat, "room": [0, 0], "fit": doc.looks[""].fit, "skin": skin, "neck": neck}
+## Adds a look composed at run time (character_parts.gd composed()) under `key`: `cells` as in
+## worn_looks.json, `materials` its own list of names "rgb/<rrggbb>/<roughness>/<metallic>", of which
+## `skin` colours the lids and `neck` the neck plug. The arms stay where the bare body has them.
+static func add_look(key: String, composed: Dictionary) -> void:
+	var looks: Dictionary = data().looks
+	looks[key] = composed.merged({"room": [0, 0], "fit": looks[""].fit})
+
+
+## The names the look's cells number their materials by.
+static func materials(key: String) -> Array:
+	return data().looks[key].get("materials", data().materials)
 
 
 ## The material of the lids over a composed character's face; null where the baked lids fit.
@@ -66,7 +61,10 @@ static func room(key: String) -> Vector2i:
 
 ## The look's cells as cell -> [material, region].
 static func cells(key: String) -> Dictionary:
-	var flat: Array = data().looks[key].cells
+	return unpacked(data().looks[key].cells)
+
+
+static func unpacked(flat: Array) -> Dictionary:
 	var out := {}
 	for i in range(0, flat.size(), 5):
 		out[Vector3i(int(flat[i]), int(flat[i + 1]), int(flat[i + 2]))] = [int(flat[i + 3]), int(flat[i + 4])]
@@ -111,50 +109,22 @@ static func binds(skin: Skin, skeleton: Skeleton3D) -> Dictionary:
 ## (binds() of the skin it is drawn with), with what is left of the armour if it is broken.
 static func mesh(key: String, broken: bool, contract: RefCounted, bone_index: Dictionary, baked: Mesh) -> ArrayMesh:
 	var doc := data()
-	var scale := float(doc.voxel_size)
-	var pivot := Vector2(float(doc.pivot[0]), float(doc.pivot[1]))
-	var names: Array = doc.materials
-	var tools := {}
-	var look := broken_cells(key) if broken else cells(key)
-	for cell: Vector3i in look:
-		var region: int = look[cell][1]
-		for axis in 3:
-			for sign_value: int in [1, -1]:
-				var step := Vector3i.ZERO
-				step[axis] = sign_value
-				var neighbour := cell + step
-				if look.has(neighbour) and contract.same_skin_segment(cell, region, neighbour, look[neighbour][1]):
-					continue
-				var corners: Array[Vector3] = []
-				for offset: Vector2i in CORNERS:
-					var lattice := Vector3(cell)
-					lattice[axis] += 1 if sign_value > 0 else 0
-					lattice[(axis + 1) % 3] += offset.x
-					lattice[(axis + 2) % 3] += offset.y
-					corners.append(lattice)
-				var tool := _tool(tools, look[cell][0], names, baked)
-				_quad(tool, corners, axis, sign_value, cell.z, region, contract, bone_index, scale, pivot)
-	var plug: Dictionary = doc.neck_plug
-	var low := Vector3(plug.min[0], plug.min[1], plug.min[2])
-	var high := Vector3(plug.max[0], plug.max[1], plug.max[2])
-	var skin_s := _tool(tools, names.find(str(doc.looks[key].get("neck", "body/" + str(plug.color)))), names, baked)
-	for axis in 3:
-		for sign_value: int in [1, -1]:
-			var corners: Array[Vector3] = []
-			for offset: Vector2i in CORNERS:
-				var lattice := Vector3.ZERO
-				lattice[axis] = high[axis] if sign_value > 0 else low[axis]
-				lattice[(axis + 1) % 3] = high[(axis + 1) % 3] if offset.x else low[(axis + 1) % 3]
-				lattice[(axis + 2) % 3] = high[(axis + 2) % 3] if offset.y else low[(axis + 2) % 3]
-				corners.append(lattice)
-			# The neck core is held by the chest alone (NECK_PLUG_BOX weights).
-			_quad(skin_s, corners, axis, sign_value, 13, SkinContract.REGION_PACK, contract, bone_index, scale, pivot)
+	var names := materials(key)
+	var neck := names.find(str(doc.looks[key].get("neck", "body/" + str(doc.neck_plug.color))))
+	var surfaces := LookSurfaces.of(broken_cells(key) if broken else cells(key), neck, doc, contract, bone_index)
+	return committed(surfaces, names, baked)
+
+
+## The mesh of surfaces built by look_surfaces.gd, their materials numbered by `names`.
+static func committed(surfaces: Dictionary, names: Array, baked: Mesh) -> ArrayMesh:
 	var built := ArrayMesh.new()
-	var keys := tools.keys()
-	keys.sort()
-	for material: int in keys:
-		(tools[material] as SurfaceTool).commit(built)
-		built.surface_set_name(built.get_surface_count() - 1, str(doc.materials[material]))
+	var order := surfaces.keys()
+	order.sort()
+	for material: int in order:
+		built.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surfaces[material].arrays())
+		var at := built.get_surface_count() - 1
+		built.surface_set_name(at, str(names[material]))
+		built.surface_set_material(at, _material(str(names[material]), baked))
 	return built
 
 
@@ -188,37 +158,6 @@ static func skin(baked: Skin, skeleton: Skeleton3D, arm_room: Vector2i) -> Skin:
 	return fitted
 
 
-static func _tool(tools: Dictionary, material: int, names: Array, baked: Mesh) -> SurfaceTool:
-	if not tools.has(material):
-		var tool := SurfaceTool.new()
-		tool.set_skin_weight_count(SurfaceTool.SKIN_4_WEIGHTS)
-		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-		tool.set_material(_material(str(names[material]), baked))
-		tools[material] = tool
-	return tools[material]
-
-
-## One face: corners counter-clockwise seen from +axis, so a +axis face is wound in reverse
-## (Godot's front faces are clockwise).
-static func _quad(
-	tool: SurfaceTool, corners: Array[Vector3], axis: int, sign_value: int, cell_z: int, region: int,
-	contract: RefCounted, bone_index: Dictionary, scale: float, pivot: Vector2
-) -> void:
-	var normal := Vector3.ZERO
-	normal[axis] = sign_value
-	normal = _to_godot(normal)
-	var order := [0, 2, 1, 0, 3, 2] if sign_value > 0 else [0, 1, 2, 0, 2, 3]
-	for index: int in order:
-		var lattice := corners[index]
-		var skinned: Array = contract.vertex_skin(lattice, cell_z, region, bone_index)
-		var at := Vector3(lattice.x - pivot.x, lattice.y - pivot.y, contract.fitted_height(lattice.z, region)) * scale
-		tool.set_normal(normal)
-		tool.set_uv(BrokenLook.uv(at, axis))
-		tool.set_bones(skinned[0])
-		tool.set_weights(skinned[1])
-		tool.add_vertex(_to_godot(at))
-
-
 ## "body/<colour>" is the baked body's vox_<colour>; "<key>/<colour>" the floor model's, of a
 ## material nobody has told; "rgb/<rrggbb>/<roughness>/<metallic>" a baked body material in that
 ## colour.
@@ -244,8 +183,3 @@ static func _named(name: String, from: Mesh) -> Material:
 			return material
 	push_error("WornBody: no material %s" % name)
 	return null
-
-
-## Blender (x right, y back, z up) to Godot (x right, y up, z forward is -y).
-static func _to_godot(v: Vector3) -> Vector3:
-	return Vector3(v.x, v.z, -v.y)

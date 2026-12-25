@@ -158,6 +158,10 @@ impl Individuals {
             let (&keeper, shop) = shop.expect("a house has a shop to come to");
             (keeper, shop.clone())
         };
+        // Nobody is there to take or give anything.
+        if self.fighter(keeper).is_some_and(|f| !f.alive()) {
+            return;
+        }
         let purse = |people: &Self, id| people.purse(id).expect("both have one");
         let shelf = self.shelved(traveller, keeper, &prices);
         for (piece, money) in caravan.takes(&range, shelf, purse(self, house), tick) {
@@ -219,6 +223,7 @@ impl Individuals {
             position,
             velocity: Default::default(),
             visible: false,
+            moves: false,
             last_seen_tick: tick,
             in_reach: false,
         });

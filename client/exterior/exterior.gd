@@ -24,6 +24,7 @@ static var _where := {}
 static var _parts := {}
 static var _keys := {}
 static var _matte: StandardMaterial3D
+static var _glowing := {}
 static var _shades := {}
 ## Part and turns -> its rectangles turned, 7 integers each.
 static var _turned := {}
@@ -93,6 +94,9 @@ static func refusals(building: Dictionary) -> PackedStringArray:
 	var beside: Variant = building.get("beside", [])
 	if not beside is Array or not beside.all(func(cell: Variant) -> bool: return not _place(cell, -largest, 2 * largest).is_empty()):
 		wrong.append("beside is not a list of cells")
+	var fires: Variant = building.get("fires", [])
+	if not fires is Array or not fires.all(func(cell: Variant) -> bool: return not _place(cell, 0, largest - 1).is_empty()):
+		wrong.append("fires is not a list of cells")
 	var chosen: Variant = building.get("look", {})
 	if not chosen is Dictionary:
 		wrong.append("look is not a set of choices")
@@ -195,26 +199,78 @@ static func meshes(building: Dictionary) -> Dictionary:
 	for group: Array in groups:
 		var sheet := Sheet.new()
 		_draw(sheet, groups[group], building.get("look", {}), tint)
-		built[group] = sheet.built(_material())
+		built[group] = sheet.built(paint_of)
 	return built
 
 
 ## A building seen from outside, its origin at the north-west corner on the ground. Null, with an
 ## error, if it is refused. For looking inside, show what `meshes` gives instead.
 static func outside(building: Dictionary) -> Outside:
+	var drawn := draw(building)
+	return stand(drawn) if drawn != null else null
+
+
+## The work of `outside` without anything of the engine's that is drawn, so that a thread may do it.
+## One building at a time, and nothing else may be asked of this file meanwhile: they share what is
+## read and turned.
+static func draw(building: Dictionary) -> Drawn:
 	var wrong := refusals(building)
 	if not wrong.is_empty():
 		push_error("; ".join(wrong))
 		return null
 	var placements := Plan.assemble(building, catalog())
-	var sheets: Array[Sheet] = []
+	var drawn := Drawn.new()
 	for face in 6:
-		sheets.append(Sheet.new())
-	_draw_joined(sheets, placements, building.get("look", {}), _covered(placements))
-	var meshes_: Array[ArrayMesh] = []
-	for sheet in sheets:
-		meshes_.append(sheet.built(_material()))
-	return Outside.new(meshes_, _shade(placements, building.get("look", {})))
+		drawn.sheets.append(Sheet.new())
+	_draw_joined(drawn.sheets, placements, building.get("look", {}), _covered(placements))
+	drawn.shade = _shade(placements, building.get("look", {}))
+	return drawn
+
+
+## Stands what `draw` made. For the thread that draws the screen.
+static func stand(drawn: Drawn) -> Outside:
+	var bodies: Array[ArrayMesh] = []
+	for sheet in drawn.sheets:
+		bodies.append(sheet.built(paint_of))
+	var shape := ArrayMesh.new()
+	shape.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, drawn.shade)
+	return Outside.new(bodies, shape)
+
+
+## The outside of a building, ready to stand.
+class Drawn:
+	## By the way their faces look, as Outside has them.
+	var sheets: Array[Sheet] = []
+	## The arrays of what casts the shadow.
+	var shade: Array
+
+	## [arrays, [Color, glow]] of all the faces of one paint, whichever way they look; what does not
+	## glow first, with an empty paint.
+	func surfaces() -> Array[Array]:
+		var points := PackedVector3Array()
+		var normals := PackedVector3Array()
+		var colours := PackedColorArray()
+		var by_paint := {[]: PackedInt32Array()}
+		for sheet in sheets:
+			var from := points.size()
+			points.append_array(sheet.points)
+			normals.append_array(sheet.normals)
+			colours.append_array(sheet.colours)
+			for paint: Array in [[]] + sheet.glowing.keys():
+				if not by_paint.has(paint):
+					by_paint[paint] = PackedInt32Array()
+				for corner: int in sheet.corners if paint.is_empty() else sheet.glowing[paint]:
+					by_paint[paint].push_back(from + corner)
+		var found: Array[Array] = []
+		for paint: Array in by_paint:
+			var arrays := []
+			arrays.resize(Mesh.ARRAY_MAX)
+			arrays[Mesh.ARRAY_VERTEX] = points
+			arrays[Mesh.ARRAY_NORMAL] = normals
+			arrays[Mesh.ARRAY_COLOR] = colours
+			arrays[Mesh.ARRAY_INDEX] = by_paint[paint]
+			found.append([arrays, paint])
+		return found
 
 
 ## [Color, glow] of a key at a storey and an opening, kept in `tint` for the building at hand.
@@ -327,7 +383,7 @@ static func _covered(placements: Array) -> Array[Dictionary]:
 	return found
 
 
-static func _shade(placements: Array, look_: Dictionary) -> ArrayMesh:
+static func _shade(placements: Array, look_: Dictionary) -> Array:
 	if _shades.is_empty():
 		var data: Dictionary = _read("shades.json").parts
 		for name: String in data:
@@ -354,9 +410,7 @@ static func _shade(placements: Array, look_: Dictionary) -> ArrayMesh:
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = points
 	arrays[Mesh.ARRAY_INDEX] = corners
-	var built := ArrayMesh.new()
-	built.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return built
+	return arrays
 
 
 ## Rectangles of a whole building, 7 integers each, to join where one goes on from another.
@@ -477,7 +531,8 @@ class Sheet:
 		corners.push_back(first + 2 + turn)
 		corners.push_back(first + 3 - turn)
 
-	func built(matte: StandardMaterial3D) -> ArrayMesh:
+	## `paint` gives the material of a paint, as paint_of does.
+	func built(paint: Callable) -> ArrayMesh:
 		var mesh := ArrayMesh.new()
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
@@ -487,15 +542,11 @@ class Sheet:
 		if not corners.is_empty():
 			arrays[Mesh.ARRAY_INDEX] = corners
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-			mesh.surface_set_material(0, matte)
+			mesh.surface_set_material(0, paint.call([]))
 		for lit: Array in glowing:
 			arrays[Mesh.ARRAY_INDEX] = glowing[lit]
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-			var paint := matte.duplicate() as StandardMaterial3D
-			paint.emission_enabled = true
-			paint.emission = lit[0]
-			paint.emission_energy_multiplier = lit[1]
-			mesh.surface_set_material(mesh.get_surface_count() - 1, paint)
+			mesh.surface_set_material(mesh.get_surface_count() - 1, paint.call(lit))
 		return mesh
 
 
@@ -550,6 +601,19 @@ static func _mixed(placement: Array, look_: Dictionary, tint: Dictionary, paints
 			paints.append(paint)
 		found[index] = known[paint]
 	return found
+
+
+## The material for a paint, [Color, glow], or for what does not glow where it is empty.
+static func paint_of(paint: Array) -> StandardMaterial3D:
+	if paint.is_empty():
+		return _material()
+	if not _glowing.has(paint):
+		var made := _material().duplicate() as StandardMaterial3D
+		made.emission_enabled = true
+		made.emission = paint[0]
+		made.emission_energy_multiplier = paint[1]
+		_glowing[paint] = made
+	return _glowing[paint]
 
 
 static func _material() -> StandardMaterial3D:

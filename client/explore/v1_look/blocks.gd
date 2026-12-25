@@ -6,9 +6,6 @@ static var _lit: StandardMaterial3D
 static var _glow: StandardMaterial3D
 var _tools := {}
 var base := 0.0
-## Only what lies between these heights is made, of boxes.
-var cut_below := -INF
-var cut_above := INF
 
 
 func _tool(glow: bool) -> SurfaceTool:
@@ -49,10 +46,6 @@ func mesh() -> ArrayMesh:
 
 
 func box(a: Vector3, d: Vector3, color: Color, glow := false) -> void:
-	a.y = maxf(a.y, cut_below)
-	d.y = minf(d.y, cut_above)
-	if a.y >= d.y:
-		return
 	var top := Vector3(a.x, d.y, a.z)
 	var bottom := Vector3(d.x, a.y, d.z)
 	var east := Vector3(d.x, a.y, a.z)

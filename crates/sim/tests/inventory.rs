@@ -156,12 +156,9 @@ fn generated_starts_offer_a_reachable_item_and_fixtures_stay_empty() {
         (u64::MAX, 128),
     ] {
         let input = RegionInput::from_seed(seed, SurfaceTuning::for_radius(radius));
-        let mut w = World::seeded(seed, &input, Some(CONTENT.shopkeeper())).unwrap();
+        let mut w = World::seeded(seed, &input, Some(&CONTENT)).unwrap();
         if radius == 64 {
-            assert_eq!(
-                w,
-                World::seeded(seed, &input, Some(CONTENT.shopkeeper())).unwrap()
-            );
+            assert_eq!(w, World::seeded(seed, &input, Some(&CONTENT)).unwrap());
         }
         let initial = w.objects().bag;
         let [item] = w.objects().items.try_into().unwrap();

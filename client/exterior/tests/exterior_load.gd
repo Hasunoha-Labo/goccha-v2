@@ -5,8 +5,8 @@ extends SceneTree
 ##   today      the scene as it is,
 ##   buildings  the one-cell houses taken out, and a building on every lot of both sides in two rows,
 ##   hidden     those buildings hidden and today's houses back.
-## Then times the frames of each, in turns. The counts do not depend on the machine; the times are of
-## Mesa on a processor and only compare. Where the game has no res://exterior/, `today` alone is
+## Then times the frames of each, in turns. The counts do not depend on the machine; the times only
+## compare within one way of drawing (GPU or Mesa, which the log names). Where the game has no res://exterior/, `today` alone is
 ## measured, so a copy of this file measures main.
 ##
 ##   just exterior-load build/exterior/<name> [--frames=<number>] [--stop=<number>] [--apart]

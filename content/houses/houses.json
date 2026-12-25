@@ -1,0 +1,147 @@
+{
+  "$schema": "../schemas/houses.schema.json",
+  "version": 1,
+  "records": [
+    {
+      "kind": "house",
+      "exteriors": [
+        "house"
+      ],
+      "sizes": [
+        {
+          "width_cells": 5,
+          "depth_cells": 4
+        },
+        {
+          "width_cells": 4,
+          "depth_cells": 5
+        },
+        {
+          "width_cells": 5,
+          "depth_cells": 5
+        },
+        {
+          "width_cells": 6,
+          "depth_cells": 5
+        }
+      ],
+      "storeys": 1,
+      "back_room_cells": null,
+      "annex": null,
+      "fire": "hearth"
+    },
+    {
+      "kind": "general_store",
+      "exteriors": [
+        "shop"
+      ],
+      "sizes": [
+        {
+          "width_cells": 6,
+          "depth_cells": 7
+        }
+      ],
+      "storeys": 1,
+      "back_room_cells": 3,
+      "annex": null,
+      "fire": "hearth"
+    },
+    {
+      "kind": "tavern_inn",
+      "exteriors": [
+        "inn",
+        "tavern"
+      ],
+      "sizes": [
+        {
+          "width_cells": 10,
+          "depth_cells": 4
+        }
+      ],
+      "storeys": 2,
+      "back_room_cells": null,
+      "annex": {
+        "wing": {
+          "width_cells": 5,
+          "depth_cells": 4
+        }
+      },
+      "fire": "hearth"
+    },
+    {
+      "kind": "town_hall",
+      "exteriors": [
+        "guildhall"
+      ],
+      "sizes": [
+        {
+          "width_cells": 8,
+          "depth_cells": 5
+        }
+      ],
+      "storeys": 2,
+      "back_room_cells": null,
+      "annex": {
+        "wing": {
+          "width_cells": 4,
+          "depth_cells": 3
+        }
+      },
+      "fire": "hearth"
+    },
+    {
+      "kind": "chapel",
+      "exteriors": [
+        "chapel"
+      ],
+      "sizes": [
+        {
+          "width_cells": 5,
+          "depth_cells": 7
+        }
+      ],
+      "storeys": 1,
+      "back_room_cells": null,
+      "annex": {
+        "tower": {
+          "width_cells": 3,
+          "depth_cells": 3,
+          "storeys": 3
+        }
+      },
+      "fire": null
+    },
+    {
+      "kind": "smithy",
+      "exteriors": [
+        "smithy"
+      ],
+      "sizes": [
+        {
+          "width_cells": 6,
+          "depth_cells": 5
+        }
+      ],
+      "storeys": 1,
+      "back_room_cells": null,
+      "annex": null,
+      "fire": "forge"
+    },
+    {
+      "kind": "storehouse",
+      "exteriors": [
+        "storehouse"
+      ],
+      "sizes": [
+        {
+          "width_cells": 8,
+          "depth_cells": 5
+        }
+      ],
+      "storeys": 1,
+      "back_room_cells": null,
+      "annex": null,
+      "fire": null
+    }
+  ]
+}

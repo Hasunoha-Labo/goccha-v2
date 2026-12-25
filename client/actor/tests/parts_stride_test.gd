@@ -8,11 +8,17 @@ extends "res://actor/tests/parts_test.gd"
 ##         than GAP_MIN cells straight behind it.
 ##   turn: when the figure sets off the other way, from standing and from a run at the game's
 ##         pace, no point of a leg is more than GRAZE inside it.
-## Exact because such a part follows one bone and so keeps its lattice. Skirts are not measured:
-## they are cloth, and a tail or a pack lies on them at the waist.
+## A tail is measured as it sways, and once more as it is carried under a back piece (CARRIED_BY).
+## Each cell is taken with the binds that carry a fair share of it: exact for a pack, which follows
+## one bone, and wide by less than a cell where a tail bends. Skirts are not measured: they are
+## cloth, and a tail or a pack lies on them at the waist.
 ## Controls: a curtain that hangs near the heels must fail both, one further off neither.
 
 const STIFF: Array[String] = ["back", "tail"]
+## A back piece every tail goes under.
+const CARRIED_BY := "accessory_back_backpack"
+## The least share of a cell a bind carries to be measured with it.
+const SHARE := 0.3
 const LEGS: Array[int] = [SkinContract.REGION_LEG_L, SkinContract.REGION_LEG_R]
 ## The rows of the boots, which keep their height on the body.
 const SHOE_TOP := 2
@@ -32,6 +38,7 @@ const TURN_FRAMES := 14
 
 
 func _run() -> void:
+	bodies.contract = PartsContract.bound(bodies.contract)
 	body_id = CharacterParts.catalog().body
 	for control: Array in [["near", 2, true], ["far", 7, false]]:
 		var id: String = "control_curtain_%s" % control[0]
@@ -46,6 +53,9 @@ func _run() -> void:
 			moved_here += 1
 			for line in _stride(id):
 				failures.append("%s: %s" % [id, line])
+			if [CARRIED_BY, id] in CharacterParts.catalog().carried:
+				for line in _stride(id, CARRIED_BY):
+					failures.append("%s under %s: %s" % [id, CARRIED_BY, line])
 	if moved_here == 0 and only.is_empty():
 		failures.append("the list has no tail and no back piece")
 	print("strides: %d tails and back pieces walked, ran and turned" % moved_here)
@@ -69,13 +79,12 @@ func _curtain(off: int) -> Dictionary:
 	return out
 
 
-func _stride(id: String) -> Array[String]:
+func _stride(id: String, over := "") -> Array[String]:
 	var out: Array[String] = []
-	var figure := _figure(CharacterParts.look([body_id, id]))
+	var ids := [body_id, id] if over == "" else [body_id, over, id]
+	var figure := _figure(CharacterParts.look(ids))
 	var legs := _leg_points(figure)
-	var part: Dictionary = CharacterParts.part(id).cells
-	var first: Vector3i = part.keys()[0]
-	var bone: int = bodies.contract.vertex_skin(Vector3(first), first.z, part[first][1], WornBody.binds(figure.body_mesh().skin, figure.skeleton()))[0][0]
+	var part := _by_bind(figure, ids, id)
 	var least := GAP_SEEN
 	var nearest := "nowhere"
 	for pace: Array in STRIDES:
@@ -83,7 +92,7 @@ func _stride(id: String) -> Array[String]:
 		for i: int in pace[2] + pace[3]:
 			_step(figure, pace[1], 1.0)
 			if i >= pace[2] and i % int(pace[4]) == 0:
-				var gap := _gap(figure, legs, part, bone)
+				var gap := _gap(figure, legs, part)
 				if gap < least:
 					least = gap
 					nearest = "%s %d" % [pace[0], i]
@@ -94,9 +103,9 @@ func _stride(id: String) -> Array[String]:
 			_step(figure, before, 1.0)
 		for i in TURN_FRAMES:
 			_step(figure, GAME_PACE, -1.0)
-			inside = maxi(inside, _inside(figure, legs, part, bone))
+			inside = maxi(inside, _inside(figure, legs, part))
 	figure.free()
-	print("%s: at least %.2f cells clear behind a shoe (closer than %.0f: %s), %d leg points inside in an about-face" % [id, least, GAP_SEEN, nearest, inside])
+	print("%s: at least %.2f cells clear behind a shoe (closer than %.0f: %s), %d leg points inside in an about-face" % [id if over == "" else "%s under %s" % [id, over], least, GAP_SEEN, nearest, inside])
 	if least < GAP_MIN:
 		out.append("gap: %.2f cells behind a shoe at %s, at least %.2f" % [least, nearest, GAP_MIN])
 	if inside > 0:
@@ -106,7 +115,7 @@ func _stride(id: String) -> Array[String]:
 
 func _step(figure: Node3D, pace: float, way: float) -> void:
 	figure.place(figure.position + Vector3(0, 0, way * pace * DT), 0.0 if way > 0.0 else PI)
-	figure.advance(DT)
+	_move(figure)
 
 
 ## Points over the drawn faces of the legs, as [is a shoe's, rest point and skin].
@@ -130,33 +139,63 @@ func _leg_points(figure: Node3D) -> Array:
 	return out
 
 
-## The least way straight back from a shoe to the part [cells], at most GAP_SEEN.
-func _gap(figure: Node3D, legs: Array, part: Dictionary, bone: int) -> float:
-	var posed := PosedBody._skinning(figure.body_mesh().skin, figure.skeleton())
-	var home: Transform3D = posed[bone].affine_inverse()
-	var least := GAP_SEEN
-	for entry: Array in legs:
-		if not entry[0]:
+## The drawn cells of the part `id` under each bind that carries SHARE of them: bind -> cells.
+func _by_bind(figure: Node3D, ids: Array, id: String) -> Dictionary:
+	var out := {}
+	var owner := CharacterParts.compose(ids)
+	var drawn := WornBody.cells(figure.body().drawn)
+	var binds := WornBody.binds(figure.body_mesh().skin, figure.skeleton())
+	for cell: Vector3i in drawn:
+		if owner[cell][2] != id:
 			continue
-		var at := _lattice(home * _posed(entry[1], posed))
-		var reach := 0.0
-		while reach < least:
-			if part.has(_cell(at + Vector3(0, reach, 0))):
-				least = reach
-			reach += GAP_STEP
+		var skin: Array = bodies.contract.vertex_skin(Vector3(cell) + Vector3.ONE * 0.5, cell.z, drawn[cell][1], binds)
+		for k in 4:
+			if skin[1][k] >= SHARE:
+				(out.get_or_add(skin[0][k], {}) as Dictionary)[cell] = true
+	return out
+
+
+## The least way straight back from a shoe to the part (_by_bind()), at most GAP_SEEN.
+func _gap(figure: Node3D, legs: Array, part: Dictionary) -> float:
+	var posed := PosedBody._skinning(figure.body_mesh().skin, figure.skeleton())
+	var hips: Basis = posed[WornBody.binds(figure.body_mesh().skin, figure.skeleton()).pelvis].basis
+	var least := GAP_SEEN
+	for bind: int in part:
+		var home: Transform3D = posed[bind].affine_inverse()
+		var back := home.basis * hips * Vector3.FORWARD
+		back = Vector3(back.x, -back.z, back.y)
+		var low := Vector3i.MAX
+		var high := Vector3i.MIN
+		for cell: Vector3i in part[bind]:
+			low = low.min(cell)
+			high = high.max(cell + Vector3i.ONE)
+		for entry: Array in legs:
+			if not entry[0]:
+				continue
+			var at := _lattice(home * _posed(entry[1], posed))
+			if at.x < low.x - GAP_SEEN or at.x > high.x + GAP_SEEN or at.y > high.y or at.y < low.y - GAP_SEEN * 2.0:
+				continue
+			var reach := 0.0
+			while reach < least:
+				if part[bind].has(_cell(at + back * reach)):
+					least = reach
+				reach += GAP_STEP
 	return least
 
 
-func _inside(figure: Node3D, legs: Array, part: Dictionary, bone: int) -> int:
+func _inside(figure: Node3D, legs: Array, part: Dictionary) -> int:
 	var posed := PosedBody._skinning(figure.body_mesh().skin, figure.skeleton())
-	var home: Transform3D = posed[bone].affine_inverse()
 	var out := 0
 	for entry: Array in legs:
-		var at := _lattice(home * _posed(entry[1], posed))
-		var deep := true
-		for side in SIDES:
-			deep = deep and part.has(_cell(at + Vector3(side) * GRAZE))
-		out += 1 if deep else 0
+		var world := _posed(entry[1], posed)
+		for bind: int in part:
+			var at := _lattice(posed[bind].affine_inverse() * world)
+			var deep: bool = part[bind].has(_cell(at))
+			for side in SIDES if deep else []:
+				deep = deep and part[bind].has(_cell(at + Vector3(side) * GRAZE))
+			if deep:
+				out += 1
+				break
 	return out
 
 

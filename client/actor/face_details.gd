@@ -9,6 +9,7 @@ const TEAR := Color("65cef5")
 const UNIT := 1.0 / 32.0
 const DETAILS := [
 	"surprised",
+	"earnest",
 	"pain",
 	"proud",
 	"confused",
@@ -90,6 +91,12 @@ func _marks(expr: String) -> void:
 		"surprised":
 			for sign_x: int in [-1, 1]:
 				_block(2.0 * sign_x, 17.48, 1.5, 0.33)
+		"earnest":
+			# Brows drawn down to the open eyes, lowest at the nose.
+			for side: int in [-1, 1]:
+				_block(1.35 * side, 16.95, 0.75, 0.5)
+				_block(2.05 * side, 17.2, 0.75, 0.5)
+				_block(2.75 * side, 17.45, 0.75, 0.5)
 		"pain":
 			for side: int in [-1, 1]:
 				_block(1.55 * side, 16, 0.7, 0.51)

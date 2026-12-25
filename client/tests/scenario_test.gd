@@ -60,7 +60,7 @@ func _compare() -> String:
 	plain.advance(3 * GocchaExplore.TICK_USEC)
 	if not _same_view(plain, fixture):
 		return "unseen definitions leaked"
-	plain.move_to(Vector2i(4700, 35328))
+	plain.move_to(Vector2i(4614, 35328))
 	fixture.scenario_step()
 	var reached := plain.advance(62500)
 	if reached.is_empty() or fixture.scenario_step().get("events") != reached or not _same_view(plain, fixture):

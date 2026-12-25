@@ -87,9 +87,9 @@ func _close(source: String) -> String:
 
 	_lock_mixer()
 	if source == "walking":
+		# Until a footstep has just begun, which the close then cuts off.
 		drive.hold(KEY_UP, true)
-		for i in 30:
-			drive.frame()
+		_walk_until(drive, 3)
 	elif source == "footstep":
 		_walk_until(drive, 13)
 		drive.hold(KEY_UP, false)

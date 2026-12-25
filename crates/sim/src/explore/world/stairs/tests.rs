@@ -1,7 +1,8 @@
 use super::*;
 use crate::explore::items::shipped::CONTENT;
 use crate::explore::{
-    EntityKind, PickupRefusal, Query, RegionInput, TICK_MICROS, TICKS_PER_SECOND,
+    EntityKind, EntranceKind, LandView, Leads, PickupRefusal, Query, RegionInput, TICK_MICROS,
+    TICKS_PER_SECOND,
 };
 
 fn walk(w: &mut World, destination: Pos) {
@@ -73,20 +74,14 @@ fn cross(w: &mut World) {
 #[test]
 fn default_journey_keeps_the_character_bag_and_both_memories() {
     let input = RegionInput::from_seed(7, SurfaceTuning::STANDARD);
-    let mut w = World::seeded(7, &input, Some(CONTENT.shopkeeper())).unwrap();
+    let mut w = World::seeded(7, &input, Some(&CONTENT)).unwrap();
     let player = w.control;
     let stone = w.objects().items[0].observed_id;
     w.apply(Command::PickUp(stone)).unwrap();
     let initial_bag = w.objects().bag;
     let first = w.observe();
-    assert!(
-        !first
-            .entities
-            .iter()
-            .any(|e| e.kind == EntityKind::DungeonEntrance)
-    );
     denied(&mut w);
-    // Follow the observed distant landmark until the entrance comes into view.
+    // Follow the observed distant landmark until an entrance is in view.
     let light = first
         .entities
         .iter()
@@ -100,7 +95,8 @@ fn default_journey_keeps_the_character_bag_and_both_memories() {
             .observe()
             .entities
             .into_iter()
-            .find(|e| e.kind == EntityKind::DungeonEntrance && e.visible);
+            .filter(|e| e.kind == EntityKind::DungeonEntrance && e.visible)
+            .min_by_key(|e| e.cell.distance_squared(w.observe().player.cell));
         if found.is_some() {
             break;
         }
@@ -112,24 +108,42 @@ fn default_journey_keeps_the_character_bag_and_both_memories() {
     let size = w.area_size();
     w.apply(Command::MoveTo(first.player.position)).unwrap();
     cross(&mut w);
-    let landing = w.return_stair().unwrap();
-    assert_eq!(w.observe().player.position, landing);
+    assert_eq!(w.place_below(), Some(EntranceKind::Crypt));
     assert_eq!(w.control, player);
     assert_eq!(w.objects().bag, initial_bag);
-    assert!(w.objects().items.is_empty() && w.objects().residents.is_empty());
-    assert!(w.observe().entities.is_empty());
     assert_ne!(w.area_size(), size);
     assert!(w.terrain(gate.cell, Cell::new(1, 1)).is_none());
-    explore(&mut w, |w| !w.objects().items.is_empty());
-    denied(&mut w);
-    let ring = w.objects().items.remove(0);
-    assert!(ring.visible);
-    assert_eq!(ring.name, "銀の指輪");
+    // Down to the last floor, each time by stairs come upon there, to the ring it is all for.
+    let mut floors: Vec<(Pos, Vec<LandView>, Pos)> = Vec::new();
+    let landing = loop {
+        let landing = w.return_stair().unwrap();
+        assert_eq!(w.observe().player.position, landing);
+        let here = w.objects();
+        assert!(here.items.is_empty() && here.residents.is_empty());
+        let entities = w.observe().entities;
+        assert!(entities.iter().all(|e| e.kind == EntityKind::Stair));
+        assert_eq!(entities.len(), w.stairs().len());
+        assert!(led(&w, Leads::Down).is_none(), "seen from the landing");
+        w = w.save_state().rebuild().expect("underground");
+        explore(&mut w, |w| {
+            led(w, Leads::Down).is_some() || ring(w).is_some()
+        });
+        denied(&mut w);
+        let Some(down) = led(&w, Leads::Down) else {
+            break landing;
+        };
+        walk(&mut w, down);
+        let known = w.land_since(0);
+        cross(&mut w);
+        floors.push((landing, known, down));
+    };
+    assert!((1..=2).contains(&floors.len()), "{}", floors.len());
+    let ring = ring(&w).unwrap();
     assert_eq!(
         w.query(Query::PickUp(ring.observed_id)),
         Err(Rejected::Pickup(PickupRefusal::OutOfReach))
     );
-    w = w.save_state().rebuild().expect("underground");
+    w = w.save_state().rebuild().expect("on the last floor");
     walk(&mut w, ring.position);
     w.apply(Command::PickUp(ring.observed_id)).unwrap();
     let bag = w.objects().bag;
@@ -139,25 +153,50 @@ fn default_journey_keeps_the_character_bag_and_both_memories() {
     walk(&mut w, landing);
     let below = w.land_since(0);
     cross(&mut w);
+    // All the way up, every floor as it was left.
+    let depth = floors.len();
+    for (landing, known, down) in floors.into_iter().rev() {
+        assert_eq!(w.observe().player.position, down);
+        assert_eq!(w.land_since(0), known);
+        walk(&mut w, landing);
+        cross(&mut w);
+    }
     assert_eq!(w.control, player);
     assert_eq!(w.observe().player.position, gate.position);
     assert_eq!(w.area_size(), size);
     assert_eq!(w.land_since(0), surface);
     assert_eq!(w.objects().bag, bag);
-    assert_eq!(w.return_stair(), None);
+    assert_eq!((w.return_stair(), w.place_below()), (None, None));
     w = w.save_state().rebuild().expect("back on surface");
+    for _ in 0..depth {
+        cross(&mut w);
+        let down = led(&w, Leads::Down).unwrap();
+        walk(&mut w, down);
+    }
     cross(&mut w);
     assert_eq!(w.land_since(0), below);
     walk(&mut w, ring.position);
-    assert!(w.objects().items.is_empty());
+    let left = w.objects().items;
+    assert!(!left.is_empty() && left.iter().all(|i| i.name != ring.name));
     assert_eq!(w.objects().bag, bag);
     println!(
-        "default: {:?} via {:?} to {:?}, ring {:?}, {} g returned",
+        "default: {:?} via {:?} to {:?}, ring {:?} {depth} floors further down, {} g returned",
         first.player.cell, light.cell, gate.cell, ring.position, bag.weight_g
     );
 }
 
-/// A level grass surface with crypt entrances at `gates`.
+fn ring(w: &World) -> Option<crate::explore::ItemView> {
+    let mut items = w.objects().items.into_iter();
+    items.find(|i| i.visible && i.name == "銀の指輪")
+}
+
+/// The way of that sort seen so far on this floor.
+fn led(w: &World, leads: Leads) -> Option<Pos> {
+    let stairs = w.stairs().into_iter();
+    stairs.filter(|s| s.leads == leads).map(|s| s.at).next()
+}
+
+/// A level grass surface with entrances to ruins at `gates`.
 fn grass(size: Cell, gates: &[(EntityId, Cell)]) -> Area {
     use crate::explore::{EntranceKind, Ground, Place, SiteRole, Tile};
     let places = gates
@@ -170,7 +209,7 @@ fn grass(size: Cell, gates: &[(EntityId, Cell)]) -> Area {
         .collect();
     let roles = gates
         .iter()
-        .map(|&(id, _)| (id, SiteRole::Entrance(EntranceKind::Crypt)))
+        .map(|&(id, _)| (id, SiteRole::Entrance(EntranceKind::Ruins)))
         .collect();
     Area::new(
         size.x,
@@ -231,7 +270,11 @@ fn identical_xy_separates_observation_reach_and_last_sightings() {
     assert_eq!(w.apply(Command::PickUp(above)), unavailable);
     assert_eq!(w.query(Query::PickUp(below)), Ok(()));
     cross(&mut w);
-    assert_eq!(w.objects(), top);
+    // Who was out of sight meanwhile is met anew.
+    let mut again = w.objects();
+    assert_ne!(again.residents[0].observed_id, top.residents[0].observed_id);
+    again.residents[0].observed_id = top.residents[0].observed_id;
+    assert_eq!(again, top);
     assert_eq!(w.apply(Command::PickUp(below)), unavailable);
     let mut edge = gate.center();
     edge.x += UNITS_PER_TILE + 1;
@@ -300,7 +343,8 @@ fn whoever_takes_the_stairs_leaves_their_cart_at_the_top() {
 #[test]
 fn different_entrances_do_not_share_the_same_basement_items_or_memories() {
     let gates = [Cell::new(4, 4), Cell::new(9, 4)].map(|c| (EntityId(c.x as u32), c));
-    let mut w = World::new(grass(Cell::new(12, 8), &gates), 7);
+    let (land, tuning) = (grass(Cell::new(12, 8), &gates), SurfaceTuning::STANDARD);
+    let mut w = World::with_floors(land, 7, tuning, &FloorLaws::built_in(), Some(&CONTENT));
     assert!(Plane::below(EntityId(8)).area(&w.area).is_none());
     let mut first = None;
     let mut floors = Vec::new();

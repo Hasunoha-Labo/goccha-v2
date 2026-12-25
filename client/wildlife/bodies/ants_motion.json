@@ -1,0 +1,137 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "ants",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    119
+   ],
+   "duration_sec": 4.0,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "feet0a",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "feet0b",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "feet1a",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "feet1b",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "feet2a",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "feet2b",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "feet3a",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "feet3b",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "feet4a",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "feet4b",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "move": {
+   "play_range": [
+    0,
+    9
+   ],
+   "duration_sec": 0.333333,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "feet0a",
+     "start": 0.0,
+     "share": 0.5
+    },
+    {
+     "joint": "feet0b",
+     "start": 0.5,
+     "share": 0.5
+    },
+    {
+     "joint": "feet1a",
+     "start": 0.25,
+     "share": 0.5
+    },
+    {
+     "joint": "feet1b",
+     "start": 0.75,
+     "share": 0.5
+    },
+    {
+     "joint": "feet2a",
+     "start": 0.0,
+     "share": 0.5
+    },
+    {
+     "joint": "feet2b",
+     "start": 0.5,
+     "share": 0.5
+    },
+    {
+     "joint": "feet3a",
+     "start": 0.25,
+     "share": 0.5
+    },
+    {
+     "joint": "feet3b",
+     "start": 0.75,
+     "share": 0.5
+    },
+    {
+     "joint": "feet4a",
+     "start": 0.0,
+     "share": 0.5
+    },
+    {
+     "joint": "feet4b",
+     "start": 0.5,
+     "share": 0.5
+    }
+   ],
+   "stride_cycles": 1,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.025
+    ]
+   }
+  }
+ }
+}

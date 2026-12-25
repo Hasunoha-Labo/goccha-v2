@@ -6,7 +6,7 @@ mod trade;
 use super::protocol::{BagView, Durability, ItemView, ObservedId};
 use super::step::Sighting;
 use super::{Area, Pos, SiteRole, UNITS_PER_TILE};
-use goccha_items::{Bag, Item};
+use goccha_items::{Bag, Catalog, Item};
 use std::collections::BTreeMap;
 
 pub(super) fn view(
@@ -41,28 +41,25 @@ pub(super) fn definition(name: &str, value: &str) -> Option<Item> {
     Some(Item::plain(name.into(), value.parse().ok()?))
 }
 
-pub(super) fn initial(area: &Area, _seed: u64) -> BTreeMap<u32, (Pos, Item)> {
-    // The town gate opens onto the cemetery road. Leave a loose stone
-    // just ahead of the traveller, off the centre of the path.
-    if !area
-        .places()
+pub(super) fn initial(area: &Area, catalog: &Catalog) -> BTreeMap<u32, (Pos, Item)> {
+    let stone = loose(area).zip(catalog.find("stone_chunk"));
+    stone.map(|lies| (1, lies)).into_iter().collect()
+}
+
+/// The town gate opens onto the cemetery road. Leave a loose stone
+/// just ahead of the traveller, off the centre of the path.
+pub(super) fn loose(area: &Area) -> Option<Pos> {
+    area.places()
         .iter()
-        .any(|p| area.role(p.id) == Some(SiteRole::Cemetery))
-    {
-        return BTreeMap::new();
-    }
+        .find(|p| area.role(p.id) == Some(SiteRole::Cemetery))?;
     const AHEAD: i32 = UNITS_PER_TILE * 3 / 4;
     const SIDE: i32 = UNITS_PER_TILE / 4;
     let start = area.start().center();
     let (dx, dy) = area.facing;
-    let at = Pos {
+    Some(Pos {
         x: start.x + dx * AHEAD - dy * SIDE,
         y: start.y + dy * AHEAD + dx * SIDE,
-    };
-    // v1 data/items/stone_chunk.json, weight_s10 = 24.
-    const STONE_G: u32 = 24 * 100;
-    let stone = Item::plain("石材".into(), STONE_G).keyed("stone_chunk");
-    BTreeMap::from([(1, (at, stone))])
+    })
 }
 
 #[cfg(test)]
@@ -71,7 +68,7 @@ fn explicit_rows_replace_generated_items_even_on_the_same_land() {
     use super::{RegionInput, SurfaceTuning, World};
 
     let input = RegionInput::from_seed(7, SurfaceTuning::for_radius(64));
-    let mut generated = World::seeded(7, &input, Some(shipped::CONTENT.shopkeeper())).unwrap();
+    let mut generated = World::seeded(7, &input, Some(&shipped::CONTENT)).unwrap();
     let [stone] = generated.objects().items.try_into().unwrap();
     let area = generated.area_mut();
     assert!(area.walkable(stone.position.cell()));

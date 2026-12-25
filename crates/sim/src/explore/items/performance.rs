@@ -1,6 +1,6 @@
 use super::*;
 use crate::explore::step;
-use goccha_items::{Body, Slot};
+use goccha_items::EquipmentProfile;
 
 #[test]
 fn material_weight_reaches_the_bag_once_and_stays_on_the_same_ecs_individual() {
@@ -9,7 +9,7 @@ fn material_weight_reaches_the_bag_once_and_stays_on_the_same_ecs_individual() {
     let mut w = world("", &r());
     let position = w.observe().player.position;
     let mut broken = make();
-    broken.damage(u16::MAX);
+    broken.damage(u32::MAX);
     step::populate(
         &mut w.individuals,
         &w.area,
@@ -29,9 +29,13 @@ fn material_weight_reaches_the_bag_once_and_stays_on_the_same_ecs_individual() {
         .find(|(id, c)| *id != target && c.item.is_some())
         .unwrap()
         .0;
-    let wearer = Body::new(Slot::Body, 0);
-    assert_eq!(wearer.protection(w.individuals.item(other).as_ref()), 0);
-    assert_eq!(wearer.protection(w.individuals.item(target).as_ref()), 20);
+    // How thick and how hard the plate is that somebody would wear.
+    let plate = |item: Option<&goccha_items::Item>| {
+        let plate = EquipmentProfile::worn(None, item).plate?;
+        Some((plate.depth, plate.stuff.hardness()))
+    };
+    assert_eq!(plate(w.individuals.item(other).as_ref()), None);
+    assert_eq!(plate(w.individuals.item(target).as_ref()), Some((219, 100)));
     let before = w.clone();
     assert_eq!(w.query(Query::PickUp(seen)), Ok(()));
     assert_eq!(w, before);
@@ -70,7 +74,7 @@ fn material_weight_reaches_the_bag_once_and_stays_on_the_same_ecs_individual() {
         2
     );
     assert_eq!(parts.item, before.individuals.item(target));
-    assert_eq!(wearer.protection(parts.item.as_ref()), 20);
+    assert_eq!(plate(parts.item.as_ref()), Some((219, 100)));
     assert_eq!(
         carried.individuals.item(other),
         before.individuals.item(other)

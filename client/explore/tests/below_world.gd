@@ -8,9 +8,13 @@ var place := "crypt"
 var stair := Vector2(3.5, 3.5)
 ## Opponents, as rows of the object snapshot.
 var rows: Array[Dictionary] = []
+var people: Array[Dictionary] = []
 var items: Array[Dictionary] = []
 var chests: Array[Dictionary] = []
 var sacks: Array[Dictionary] = []
+## What stays, as {piece, cell, facing}. Each is found with its own cell.
+var things: Array[Dictionary] = []
+var _found: Array[Dictionary] = []
 
 
 ## Solid rock of `size` with `rooms` of stone floor in it, the player at `at`.
@@ -34,7 +38,15 @@ static func hall(kind: String) -> RefCounted:
 
 
 func stairs_snapshot() -> Dictionary:
-	return {"available": false, "return_at": Vector2i(stair * UNIT), "place": place}
+	var at := Vector2i(stair * UNIT)
+	return {"available": false, "return_at": at, "place": place, "ways": [{"at": at, "leads": "up", "outside": true}]}
+
+
+func things_after(last: int) -> Array:
+	for thing in things:
+		if _known.has(thing.cell) and not _found.any(func(one: Dictionary) -> bool: return one.cell == thing.cell and one.piece == thing.piece):
+			_found.append(thing.merged({"observed_id": _found.size() + 1}))
+	return _found.slice(last)
 
 
 func query_pick_up(_id: int) -> String:
@@ -44,6 +56,7 @@ func query_pick_up(_id: int) -> String:
 func object_snapshot() -> Dictionary:
 	var objects := super.object_snapshot()
 	objects.combatants = rows.duplicate(true)
+	objects.residents = people.duplicate(true)
 	objects.items = items.duplicate(true)
 	objects.chests = chests.duplicate(true)
 	objects.sacks = sacks.duplicate(true)

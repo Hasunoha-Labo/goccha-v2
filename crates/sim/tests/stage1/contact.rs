@@ -87,6 +87,7 @@ fn fastest_step_cannot_hit_an_unseen_second_column() {
     let t = SurfaceTuning {
         sight_radius: SurfaceTuning::MIN_DETAIL_RADIUS,
         walk_mm_per_second: max,
+        ramp_milliseconds: 0,
         ..SurfaceTuning::default()
     };
     for order in [

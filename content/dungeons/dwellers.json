@@ -20,6 +20,12 @@
         "count": 4
       }
     ],
+    "rock_cave": [
+      {
+        "enemy": "cave_bat",
+        "count": 3
+      }
+    ],
     "watchtower": []
   }
 }

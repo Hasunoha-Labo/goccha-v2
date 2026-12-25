@@ -9,7 +9,8 @@ extends Node
 ## so a journey resumed below never starts the surface loops. Birds, gusts and drips
 ## come and go over the bed (DistantSounds).
 ## Footsteps pick a variant at random but never the one just played, at v1's
-## cue level with the walking trim, a ±1.5 dB sway and the cue's pitch jitter.
+## cue level with the walking trim, a ±1.5 dB sway and the cue's pitch jitter. A louder
+## step of the player's own body is louder here too, by STEP_DB_PER_DECADE.
 ## The bed's level drifts slowly ("breath") as in v1. Pause and slowed time
 ## leave the bed and the music alone; footsteps stop because the figure stops.
 ## v1 ran these through its own buses (Footsteps under SFX, Ambience, BGM at
@@ -28,6 +29,18 @@ const STEP_CUES := {
 	"step_grass": [-16.0, 0.08, -7.0, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]],
 	"step_dirt": [-15.0, 0.08, -4.0, [-2.8, -2.0, 1.4, 0.0, 0.0, 0.0]],
 }
+## Where in a variant its foot strikes [s], and what it gets to be as loud as the others [dB]. These
+## were recorded of a slow walker, whose heel and toe strike up to an eighth of a second apart: as
+## long as a whole step here, so that one foot sounded like two and the loud one came late. Each is
+## played from the strike after which no other is near as loud, and dies away before what follows it
+## (sounds_test.gd).
+const STEP_STRIKES := {
+	"step_dirt": [[0.140, 9.0], [0.084, 2.6], [0.094, 2.8], [0.0, -1.8], [0.039, -1.6], [0.126, 3.9]],
+}
+## How long that strike sounds as recorded, and how long it takes to die away [s].
+const STRIKE_LASTS := 0.05
+const STRIKE_DIES := 0.04
+const DIED_DB := -40.0
 ## Stand-in, not v1's choice: v1 walked on stone with step_stone, its own mix, whose
 ## terms provenance/p1 does not admit. #142 tracks the rights; name the cue here then.
 const HARD_GROUND := "step_dirt"
@@ -38,6 +51,8 @@ const STEP_SOUNDS := {
 	"dirt": "step_dirt",
 	"road": HARD_GROUND,
 	"stone": HARD_GROUND,
+	"cartway": HARD_GROUND,
+	"footway": HARD_GROUND,
 	"water": HARD_GROUND,
 }
 
@@ -64,6 +79,10 @@ const BGM_BELOW := "res://assets/v1/audio/bgm/bgm_dungeon.ogg"
 const BGM_OFFSET_DB := 0.0
 ## v1 sound_engine.gd: per-step sway, BGM bus level, crossfade.
 const WALK_SWAY_DB := 1.5
+## A step ten times as far heard would be 20 dB louder. Half of that keeps armor on grass,
+## which carries twenty times as far as bare feet, inside the mix and every change audible.
+const STEP_DB_PER_DECADE := 10.0
+const STEP_DB := Vector2(-12.0, 14.0)
 const BGM_BUS_DB := -16.0
 const BGM_FADE_SEC := 1.8
 ## v1 ambience.gd: bed crossfade and the slow level drift.
@@ -98,6 +117,7 @@ var _rng := RandomNumberGenerator.new()
 ## Cue to its streams and the variant played last.
 var _steps := {}
 var _ground := ""
+var _loudness_db := 0.0
 var _voices: Array[AudioStreamPlayer] = []
 var _playbacks: Array[WeakRef] = []
 var _next_voice := 0
@@ -208,7 +228,8 @@ func step(_foot: StringName = &"") -> void:
 	var level: Array = STEP_CUES[cue]
 	var index := _pick(_steps[cue])
 	var sway := _rng.randf_range(-WALK_SWAY_DB, WALK_SWAY_DB)
-	var volume: float = level[0] + level[3][index] + level[2] + sway
+	var strike: Array = STEP_STRIKES[cue][index] if STEP_STRIKES.has(cue) else [0.0, 0.0]
+	var volume: float = level[0] + level[3][index] + level[2] + strike[1] + sway + _loudness_db
 	var pitch := 1.0 + _rng.randf_range(-level[1], level[1])
 	var voice := _voices[_next_voice]
 	_next_voice = (_next_voice + 1) % _voices.size()
@@ -216,9 +237,21 @@ func step(_foot: StringName = &"") -> void:
 	voice.stream = _steps[cue].streams[index]
 	voice.volume_db = volume
 	voice.pitch_scale = pitch
-	_play(voice)
+	_play(voice, strike[0])
+	if voice.has_meta("dying"):
+		(voice.get_meta("dying") as Tween).kill()
+	if STEP_STRIKES.has(cue):
+		var dying := voice.create_tween()
+		dying.tween_method(func(after: float) -> void: voice.volume_db = volume + dying_db(after), 0.0,
+				STRIKE_LASTS + STRIKE_DIES, STRIKE_LASTS + STRIKE_DIES)
+		voice.set_meta("dying", dying)
 	_step_count += 1
 	_last_step = {"cue": cue, "stream": voice.stream.resource_path, "volume_db": volume, "pitch": pitch}
+
+
+## How much a strike has died away so long after it began.
+static func dying_db(after: float) -> float:
+	return DIED_DB * clampf((after - STRIKE_LASTS) / STRIKE_DIES, 0.0, 1.0)
 
 
 ## A random variant of `bank` other than the one played last.
@@ -233,11 +266,16 @@ func _pick(bank: Dictionary) -> int:
 
 ## One frame at the place the world reports: whether the player is below ground, the ground
 ## they stand on ("" when it is not known) and the hour of the world's clock. Call it before
-## the figure moves, so a step in the same frame lands on this ground.
-func advance(delta: float, below: bool, ground: String, hour: int) -> void:
+## the figure moves, so a step in the same frame lands on this ground. `step_permille` is how
+## far the player's steps carry against a plain walk; at 0, standing, the last step's stays for
+## the foot still to come down.
+func advance(delta: float, below: bool, ground: String, hour: int, step_permille := 0) -> void:
 	if _silenced:
 		return
 	_ground = ground
+	if step_permille > 0:
+		var louder := STEP_DB_PER_DECADE * log(step_permille / 1000.0) / log(10.0)
+		_loudness_db = clampf(louder, STEP_DB.x, STEP_DB.y)
 	var day := hour >= DAY_HOURS.x and hour < DAY_HOURS.y
 	var place := "below" if below else "day" if day else "night"
 	_breath_left -= delta

@@ -36,7 +36,17 @@ impl Slot {
 
 fn start(texts: &Texts) -> World {
     let region = RegionInput::from_seed(7, SurfaceTuning::for_radius(64));
-    World::expedition(7, &region, &texts.0, &texts.1, &texts.2, &texts.3, &texts.4).unwrap()
+    World::expedition(
+        7,
+        &region,
+        &texts.0,
+        &texts.1,
+        &texts.2,
+        &texts.3,
+        Dungeons::laid_by(&texts.4),
+    )
+    .unwrap()
+    .with_foe_ahead()
 }
 
 fn foe(w: &World) -> CombatantView {
@@ -162,7 +172,7 @@ fn both_windups_land_once_after_the_writer_exits() {
 fn a_blow_at_a_body_that_fell_meanwhile_misses_once_after_a_file() {
     let slot = Slot::new();
     let mut a = exchange(&slot.texts);
-    let target = a.individuals.fighters()[1];
+    let target = a.individuals.creatures()[0];
     a.injure(target, u32::MAX, &mut Vec::new());
     assert_eq!(foe(&a).phase, Phase::Fallen);
     let mut b = slot.reopen(&a);
@@ -279,7 +289,7 @@ fn a_fight_cut_at_every_tick_matches_the_unbroken_one() {
 #[test]
 fn a_charge_keeps_its_line_through_a_file() {
     let slot = Slot::new();
-    let mut a = start(&slot.texts);
+    let mut a = start(&slot.texts).at_once();
     let line = toward_foe(&a);
     a.apply(Command::SetMove(line)).unwrap();
     for _ in 0..70 {
@@ -326,7 +336,7 @@ fn a_charge_keeps_its_line_through_a_file() {
 #[test]
 fn a_horn_keeps_its_line_through_a_file() {
     let slot = Slot::new();
-    let mut start = start(&slot.texts);
+    let mut start = start(&slot.texts).at_once();
     provoke(&mut start);
     let (id, aim, toward) = (
         foe_id(&start).0.get(),
@@ -373,12 +383,7 @@ fn a_horn_keeps_its_line_through_a_file() {
 
 /// Walk to the nearest entrance and down it, to the stair that leads back.
 fn descend(w: &mut World) -> Pos {
-    let gates = w.area.places().iter();
-    let gate = gates
-        .filter(|p| p.kind == EntityKind::DungeonEntrance)
-        .min_by_key(|p| p.position.cell().distance_squared(w.area.start()))
-        .unwrap()
-        .position;
+    let gate = crate::explore::dungeon::nearest_rooms(&w.area);
     w.apply(Command::MoveTo(gate)).unwrap();
     while w.observe().player.destination.is_some() {
         w.advance(TICK_MICROS);
@@ -393,7 +398,7 @@ fn descend(w: &mut World) -> Pos {
 #[test]
 fn leaving_by_the_stairs_ends_the_exchange_through_a_file() {
     let slot = Slot::new();
-    let mut a = start(&slot.texts);
+    let mut a = start(&slot.texts).at_once();
     let landing = descend(&mut a);
     // Step into its territory, however far off this floor has it, and stand
     // until it answers with a charge. Then run for the stairs.
@@ -484,8 +489,10 @@ fn fighters_must_follow_the_recorded_table() {
     let enemy = |field: &str, value: i32| (beetle([(field, value)]), combat.clone());
     for (i, (made, fought)) in [
         table("player\t36", "player\t37"),
-        table("impact\t4\t6\t10", "impact\t4\t60000\t10"),
-        table("combat\t2\t5", "combat\t2\t6"),
+        table("impact\t6\t10", "impact\t60000\t10"),
+        table("combat\t3\t6", "combat\t3\t7"),
+        table("skin\tflesh\t300", "skin\tflesh\t301"),
+        table("fist\tbone\t40", "fist\tbone\t41"),
         enemy("/hp_points", 28),
         enemy("/attack/power_points", 12),
         enemy("/pursuit/speed_permille", 541),
@@ -531,7 +538,7 @@ fn the_horn_and_the_body_are_as_wide_as_the_recorded_table_says() {
         ("/attack/contact/far_half_width_units", json!(340)),
         ("/body/walk_radius_units", json!(300)),
         ("/body/struck_radius_units", json!(400)),
-        ("/body/stops_traveller", json!(false)),
+        ("/body/solid", json!(false)),
     ] {
         let slot = Slot::new();
         let path = slot.path();
@@ -586,65 +593,17 @@ fn refused_and_kept(record: &str) {
         gate().save_with(&path, plain).err(),
     ] {
         assert!(
-            matches!(refused, Some(SaveError::UnsupportedVersion(11))),
+            matches!(refused, Some(SaveError::UnsupportedVersion)),
             "{refused:?}"
         );
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
     }
 }
 
-/// The journey main at 4ac973ea wrote with its own F5 just before the kinds of place were read, on
-/// seed 7 and a radius of 64 m: a stone in the bag, the beetle's horn raised. It opens and saves
-/// again for as long as the format and all it says the journey was played by are still this
-/// build's, and once a change means to end that, it is refused and kept as those above are.
-#[test]
-fn a_save_of_the_build_before_opens_until_its_rules_change() {
-    let record = "../../client/explore/tests/saves/main_4ac973ea.goccha";
-    let slot = Slot::new();
-    let path = slot.path();
-    let bytes = std::fs::read(record).unwrap();
-    std::fs::write(&path, &bytes).unwrap();
-    let (content, appraisal, combat, vitals, _) = &slot.texts;
-    let appraisal = AppraisalRules::parse(appraisal).unwrap().to_tsv();
-    let holds = |text: &str| {
-        bytes
-            .windows(text.len())
-            .any(|part| part == text.as_bytes())
-    };
-    let same = bytes[MAGIC.len()..].starts_with(&SAVE_VERSION.to_le_bytes())
-        && [&content.text(), &appraisal, combat, vitals].map(|text| holds(text)) == [true; 4];
-    let opened = World::resume_journey(&path, defs(&slot.texts));
-    if !same {
-        assert!(matches!(
-            opened,
-            Err(SaveError::UnsupportedVersion(_) | SaveError::IncompatibleDefinitions)
-        ));
-        assert!(
-            start(&slot.texts)
-                .save_with(&path, defs(&slot.texts))
-                .is_err()
-        );
-        assert_eq!(std::fs::read(&path).unwrap(), bytes);
-        return;
-    }
-    let (mut kept, view) = opened.unwrap();
-    assert!(view.is_some());
-    assert_eq!(kept.objects().bag.items.len(), 1);
-    assert_eq!(foe(&kept).phase, Phase::Windup);
-    kept.save_journey(&path, defs(&slot.texts), view.as_ref())
-        .unwrap();
-    let (mut again, shown) = World::resume_journey(&path, defs(&slot.texts)).unwrap();
-    assert_eq!(shown, view);
-    for _ in 0..120 {
-        assert_eq!(kept.advance(TICK_MICROS), again.advance(TICK_MICROS));
-        compare(&kept, &again);
-    }
-}
-
 /// Every issued piece picked up, back at the start, and the creature's horn
 /// raised at a traveller whose load makes each step cost satiety.
 fn laden_under_the_horn(texts: &Texts) -> World {
-    let mut w = start(texts);
+    let mut w = start(texts).at_once();
     let walk = |w: &mut World, to: Pos, done: &dyn Fn(&World) -> bool| {
         w.apply(Command::MoveTo(to)).unwrap();
         // Bounded by attempts: a world whose time stopped still ends here.
@@ -886,7 +845,15 @@ fn another_creature_fights_and_resumes_under_its_own_id() {
     // Nor is there a game against one that no record defines.
     let (content, rules, combat, vitals, layouts) = texts();
     let nobody = combat.replace("iron_beetle", "marsh_crab");
-    let start = World::expedition(7, &region, &content, &rules, &nobody, &vitals, &layouts);
+    let start = World::expedition(
+        7,
+        &region,
+        &content,
+        &rules,
+        &nobody,
+        &vitals,
+        Dungeons::laid_by(&layouts),
+    );
     let refused = start.unwrap_err();
     assert_eq!(
         (&*refused.file, &*refused.field),

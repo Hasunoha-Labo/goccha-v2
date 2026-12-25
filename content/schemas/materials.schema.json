@@ -17,8 +17,8 @@
     },
     "version": {
       "type": "integer",
-      "maximum": 1,
-      "minimum": 1
+      "maximum": 2,
+      "minimum": 2
     }
   },
   "additionalProperties": false,
@@ -63,20 +63,16 @@
       ]
     },
     "Multipliers": {
-      "description": "Thousandths of the same number of the plain piece. The game applies the first three so far.",
+      "description": "Thousandths of the same number of the plain piece. `pv` and `magic_power` are read by no rule yet.",
       "type": "object",
       "properties": {
         "attack": {
+          "description": "How well it strikes: how much of the same arm's work an edge, a point or a head of it hands\non. Its weight changes how fast the arm is, not how hard it strikes.",
           "type": "integer",
           "maximum": 65535,
           "minimum": 1
         },
         "magic_power": {
-          "type": "integer",
-          "maximum": 65535,
-          "minimum": 1
-        },
-        "protection": {
           "type": "integer",
           "maximum": 65535,
           "minimum": 1
@@ -88,7 +84,7 @@
           "minimum": 1
         },
         "value": {
-          "description": "v1's. What gear of the material is worth here is in `prices.json`.",
+          "description": "What a piece is worth for its substance alone. A shop goes by this or by what the piece is\ngood for, whichever is more.",
           "type": "integer",
           "maximum": 65535,
           "minimum": 1
@@ -103,14 +99,13 @@
       "required": [
         "weight",
         "attack",
-        "protection",
         "pv",
         "magic_power",
         "value"
       ]
     },
     "Properties": {
-      "description": "No rule reads these yet.",
+      "description": "What a substance is like, whatever is made of it. Rules read `hardness`, `brittle` and `absorbent`\nso far.",
       "type": "object",
       "properties": {
         "absorbent": {
@@ -155,7 +150,7 @@
         "hardness": {
           "type": "integer",
           "maximum": 100,
-          "minimum": 0
+          "minimum": 1
         },
         "sanctified": {
           "type": "integer",

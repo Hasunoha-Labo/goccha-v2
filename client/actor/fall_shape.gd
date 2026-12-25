@@ -227,42 +227,46 @@ static func _surfaces(skeleton: Skeleton3D, meshes: Array[MeshInstance3D]) -> Ar
 	return out
 
 
-## Per bind of `skin`: [its bone, the way from the mesh's space into that bone's].
+## Per bind of `skin`: [its bone, the way from the mesh's space into that bone's]. A bone may have
+## several: what hangs from it is moved by turning a bind of its own (parts_sway.gd), added after
+## the bone's first. At rest all of them stand where the first does, so none is read in mid-swing.
 static func _binds(skeleton: Skeleton3D, skin: Skin) -> Array[Array]:
 	var out: Array[Array] = []
 	if skin == null:
 		for bone in skeleton.get_bone_count():
 			out.append([bone, skeleton.get_bone_global_rest(bone).affine_inverse()])
 		return out
+	var still := {}
 	for bind in skin.get_bind_count():
 		var bone := skin.get_bind_bone(bind)
-		out.append([bone if bone >= 0 else skeleton.find_bone(skin.get_bind_name(bind)), skin.get_bind_pose(bind)])
+		if bone < 0:
+			bone = skeleton.find_bone(skin.get_bind_name(bind))
+		out.append([bone, still.get_or_add(bone, skin.get_bind_pose(bind))])
 	return out
 
 
-## Per bone the corners of the box about its points, from the boxes the renderer keeps per bone.
+## Per bone the corners of the box about the points of all its binds, from the boxes the renderer
+## keeps per bind. A mesh over another leaves the bones that one has a box for as they are.
 static func _bone_boxes(skeleton: Skeleton3D, meshes: Array[MeshInstance3D]) -> Dictionary:
 	var hulls := {}
 	for drawn in meshes:
 		var binds := _binds(skeleton, drawn.skin)
 		var boxes := {}
+		var to_bone := {}
 		for index in drawn.mesh.get_surface_count():
 			var data := RenderingServer.mesh_get_surface(drawn.mesh.get_rid(), index)
 			var found: Array = data.get("bone_aabbs", [])
 			for bind in mini(found.size(), binds.size()):
 				var box: AABB = found[bind]
-				if box.size.x < 0.0 or box.size == Vector3.ZERO:
+				var bone: int = binds[bind][0]
+				if box.size.x < 0.0 or box.size == Vector3.ZERO or bone < 0 or hulls.has(bone):
 					continue
-				boxes[bind] = (boxes[bind] as AABB).merge(box) if boxes.has(bind) else box
-		for bind: int in boxes:
-			var bone: int = binds[bind][0]
-			if bone < 0 or hulls.has(bone):
-				continue
-			var to_bone: Transform3D = binds[bind][1]
-			var box: AABB = boxes[bind]
+				boxes[bone] = (boxes[bone] as AABB).merge(box) if boxes.has(bone) else box
+				to_bone[bone] = binds[bind][1]
+		for bone: int in boxes:
 			var corners := PackedVector3Array()
 			for corner in 8:
-				corners.append(to_bone * box.get_endpoint(corner))
+				corners.append((to_bone[bone] as Transform3D) * (boxes[bone] as AABB).get_endpoint(corner))
 			hulls[bone] = corners
 	return hulls
 
@@ -300,12 +304,12 @@ static func _aslant_hulls(surfaces: Array[Surface], aslant: Dictionary) -> Dicti
 		var low := Vector3.INF
 		var high := -Vector3.INF
 		for surface in surfaces:
-			var bind := surface.bind_bones.find(bone)
-			if bind < 0:
+			var first := surface.bind_bones.find(bone)
+			if first < 0:
 				continue
-			var along := Transform3D(axes.transposed(), Vector3.ZERO) * surface.to_bone[bind]
+			var along := Transform3D(axes.transposed(), Vector3.ZERO) * surface.to_bone[first]
 			for entry in surface.bones.size():
-				if surface.bones[entry] != bind or surface.weights[entry] <= 0.0:
+				if surface.bind_bones[surface.bones[entry]] != bone or surface.weights[entry] <= 0.0:
 					continue
 				@warning_ignore("integer_division")
 				var at := along * surface.points[entry / surface.per]

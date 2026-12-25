@@ -36,7 +36,7 @@ pub fn region(field: Field, twin: bool) -> Area {
                 let gap = if wall % 2 == 0 { SIDE - 8 } else { 7 };
                 for y in 0..SIDE {
                     if y != gap {
-                        tiles[index(Cell::new(x, y))].feature = Some(Feature::Fence);
+                        tiles[index(Cell::new(x, y))] = water;
                     }
                 }
             }

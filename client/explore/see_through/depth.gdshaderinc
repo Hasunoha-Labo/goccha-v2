@@ -1,11 +1,17 @@
 // What everything that is drawn see-through shares; see_through.gd says in which order.
 
-// What still shows of what has gone all the way.
-uniform float rest;
+// What still shows of what has gone all the way, from how far off it is seen now: see_through.gd.
+global uniform float see_through_rest;
 
 /// How much shows of what has gone so far, from 0, whole, to 1.
 float shown(float gone_here) {
-	return mix(1.0, rest, smoothstep(0.05, 0.95, gone_here));
+	return mix(1.0, see_through_rest, smoothstep(0.05, 0.95, gone_here));
+}
+
+/// Whether so little of a face shows that nobody sees it. It then leaves no depth either, or the
+/// engine would darken edges by what is not there.
+bool shows_nowhere(float showing) {
+	return showing < 0.004;
 }
 
 /// The depth the nearest faces claim: a hair behind themselves, as they are drawn next.
@@ -40,7 +46,7 @@ float behind(ivec2 at) {
 
 /// The depth of a face at `vertex` [view space], of which `showing` still shows.
 float given_back(float showing, vec4 coord, vec3 vertex, mat4 projection) {
-	float left = smoothstep(rest, 0.95, showing);
+	float left = smoothstep(see_through_rest, 0.95, showing);
 	float push = HALFWAY * (1.0 - left) / max(left, 0.0001);
 	vec4 here = projection * vec4(vertex, 1.0);
 	vec4 there = projection * vec4(vertex * (1.0 + push / length(vertex)), 1.0);

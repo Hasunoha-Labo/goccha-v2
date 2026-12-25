@@ -1,6 +1,8 @@
 //! Where a thing is, in one enumeration. A further kind of place is one more variant here, and
 //! moving, rebuilding, link validation and the audit all go through it.
-use super::{CarriedBy, Components, Individuals, PersistentId, Placement, Plane, Pos, ShedFrom};
+use super::{
+    CarriedBy, Components, Individuals, Item, PersistentId, Placement, Plane, Pos, ShedFrom,
+};
 use crate::explore::{chest::Inside, trade::StockedBy};
 
 /// A piece is at exactly one of these. A body, a chest, a sack and a cart are always [`Place::Ground`],
@@ -145,8 +147,13 @@ impl Individuals {
         }
         match to {
             Place::Ground(plane, at) => {
+                let longest = self
+                    .storage
+                    .get::<&Item>(entity)
+                    .expect("a piece")
+                    .longest();
                 self.storage.insert(entity, (at, plane)).unwrap();
-                self.spatial.insert(target, plane, at);
+                self.spatial.insert(target, plane, at, longest);
             }
             Place::Carried(owner, place) => {
                 let link = CarriedBy(owner, place);

@@ -61,10 +61,7 @@ func _look_around() -> String:
 	if failure != "":
 		return failure
 	await _keep("gate")
-	var gate := Vector2.INF
-	for e: Dictionary in port.snapshot.entities:
-		if e.visible and e.kind == "dungeon_entrance":
-			gate = Vector2(e.position) / GocchaExplore.UNITS_PER_TILE
+	var gate := Vector2(Driver.nearest_gate(port).position) / GocchaExplore.UNITS_PER_TILE
 	failure = drive.walk_to(gate + Vector2.UP * Driver.ARRIVE / 2, func() -> String: return "")
 	if failure != "":
 		return failure
@@ -120,8 +117,8 @@ func _shown() -> void:
 	await _still("7g_before_clearing")
 	_slots.question.hide()
 	await _lay_out("7d_damaged_and_another_version", [_slot(1, 26 * HOUR, "usual", "", "above", "gate"),
-			_slot(2, 35 * MINUTE, "", "", "", "", "damaged"), _slot(3, 3 * DAY, "usual", "", "below", "below", "older"),
-			_slot(4, 4 * DAY, "on_map", "湖のほとり", "above", "lake", "newer")])
+			_slot(2, 35 * MINUTE, "", "", "", "", "damaged"), _slot(3, 3 * DAY, "usual", "", "below", "below", "another"),
+			_slot(4, 4 * DAY, "on_map", "湖のほとり", "above", "lake", "another")])
 	await _lay_out("7e_last_one_unreadable", [_slot(1, 6 * DAY, "usual", "", "above", "south", "another"),
 			_slot(2, 3 * DAY, "on_map", "湖のほとり", "above", "lake"),
 			_slot(3, 25 * HOUR, "usual", "", "below", "below", "another"), _slot(4, 35 * MINUTE, "usual", "", "above", "gate", "another")])

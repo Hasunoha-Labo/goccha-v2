@@ -5,6 +5,7 @@ const CaseRunner := preload("res://explore/tests/case_runner.gd")
 const DrawnHit := preload("res://explore/tests/drawn_hit.gd")
 const ScriptedWorld := preload("res://explore/tests/scripted_world.gd")
 const Kit := preload("res://explore/v1_look/kit.gd")
+const OwnLook := preload("res://explore/see_through/own_look.gd")
 
 var drive: Driver
 var failures: Array[String] = []
@@ -98,7 +99,8 @@ func _check(cell: Vector2i, point: Vector3, direction: Vector3, hit: bool, label
 			failures.append("%s: missing mesh in %s" % [label, cell])
 			return
 		var faces: PackedVector3Array = model.transform * model.mesh.get_faces()
-		first = DrawnHit.first_face(faces, from, along)
+		var sheets: bool = model.mesh.get_surface_count() > 0 and OwnLook.is_of_sheets(model.mesh.surface_get_material(0))
+		first = DrawnHit.first_face(faces, from, along, sheets)
 	var ground := DrawnHit.under(drive.view.terrain, camera, at)
 	if ground.is_empty() or hit != (from.distance_to(first) < ground.along):
 		failures.append("%s: expected hit=%s, mesh %s, ground %s" % [label, hit, first, ground])
@@ -140,7 +142,7 @@ func _models() -> String:
 		trees.append(tree)
 		cells[tree].feature = "tree"
 	var props := {Vector2i(6, 40): "fence", Vector2i(18, 40): "stones",
-			Vector2i(30, 40): "landmark", Vector2i(42, 40): "entrance"}
+			Vector2i(30, 40): "landmark", Vector2i(42, 40): "entrance", Vector2i(12, 46): "cave_mouth"}
 	for cell: Vector2i in props:
 		cells[cell].feature = props[cell]
 	var rock := Vector2i(54, 40)
@@ -159,23 +161,30 @@ func _models() -> String:
 	for tree in trees:
 		var pine := _natural(tree)
 		meshes[pine.mesh] = true
-		var tip: Vector3 = pine.transform.origin + Vector3.UP * pine.mesh.get_aabb().end.y
-		for ray: Vector3 in [Vector3(1, -0.25, 0), Vector3(-0.6, -0.45, 1)]:
-			_check(tree, tip - Vector3.UP * 0.05, ray, true, "tip")
-			_check(tree, tip + Vector3.UP * 0.15, ray, false, "over tip")
-		# Select a triangle near the outermost branch after the instance turn.
-		# Moving just beyond its eastern extent must instead reach the ground.
+		# Probe the highest drawn triangle and the outermost branch after the instance turn;
+		# rays just above, east of, or beside the crown top must reach the ground instead.
 		var faces: PackedVector3Array = pine.transform * pine.mesh.get_faces()
+		var peak := Vector3.DOWN
 		var branch := Vector3.INF
 		var east := -INF
 		for j in range(0, faces.size(), 3):
 			var centre := (faces[j] + faces[j + 1] + faces[j + 2]) / 3.0
+			if centre.y > peak.y:
+				peak = centre
 			if not branch.is_finite() or centre.x > branch.x:
 				branch = centre
 			east = maxf(east, maxf(faces[j].x, maxf(faces[j + 1].x, faces[j + 2].x)))
+		var top: float = pine.transform.origin.y + pine.mesh.get_aabb().end.y
+		for ray: Vector3 in [Vector3(1, -0.25, 0), Vector3(-0.6, -0.45, 1)]:
+			_check(tree, peak, ray, true, "tip")
+			_check(tree, Vector3(peak.x, top + 0.15, peak.z), ray, false, "over tip")
 		_check(tree, branch, Vector3(0, -3, 1), true, "turned bough")
 		_check(tree, Vector3(east + 0.01, branch.y, branch.z), Vector3(0, -3, 1), false, "beside bough")
-		_check(tree, tip + Vector3(0, -0.03, 0.12), Vector3(1, -0.25, 0), false, "beside tip")
+		var south := -INF
+		for p: Vector3 in faces:
+			if p.y >= peak.y - 0.25:
+				south = maxf(south, p.z)
+		_check(tree, Vector3(peak.x, peak.y - 0.03, south + 0.03), Vector3(1, -0.25, 0), false, "beside tip")
 	if meshes.size() != 4:
 		return "only %d pine meshes tested" % meshes.size()
 	for cell: Vector2i in props:
@@ -195,6 +204,9 @@ func _models() -> String:
 			"entrance":
 				_check(cell, base + Vector3(0.5, 2.17, 0.15), Vector3(0, -0.3, 1), true, "keystone")
 				_check(cell, base + Vector3(0.5, 2.3, 0.15), Vector3(0, -0.3, 1), false, "over arch")
+			"cave_mouth":
+				_check(cell, base + Vector3(0.5, 0.35, 0.22), Vector3(0, -0.3, 1), true, "cave ledge")
+				_check(cell, base + Vector3(0.5, 0.72, 0.22), Vector3(0, -0.3, 1), false, "over cave rock")
 	var ridge := _natural(rock)
 	var peak := Vector3.DOWN
 	for p: Vector3 in ridge.mesh.get_faces():

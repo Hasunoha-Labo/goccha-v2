@@ -18,8 +18,13 @@ fn discovery_skips_hidden_rows_and_queries_recheck_exact_reach_after_subcell_mot
     let resident = &[resident(1, (5632, 35328), "人")];
     let mut w = scene(&format!("1\t41000\t35328\t秘密\t1\n{rows}"), resident);
     let public = scene(rows, resident);
-    assert_eq!(w.objects(), public.objects());
     let seen = w.objects();
+    // One more thing in the world numbers the person anew, and so dresses them otherwise. Whoever
+    // has the world's seed learns from that how many things there are, and nothing else.
+    let mut same = public.objects();
+    same.residents[0].look = seen.residents[0].look;
+    assert!(same.residents[0].look.is_some());
+    assert_eq!(seen, same);
     assert_eq!(
         seen.items.iter().map(|s| s.observed_id).collect::<Vec<_>>(),
         [id(1), id(2), id(3)]
@@ -60,7 +65,7 @@ fn discovery_skips_hidden_rows_and_queries_recheck_exact_reach_after_subcell_mot
 #[test]
 fn stationary_eye_sees_crossing_loss_and_reentry_with_private_last_sample() {
     // One unit outside detail sight, in the same cell as the boundary.
-    let mut w = scene("", &[resident(1, (12801, 35328), "旅人")]);
+    let mut w = scene("", &[resident(1, (12801, 35328), "旅人")]).near_sighted();
     let observer = w.control;
     let target = Control(w.individuals.residents()[0]);
     let steer = |w: &mut World, x| {
@@ -79,17 +84,15 @@ fn stationary_eye_sees_crossing_loss_and_reentry_with_private_last_sample() {
     assert_eq!(first.last_seen_tick, 1);
     steer(&mut w, 1000);
     w.advance(TICK_MICROS);
-    let mut lost = first.clone();
-    lost.visible = false;
-    lost.velocity = Velocity::default();
-    assert_eq!(w.objects().residents, [lost.clone()]);
+    // Nothing stays behind of who walks about.
+    assert_eq!(w.objects(), Objects::default());
     let mut gone = w.clone();
     gone.individuals.forget_entity(target.0);
     for _ in 0..9 {
         w.advance(TICK_MICROS * 16);
         gone.advance(TICK_MICROS * 16);
         assert_eq!(w.objects(), gone.objects());
-        assert_eq!(w.objects().residents, [lost.clone()]);
+        assert_eq!(w.objects(), Objects::default());
     }
     // Cross a bucket boundary on the way back. Sample every completed tick.
     steer(&mut w, -1000);
@@ -98,7 +101,7 @@ fn stationary_eye_sees_crossing_loss_and_reentry_with_private_last_sample() {
     }
     let again = w.objects().residents.remove(0);
     assert!(again.visible && again.velocity.x < 0);
-    assert_eq!(again.observed_id, first.observed_id);
+    assert_eq!(again.observed_id, id(2));
     assert_eq!(again.last_seen_tick, w.tick);
     assert_eq!(w.observe().land_revision, revision);
 }
@@ -230,7 +233,7 @@ fn full_scan_matches_discovery_order_and_last_seen_on_a_round_trip() {
 
 #[test]
 fn full_scan_of_moving_residents_matches_every_tick_across_a_stationary_observer() {
-    use crate::explore::ResidentView;
+    use crate::explore::{PersonLook, ResidentView};
     let mut w = scene(
         "",
         &[
@@ -246,13 +249,14 @@ fn full_scan_of_moving_residents_matches_every_tick_across_a_stationary_observer
     }
     w.control = Control(eye);
     let mut expected = Vec::<ResidentView>::new();
-    let mut crossed = false;
+    let (mut crossed, mut met) = (false, 0);
     for _ in 0..640 {
         w.advance(TICK_MICROS);
-        for old in &mut expected {
-            old.visible = false;
-            old.velocity = Velocity::default();
-        }
+        expected.retain(|old| {
+            let who = if old.name == "東へ" { east } else { west };
+            let at = w.individuals.read_character(who, |p, _, _| p);
+            at.x.abs_diff(18000) <= 8192
+        });
         for (target, name) in [(east, "東へ"), (west, "西へ")] {
             let (position, velocity) = w
                 .individuals
@@ -262,24 +266,30 @@ fn full_scan_of_moving_residents_matches_every_tick_across_a_stationary_observer
             }
             if let Some(old) = expected.iter_mut().find(|s| s.name == name) {
                 old.visible = true;
+                old.look = Some(PersonLook::new(w.seed, target, None));
                 old.position = position;
                 old.velocity = velocity;
                 old.last_seen_tick = w.tick;
             } else {
+                met += 1;
                 expected.push(ResidentView {
-                    observed_id: id(expected.len() as u32 + 1),
+                    observed_id: id(met),
                     name: name.into(),
                     position,
                     velocity,
                     visible: true,
                     last_seen_tick: w.tick,
+                    look: Some(PersonLook::new(w.seed, target, None)),
+                    pose: None,
                 });
             }
         }
         crossed |=
             expected.len() == 2 && expected[0].position.x < 18000 && expected[1].position.x > 18000;
         assert_eq!(w.objects().residents, expected, "tick {}", w.tick);
+        if expected.len() == 1 && met == 1 {
+            assert_eq!(expected[0].name, "西へ"); // Later internal ID discovered first.
+        }
     }
-    assert!(crossed && expected.iter().all(|s| !s.visible));
-    assert_eq!(expected[0].name, "西へ"); // Later internal ID discovered first.
+    assert!(crossed && met == 2 && expected.is_empty());
 }

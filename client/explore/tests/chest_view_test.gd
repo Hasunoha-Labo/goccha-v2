@@ -27,7 +27,7 @@ class Vault extends Field:
 		rows.combatants[0].armor = armor
 		return rows.merged({"chests": chests.keys().map(func(id: int) -> Dictionary:
 			return {"observed_id": id, "position": Vector2i(chests[id].at * UNIT), "heading": chests[id].heading,
-				"opened": chests[id].opened, "visible": chests[id].visible, "last_seen_tick": 0})})
+				"opened": chests[id].opened, "blocks": true, "visible": chests[id].visible, "last_seen_tick": 0})})
 
 	func query_open_chest(id: Variant) -> String:
 		if hp == 0:
@@ -83,9 +83,13 @@ func _chests() -> ChestView:
 	return drive.view.chests
 
 
-func _heard() -> int:
-	return drive.view.sounds.find_children("World", "AudioStreamPlayer", true, false).filter(
-			func(voice: AudioStreamPlayer) -> bool: return voice.has_meta("cue")).size()
+## Whether a thing in the world sounds now, and whether one ever did in this scene.
+func _sounds() -> bool:
+	return drive.view.sounds._world_voice.playing
+
+
+func _sounded() -> bool:
+	return drive.view.sounds._world_voice.has_meta("cue")
 
 
 func _reaching() -> bool:
@@ -121,8 +125,8 @@ func _drawn_as_it_was_last_seen() -> String:
 	field.chests.erase(OTHER)
 	for i in 30:
 		drive.frame()
-	if _chests().shown(OTHER) != null or not risen.is_empty() or _heard() != 0 or not field.log.is_empty():
-		return "forgotten one still drawn %s, risen %s, heard %d, sent %s" % [_chests().shown(OTHER), risen, _heard(), field.log]
+	if _chests().shown(OTHER) != null or not risen.is_empty() or _sounded() or not field.log.is_empty():
+		return "forgotten one still drawn %s, risen %s, heard %s, sent %s" % [_chests().shown(OTHER), risen, _sounded(), field.log]
 	return ""
 
 
@@ -195,7 +199,7 @@ func _opens(what: String) -> String:
 			reached = i
 		if _chests().raised(CHEST) > 0.0 and moved < 0:
 			moved = i
-			if _heard() != 1:
+			if not _sounds():
 				return "%s: the lid moved without its sound" % what
 		if view.loot.visible:
 			up = i
@@ -330,7 +334,7 @@ func _a_step_leaves_the_lid_to_rise() -> String:
 	drive.hold(KEY_DOWN, true)
 	drive.frame()
 	drive.frame()
-	var failure := "the lid waits for a hand that has gone" if _chests().raised(CHEST) <= 0.0 or _heard() != 1 else ""
+	var failure := "the lid waits for a hand that has gone" if _chests().raised(CHEST) <= 0.0 or not _sounds() else ""
 	for i in 30:
 		drive.frame()
 	drive.hold(KEY_DOWN, false)

@@ -7,7 +7,6 @@ const CaseRunner := preload("res://explore/tests/case_runner.gd")
 const RealFight := preload("res://explore/tests/real_fight.gd")
 const JourneyStart := preload("res://explore/tests/journey_start.gd")
 const MaterialLooks := preload("res://explore/material_looks.gd")
-const WorldPort := preload("res://explore/world_port.gd")
 const TITLE_SCENE := "res://title/title.tscn"
 
 
@@ -17,8 +16,8 @@ func _initialize() -> void:
 
 func _run() -> void:
 	root.size = Driver.game_window()
-	await CaseRunner.run(self, [_the_title_offers_what_there_is, _the_usual_journey_is_the_same, _every_journey_reads_the_looks,
-			_a_map_that_cannot_be_kept, _chosen_once, _by_keys_alone, _each_journey_keeps_its_slot, _a_new_journey_risks_no_record,
+	await CaseRunner.run(self, [_the_title_picks_any_world, _the_title_offers_what_there_is, _every_new_journey_has_a_world_of_its_own, _every_journey_reads_the_looks,
+			_a_map_that_cannot_be_kept, _chosen_once, _begun_once, _a_wait_can_be_given_up, _by_keys_alone, _each_journey_keeps_its_slot, _a_new_journey_risks_no_record,
 			_nothing_is_left_running, _left_while_down],
 			_leave, func(ran: int) -> String: return "from the title and back: %d cases" % ran)
 
@@ -35,7 +34,7 @@ func _press(id: String) -> void:
 	await _hit(current_scene.find_child(id, true, false))
 
 
-## A new game in the usual world.
+## A new game in a new world.
 func _new() -> void:
 	await _press("New")
 	await _press("Usual")
@@ -84,7 +83,7 @@ func _the_title_offers_what_there_is() -> String:
 	for old: Dictionary in [{}, {1: 5}, {3: 5}, {1: 5, 2: 60}]:
 		await _open(old)
 		var go_on := [] if old.is_empty() else ["つづきから"]
-		if _captions() != go_on + ["ニューゲーム", "ゲームを終了する"] or _focus() != ("New" if old.is_empty() else "Resume") or current_scene._told.text != "":
+		if _captions() != go_on + ["ニューゲーム", "設定", "ゲームを終了する"] or _focus() != ("New" if old.is_empty() else "Resume") or current_scene._told.text != "":
 			return "with %s: %s, and Enter goes to %s" % [old.keys(), _captions(), _focus()]
 		# Also with one record alone the shelf opens (owner decision).
 		if not old.is_empty():
@@ -98,7 +97,7 @@ func _the_title_offers_what_there_is() -> String:
 		if not old.is_empty():
 			await _tap(KEY_DOWN)
 		await _tap(KEY_ENTER)
-		if _captions() != ["いつもの世界", "描いた地図", "もどる"] or _focus() != "Usual":
+		if _captions() != ["新しい世界", "描いた地図", "もどる"] or _focus() != "Usual":
 			return "a new game asks %s, and Enter goes to %s" % [_captions(), _focus()]
 		if current_scene._asked.global_position != logo:
 			return "the menu moves from one question to the next"
@@ -114,23 +113,69 @@ func _the_title_offers_what_there_is() -> String:
 	return "" if _window().visible and not current_scene.slots.visible else "a drop on the shelf opens no maps"
 
 
-## Byte for byte the journey the exploration scene begins by itself.
-func _the_usual_journey_is_the_same() -> String:
+## Whatever number is picked, the menu names the world the journey is in, and that name begins the
+## very same journey, byte for byte. It keeps its world through a record, and the next has another.
+func _every_new_journey_has_a_world_of_its_own() -> String:
+	var random := RandomNumberGenerator.new()
+	random.seed = 282
 	await _open()
+	var had: Array[int] = []
 	var stop := func(node: Node) -> void:
 		if node.scene_file_path == Driver.SCENE:
 			node.ready.connect(node.set_process.bind(false))
-	node_added.connect(stop)
-	await _new()
-	var begun := await _until(Driver.SCENE)
-	node_added.disconnect(stop)
-	if not begun:
-		return "no journey began"
-	var paths := [_dir.get_current_dir().path_join("by_title"), _dir.get_current_dir().path_join("by_itself")]
-	if current_scene.port._world.save_journey(paths[0]) != "" or WorldPort.new()._world.save_journey(paths[1]) != "":
-		return "the journeys could not be written"
-	var made := FileAccess.get_file_as_bytes(paths[0])
-	return "" if not made.is_empty() and made == FileAccess.get_file_as_bytes(paths[1]) else "the title begins another journey"
+	for i in 3:
+		var picked := random.randi_range(0, Title.WORLDS - 1)
+		Title.pick = func() -> int: return picked
+		node_added.connect(stop)
+		await _new()
+		var begun := await _until(Driver.SCENE)
+		node_added.disconnect(stop)
+		if not begun:
+			return "no journey began from %d" % picked
+		var number := await _named()
+		if number < picked or number in had:
+			return "from %d the menu names world %d, after %s" % [picked, number, had]
+		had.append(number)
+		var paths := ["by_title", "by_number"].map(func(name: String) -> String: return _dir.get_current_dir().path_join(name))
+		current_scene.port._world.save_journey(paths[0])
+		WorldPort.begin(number).world.save_journey(paths[1])
+		var made := FileAccess.get_file_as_bytes(paths[0])
+		if made.is_empty() or made != FileAccess.get_file_as_bytes(paths[1]):
+			return "world %d begins another journey than the title" % number
+		await _tap(KEY_ESCAPE)
+		await _tap(KEY_F5)
+		var failure := await _leave_with("Go")
+		if failure != "":
+			return failure
+		await _go_on(i + 1)
+		if not await _until(Driver.SCENE):
+			return "the journey in world %d did not go on" % number
+		if await _named() != number:
+			return "gone on with, world %d is named %d" % [number, await _named()]
+		await _tap(KEY_ESCAPE)
+		failure = await _leave_with("Go")
+		if failure != "":
+			return failure
+	return ""
+
+
+## The number under the open menu, or -1 where it names none.
+func _named() -> int:
+	if not _desk().menu.visible:
+		await _tap(KEY_ESCAPE)
+	var told: Label = _desk().menu.find_child("World", true, false)
+	return told.text.to_int() if told.is_visible_in_tree() else -1
+
+
+## Before the stage puts its own number in place.
+func _the_title_picks_any_world() -> String:
+	var picked := {}
+	for i in 1000:
+		var number: int = Title.pick.call()
+		if number < 0 or number >= Title.WORLDS:
+			return "%d is picked" % number
+		picked[number] = true
+	return "" if picked.size() > 990 else "%d worlds in 1000 picks" % picked.size()
 
 
 ## The colours are read anew by a second journey, and a table that broke meanwhile stops it.
@@ -208,6 +253,99 @@ func _chosen_once() -> String:
 	return "" if await _until(Driver.SCENE) else "no journey began"
 
 
+## However a journey is asked for, asking again while it is made ready begins no other: with the
+## mouse let go of on the button it was pressed on before Enter, or with the same answer given twice.
+func _begun_once() -> String:
+	var path := _dir.get_current_dir().path_join("begun_once")
+	WorldPort.begin(WorldPort.SEED).world.save_journey(path)
+	var record := FileAccess.get_file_as_bytes(path)
+	for kind: String in ["Resume", "Usual", "Maps"]:
+		for later in 2:
+			await _open({1: 5})
+			_write(1, record)
+			var again: Callable
+			if kind == "Resume":
+				await _press("Resume")
+				await process_frame
+				_mouse(current_scene.slots._go, true)
+				await _tap(KEY_ENTER)
+				again = _mouse.bind(current_scene.slots._go, false)
+			elif kind == "Usual":
+				await _press("New")
+				again = current_scene.find_child("Usual", true, false).pressed.emit
+				again.call()
+			else:
+				_put("a.json", _map("山", "", _pond()), 5)
+				await _maps()
+				again = _window().chosen.emit.bind(_window().entries[0])
+				again.call()
+			if not current_scene._wait.visible:
+				return "%s begins nothing" % kind
+			for i in later:
+				await process_frame
+			if current_scene != null and current_scene.scene_file_path == TITLE_SCENE:
+				again.call()
+			if not await _until(Driver.SCENE):
+				return "no journey began by %s" % kind
+			for id in Node.get_orphan_node_ids():
+				if is_instance_id_valid(id) and (instance_from_id(id) as Node).scene_file_path == Driver.SCENE:
+					return "asked for again %d frames later, %s begins a second journey" % [later, kind]
+	return ""
+
+
+func _mouse(on: Control, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = on.get_global_rect().get_center()
+	event.global_position = event.position
+	event.pressed = pressed
+	root.push_input(event, true)
+
+
+## A world that runs before its traveller comes lets frames be drawn, and Escape gives it up. No
+## record, no copy of the map and no world stays behind, and the next one brings its traveller.
+func _a_wait_can_be_given_up() -> String:
+	var start: String = WorldPort.start_file
+	JourneyStart.write(_dir, JourneyStart.text(8, 0, 1440))
+	var failure := await _given_up()
+	WorldPort.start_file = start
+	return failure
+
+
+func _given_up() -> String:
+	await _open()
+	_put("a.json", _map("山", "", _pond()), 5)
+	var counts := []
+	for i in 3:
+		for kind: String in ["Usual", "Maps"]:
+			if kind == "Usual":
+				await _new()
+			else:
+				await _maps()
+				await _tap(KEY_ENTER)
+			for j in 8:
+				await process_frame
+			if current_scene.scene_file_path != TITLE_SCENE or not current_scene._wait.visible:
+				return "no frame is drawn while the world of %s runs" % kind
+			await _tap(KEY_ESCAPE)
+			for j in 3:
+				await process_frame
+			if current_scene.scene_file_path != TITLE_SCENE or current_scene._wait.visible or _focus() != kind or current_scene._told.text != "":
+				return "given up, %s leads to %s, told %s" % [kind, _focus(), current_scene._told.text]
+			if not JourneySlots.taken().is_empty() or DirAccess.dir_exists_absolute(_window().library.keep):
+				return "given up, %s leaves a record or a map" % kind
+			await _tap(KEY_ESCAPE)
+		counts.append(Performance.get_monitor(Performance.OBJECT_COUNT))
+	if counts[1] != counts[2]:
+		return "objects after each round: %s" % [counts]
+	JourneyStart.write(_dir, JourneyStart.text(8, 0, 90))
+	await _new()
+	if not await _until(Driver.SCENE):
+		return "no journey began after the wait"
+	var clock: Dictionary = current_scene.port.snapshot.clock
+	return "" if [clock.day, clock.hour, clock.minute] == [1, 8, 0] and current_scene.port.snapshot.tick >= 90 * 384 else "the traveller came at %s" % clock
+
+
 ## There and back without a mouse. What is pressed on the way to the title is not taken.
 func _by_keys_alone() -> String:
 	await _open()
@@ -221,6 +359,7 @@ func _by_keys_alone() -> String:
 		return "Enter does not go back to the game"
 	await _tap(KEY_ESCAPE)
 	# There is no record to load, so that one is passed over.
+	await _tap(KEY_DOWN)
 	await _tap(KEY_DOWN)
 	await _tap(KEY_DOWN)
 	await _tap(KEY_ENTER)
@@ -249,6 +388,9 @@ func _each_journey_keeps_its_slot() -> String:
 	await _tap(KEY_F5)
 	if _seen(1) != ["on_map", "山"] or JourneySlots.taken().size() != 1:
 		return "F5 on a map wrote %s" % [_seen(1)]
+	if await _named() != -1:
+		return "a drawn map is given the number of a world"
+	await _tap(KEY_ESCAPE)
 	failure = await _leave_with("Go")
 	if failure != "":
 		return failure
@@ -305,7 +447,7 @@ func _a_new_journey_risks_no_record() -> String:
 	await _tap(KEY_ESCAPE)
 	if not _desk().menu.visible:
 		return "Esc does not go back to the menu"
-	await _hit(_desk().menu.find_children("*", "Button", true, false)[3])
+	await _hit(_desk().menu.find_child("Title", true, false))
 	await _tap(KEY_ENTER)
 	if not await _until(TITLE_SCENE) or _focus() != "Resume":
 		return "recorded and left, and the title offers %s" % _focus()
@@ -397,7 +539,7 @@ func _left_while_down() -> String:
 		await _tap(KEY_F5)
 		if _bytes(1) != kept:
 			return "the fallen were recorded"
-		await _hit(_desk().menu.find_children("*", "Button", true, false)[3])
+		await _hit(_desk().menu.find_child("Title", true, false))
 		if _answers() != [["Go", "Stay"], "Stay"]:
 			return "down, and asked %s" % [_answers()]
 		if not shown:

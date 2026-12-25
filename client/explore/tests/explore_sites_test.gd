@@ -1,5 +1,6 @@
 extends SceneTree
-## The coordinates below are destinations on two normally generated maps.
+## Walks to places of two normally generated maps: on the game's own land the nearest of a kind, on
+## the other one the coordinates below.
 ## Run with tools/offscreen/run.sh for stills. The last case isolates view replacement.
 
 const Driver := preload("res://explore/tests/driver.gd")
@@ -9,6 +10,8 @@ const RenderChecks := preload("res://explore/tests/render_checks.gd")
 const UNIT := GocchaExplore.UNITS_PER_TILE
 const MEMORY := preload("res://explore/memory.gdshader")
 const ScriptedWorld := preload("res://explore/tests/scripted_world.gd")
+## The places of the game's own land. A test in Rust keeps it the land this build makes.
+const LAND := "res://../crates/map/land.json"
 
 class Places extends ScriptedWorld:
 	var reports := []
@@ -42,15 +45,30 @@ func _default_region() -> String:
 	root.add_child(view)
 	view.set_process(false)
 	drive = Driver.new(self, null, null, view)
-	if view.port.area_size() != Vector2i.ONE * 1536 or drive.here() != Vector2(768.5, 750.5):
+	var land: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ProjectSettings.globalize_path(LAND)))
+	var start := Vector2i(land.start[0], land.start[1])
+	if view.port.area_size() != Vector2i(land.size[0], land.size[1]) or Vector2i(drive.here()) != start:
 		return "expected the default seed and radius"
-	return await _route(Vector2i(727, 807), Vector2i(425, 1007))
+	var nearest := func(kind: String) -> Vector2i:
+		var found := Vector2i.MAX
+		for site: Dictionary in land.sites:
+			var at := Vector2i(site.at[0], site.at[1])
+			if site.kind == kind and (found == Vector2i.MAX
+					or start.distance_squared_to(at) < start.distance_squared_to(found)):
+				found = at
+		return found
+	return await _route(nearest.call("camp"), nearest.call("cairn"))
 
 
+## Each is seen from the other here, so each is found from the start of a journey of its own.
 func _other_region() -> String:
-	await drive.dispose()
-	drive = Driver.new(self, GocchaExplore.seeded(23, 128))
-	return await _route(Vector2i(128, 47), Vector2i(218, 38))
+	for place: Array in [[Vector2i(128, 47), "camp"], [Vector2i(218, 38), "cairn"]]:
+		await drive.dispose()
+		drive = Driver.new(self, GocchaExplore.seeded(23, 128))
+		var failure := await _visit(place[0], place[1])
+		if failure != "":
+			return failure
+	return ""
 
 
 func _route(camp: Vector2i, cairn: Vector2i) -> String:
@@ -144,13 +162,14 @@ func _visit(cell: Vector2i, role: String) -> String:
 		return label + ": " + failure
 	if not port.move_to(start):
 		return label + ": could not start leaving"
-	for i in 80:
+	# It is noticed from afar, until something stands in between.
+	for i in 400:
 		drive.frame(0.25)
-		if drive.here().distance_to(centre) > 14.0:
+		if drive.here().distance_to(centre) > 14.0 and not _entry(cell).visible:
 			break
 	var memory := _entry(cell)
-	if memory.get("visible", true) or memory.has("site_role") or memory.id != entry.id:
-		return "%s: expected a last sighting without a role, got %s" % [label, memory]
+	if memory.get("visible", true) or memory.get("site_role") != role or memory.id != entry.id:
+		return "%s: expected a last sighting with its role, got %s" % [label, memory]
 	if not is_instance_valid(marker) or not RenderChecks.renders(marker, camera) or not marker.material_overlay \
 			or marker.material_overlay.shader != MEMORY or marker.role != role:
 		return label + ": memory is missing or looks current"
@@ -177,7 +196,7 @@ func _click_and_arrive(screen: Vector2, cell: Vector2i, entry: Dictionary) -> St
 	var asked := Vector2(port.snapshot.player.requested_destination) / UNIT
 	if Vector2i(asked.floor()) != cell or asked.distance_to(drive.here()) >= (Vector2(entry.position) / UNIT).distance_to(drive.here()):
 		return "click missed near side at %s from %s" % [asked, drive.here()]
-	for i in 120:
+	for i in 400:
 		drive.frame(0.25)
 		if port.snapshot.player.destination == null:
 			break
@@ -189,8 +208,8 @@ func _click_and_arrive(screen: Vector2, cell: Vector2i, entry: Dictionary) -> St
 	return "no arrival for %s" % entry
 
 
-## A missing report revokes the drawing and its pick target. A new view receiving
-## only the same id and remembered position cannot infer a role from an old view.
+## A missing report revokes the drawing and its pick target. A new view draws a place out of
+## sight from the role reported with it, as a memory, and never from what an old view drew.
 func _forget() -> String:
 	await drive.dispose()
 	var world := Places.new(ScriptedWorld.meadow(Vector2i(16, 16)), Vector2(8.5, 8.5))
@@ -213,4 +232,11 @@ func _forget() -> String:
 	drive = Driver.new(self, world)
 	if drive.view.land.get_child_count() or not drive.view.land.standing_in(cell).is_empty():
 		return "a new view inherited another view's site"
+	await drive.dispose()
+	site.site_role = "camp"
+	drive = Driver.new(self, world)
+	var camp := drive.view.land.get_node_or_null("Site_17") as MeshInstance3D
+	if camp == null or camp.role != "camp" or camp.material_overlay == null or camp.material_overlay.shader != MEMORY \
+			or drive.view.land.standing_in(cell).is_empty():
+		return "a remembered camp is not drawn as a memory by a new view"
 	return ""

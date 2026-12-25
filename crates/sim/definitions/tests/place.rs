@@ -234,8 +234,33 @@ fn a_room_cannot_be_two_things_at_once() {
         ("goal", json!(true)),
         ("gate", json!({"why": "戸", "way_on": true})),
     ] {
-        room_refused(Ruins, "fallen_roof", set, "entered", "has to be reached");
+        room_refused(
+            Ruins,
+            "fallen_roof",
+            set.clone(),
+            "entered",
+            "has to be reached",
+        );
+        // Nor has a room behind it any way in.
+        let i = place_of(Ruins, "rooms", "mess");
+        let field = format!("rooms[{i}].beside");
+        refused(Ruins, &field, "a room nobody enters", |place| {
+            place["rooms"][i][set.0] = set.1.clone();
+            place["rooms"][i]["beside"] = json!("fallen_roof");
+        });
     }
+    // The way on never leads through what may close, however far before it that stands.
+    let i = place_of(Ruins, "rooms", "watch_room");
+    let behind = |beside: &'static str| {
+        move |place: &mut Value| {
+            place["rooms"][i]["den"] = json!(false);
+            place["rooms"][i]["gate"] = json!({"why": "戸", "way_on": true});
+            place["rooms"][i]["beside"] = json!(beside);
+        }
+    };
+    let gate = format!("rooms[{i}].gate");
+    refused(Ruins, &gate, "gate that may close", behind("closed_room"));
+    assert!(edited(Ruins, behind("before_the_door")).is_ok());
 }
 
 #[test]
@@ -491,7 +516,7 @@ fn a_place_has_room_for_so_many_and_no_more() {
                             None,
                             "/places",
                             json!({
-                                "abandoned_mine": [], "crypt": [], "ruins": [], "watchtower": [],
+                                "abandoned_mine": [], "crypt": [], "rock_cave": [], "ruins": [], "watchtower": [],
                             })
                         ),])
                         .unwrap()

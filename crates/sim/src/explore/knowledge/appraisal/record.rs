@@ -1,6 +1,7 @@
 //! Checkpoint rows hold progress only. The definition travels once in the
 //! file header and is re-parsed there. Every derived value is recomputed.
-use super::{AppraisalRules, Appraiser, Record, magic};
+use super::{AppraisalRules, Appraiser, Record, magic, rules::Rank};
+use crate::explore::ability::Able;
 use crate::explore::identity::RestoredIds;
 use std::sync::Arc;
 
@@ -44,18 +45,20 @@ impl AppraiserRecord {
 
     /// Targets may have left the world (consumed, destroyed) and still be
     /// remembered, so they need only have been issued. A record names a
-    /// state the rules can reach by the current tick.
-    pub(in crate::explore) fn restore(self, ids: &RestoredIds, tick: u64) -> Option<Appraiser> {
+    /// state the rules can reach by the current tick, a rank one that `able` can hold.
+    pub(in crate::explore) fn restore(
+        self,
+        ids: &RestoredIds,
+        tick: u64,
+        able: Option<Able>,
+    ) -> Option<Appraiser> {
         let rules = self.rules?;
         let mut a = Appraiser::new(Arc::clone(&rules));
         a.xp = self.xp;
-        a.stats.magic = magic(&rules, self.xp);
+        a.magic = magic(&rules, self.xp);
         let learned = rules.ranks.get(..usize::from(self.rank))?;
-        if learned.iter().any(|r| {
-            a.stats.intellect < r.intellect
-                || a.stats.dexterity < r.dexterity
-                || a.stats.magic < r.magic
-        }) {
+        let within = |rank: &Rank| able.is_some_and(|able| rank.within(able, a.magic));
+        if !learned.iter().all(within) {
             return None;
         }
         a.rank = self.rank;
@@ -87,16 +90,12 @@ impl AppraiserRecord {
 
 #[cfg(test)]
 mod tests {
-    use super::super::KnowledgeSource;
+    use super::super::{KnowledgeSource, OWN_TABLE};
     use super::*;
     use crate::explore::identity::Ids;
 
     fn rules() -> Arc<AppraisalRules> {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../content/knowledge/appraisal.tsv"
-        );
-        Arc::new(AppraisalRules::parse(&std::fs::read_to_string(path).unwrap()).unwrap())
+        Arc::new(AppraisalRules::parse(OWN_TABLE).unwrap())
     }
 
     // IDs 1..=5 were issued. Only 1 and 2 still have rows.
@@ -105,12 +104,19 @@ mod tests {
     }
 
     const TICK: u64 = 50;
+    const ABLE: Able = Able {
+        strength: 1,
+        dexterity: 10,
+        vitality: 1,
+        perception: 1,
+        intellect: 11,
+    };
 
     fn record() -> AppraiserRecord {
         let ids = ids();
         let mut a = Appraiser::new(rules());
         a.xp = 40;
-        a.stats.magic = magic(&a.rules, a.xp);
+        a.magic = magic(&a.rules, a.xp);
         a.rank = 1;
         a.body = true;
         a.focus = ids.issued_id(2);
@@ -128,8 +134,8 @@ mod tests {
     #[test]
     fn reachable_progress_round_trips_with_derived_stats_recomputed() {
         let saved = record();
-        let restored = saved.clone().restore(&ids(), TICK).unwrap();
-        assert_eq!(restored.stats.magic, 3);
+        let restored = saved.clone().restore(&ids(), TICK, Some(ABLE)).unwrap();
+        assert_eq!(restored.magic, 3);
         assert_eq!(restored.learning().learned_bonus, 12);
         assert_eq!(AppraiserRecord::from(restored), saved);
         let bytes = postcard::to_allocvec(&saved).unwrap();
@@ -143,7 +149,7 @@ mod tests {
     fn unreachable_progress_and_unknown_targets_are_refused() {
         let cases: [fn(&mut AppraiserRecord); 13] = [
             |r| r.rules = None,
-            |r| r.rank = 2, // requires more intellect than the actor has
+            |r| r.rank = 2, // requires more intellect than they have
             |r| r.rank = 9,
             |r| r.focus = Some(0),
             |r| r.focus = Some(6),
@@ -179,7 +185,7 @@ mod tests {
         for (i, change) in cases.into_iter().enumerate() {
             let mut r = record();
             change(&mut r);
-            assert!(r.restore(&ids(), TICK).is_none(), "case {i}");
+            assert!(r.restore(&ids(), TICK, Some(ABLE)).is_none(), "case {i}");
         }
         // Retry may already have passed; the item is then ready again.
         let mut r = record();
@@ -187,7 +193,9 @@ mod tests {
             attempts: 1,
             retry: 1920,
         };
-        assert!(r.restore(&ids(), TICK).is_some());
+        assert!(r.clone().restore(&ids(), TICK, Some(ABLE)).is_some());
+        // Whoever has no abilities never had a rank.
+        assert!(r.restore(&ids(), TICK, None).is_none());
     }
 
     #[test]

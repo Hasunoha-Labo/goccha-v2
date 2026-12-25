@@ -74,7 +74,7 @@ impl Channel {
     pub(super) fn new(input: &RegionInput, seed: u64) -> Option<Self> {
         use Crossing::*;
         let r = input.tuning.radius_m;
-        if r < T::STANDARD.far_sight_radius {
+        if r < T::STANDARD.planned_sight_radius {
             return None;
         }
         let (horizontal, a, b, slope) = match input.rivers.as_slice() {
@@ -154,9 +154,9 @@ impl Channel {
         self.at(
             k,
             if lo > r {
-                lo - T::LOT_PITCH
+                lo - T::BANK_GAP
             } else {
-                hi + T::LOT_PITCH
+                hi + T::BANK_GAP
             },
         )
     }
@@ -355,7 +355,7 @@ impl Plan {
                 if rocky {
                     let rock = self.isolated(c) && (self.draw(c, 100) as u64) < T::OUTCROP_PERCENT;
                     self.paint(c, if rock { Ground::Rock } else { Ground::Stone }, None);
-                } else if farmland && y % T::LOT_PITCH != 0 {
+                } else if farmland && y % T::FIELD_ROWS != 0 {
                     self.paint(c, Ground::Dirt, None);
                 } else if tree && self.isolated(c) {
                     self.paint(c, Ground::Grass, Some(Feature::Tree));

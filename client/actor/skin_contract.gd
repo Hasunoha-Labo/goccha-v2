@@ -20,6 +20,16 @@ const REGION_CAP_R := 11
 const REGION_TAIL := 12
 const WEIGHT_EPSILON := 0.0001
 const WEIGHT_TIE_EPS := 0.000001
+## The elbow of the rest lattice: the depth and the height of the forearm's joint, and how far
+## behind it the bare arm's back lies (WANDERER_BONE_CELLS in tools/art/motion/humanoid_life.py).
+const ELBOW := Vector2(0.3, 8.0)
+const ELBOW_BACK := 1.7
+## The shoulder's joint, where the upper arm ends.
+const SHOULDER_Z := 11.2
+## The bend the sleeve makes room for [degrees]: that of every clip, and of picking up what lies
+## flat. The hand goes for the middle of a thing, so armour on the ground takes 133 and a thing on
+## a step up to 141. Room for those would bow the arm again; elbow_test.gd says what they cost.
+const DEEPEST_BEND := 100.0
 
 var leg_extension_cells := 0.0
 var arm_extension_cells := 0.0
@@ -29,6 +39,8 @@ var torso_bones: Array[String] = ["pelvis", "chest"]
 var arm_fist_z_max := 6
 var arm_elbow_blend := Vector2(7.0, 12.0)
 var linear_elbow := false
+## 0 bends the elbow as the baked body does, evenly from the cuff to the shoulder.
+var deepest_bend := DEEPEST_BEND
 var arm_l_fist_bone := "hand_l"
 var arm_r_fist_bone := "hand_r"
 var arm_l_bones: Array[String] = ["arm_l_lo", "arm_l_up"]
@@ -89,10 +101,10 @@ static func from_meta(meta: Dictionary) -> RefCounted:
 ## Whether the face between two touching cells is hidden. Faces across a region border (neck,
 ## shoulder, waist, cape root) or the rigid wrist stay as caps, so bent joints show no gap.
 func same_skin_segment(cell: Vector3i, region: int, neighbour: Vector3i, other: int) -> bool:
-	return _segment(cell, region) == _segment(neighbour, other)
+	return segment(cell, region) == segment(neighbour, other)
 
 
-func _segment(cell: Vector3i, region: int) -> int:
+func segment(cell: Vector3i, region: int) -> int:
 	if region == REGION_ROBE_R:
 		return REGION_ROBE_L
 	if region in [REGION_ARM_L, REGION_ARM_R] and cell.z <= arm_fist_z_max:
@@ -124,7 +136,7 @@ func vertex_skin(lattice: Vector3, cell_z: int, region: int, bone_index: Diction
 				first = arm_l_fist_bone if left else arm_r_fist_bone
 			else:
 				var arm := arm_l_bones if left else arm_r_bones
-				t = _elbow_weight(lattice.z)
+				t = elbow_weight(lattice.y, lattice.z)
 				first = arm[0]
 				second = arm[1]
 		REGION_TAIL:
@@ -178,8 +190,26 @@ func _leg_skin(lattice: Vector3, region: int, bone_index: Dictionary) -> Array:
 	)
 
 
-## Even from cuff to shoulder, so a thick sleeve's inside does not fold back at the elbow.
-func _elbow_weight(z: float) -> float:
+## The upper arm's share of a sleeve point. Bent by an angle a, the straight halves of an arm run
+## into each other on the inside for d tan(a / 2) either side of the joint, d being the depth
+## before it. The share begins there, or at the cuff, which stays with the fist: the inside gives
+## way. Behind the joint it begins at the joint: the corner stays whole and moves with the
+## forearm, whose bone is the point of an elbow. It ends at one height at every depth, as far up
+## as the arm's back would need, or at the shoulder: a sleeve that narrowed its blend towards the
+## joint would shear between one cell and the next. What is worn over the arm bends as the arm.
+func elbow_weight(y: float, z: float) -> float:
+	if deepest_bend <= 0.0:
+		return _even_elbow_weight(z)
+	var joint := fitted_height(ELBOW.y, REGION_ARM_L)
+	var cuff := fitted_height(arm_fist_z_max + 1.0, REGION_ARM_L)
+	var spread := tan(deg_to_rad(deepest_bend) / 2.0)
+	var from := maxf(cuff, joint - maxf(0.0, ELBOW.x - y) * spread)
+	var to := minf(fitted_height(SHOULDER_Z, REGION_ARM_L), joint + ELBOW_BACK * spread)
+	return clampf(inverse_lerp(from, to, fitted_height(z, REGION_ARM_L)), 0.0, 1.0)
+
+
+## The baked body's elbow: v1's blend, bowed from cuff to shoulder.
+func _even_elbow_weight(z: float) -> float:
 	if not linear_elbow or arm_elbow_blend.y <= arm_elbow_blend.x:
 		return _smoothstep(arm_elbow_blend.x, arm_elbow_blend.y, z)
 	return clampf(inverse_lerp(arm_elbow_blend.x, arm_elbow_blend.y, z), 0.0, 1.0)

@@ -1,7 +1,7 @@
 //! A new journey on a map file from the World Studio.
-use super::{GocchaExplore, Texts, content};
+use super::{four, given};
 use goccha_sim::explore::map::{Land, MAX_MAP_BYTES, Map, Picture, Report};
-use goccha_sim::explore::{MapRefusal, World, map_land};
+use goccha_sim::explore::{Given, MapRefusal, Start, UnderWay, map_land};
 use godot::prelude::*;
 use std::sync::OnceLock;
 
@@ -48,8 +48,8 @@ impl GocchaEditedMap {
         named(map.as_slice())
     }
 
-    /// Whether a journey would begin on this map, without beginning one: `expedition`'s answer
-    /// without the "world", and its error with the "title" and "author" as far as they can be
+    /// Whether a journey would begin on this map, without beginning one: `set_out`'s answer
+    /// without the "under_way", and its error with the "title" and "author" as far as they can be
     /// told. "picture", unless there is nothing to show, is a piece of the land with the map on
     /// it: {"corner", "size", "bytes"}, the bytes as the studio is given the land (map-land).
     #[func]
@@ -75,45 +75,29 @@ impl GocchaEditedMap {
         result
     }
 
-    /// `GocchaExplore.expedition` on the land of `map`, the bytes of a file the studio saved.
-    /// {"world", "title", "author", "changed_cells", "changed_corners", "cut_off": names of
+    /// `GocchaExplore.set_out` on the land of `map`, the bytes of a file the studio saved.
+    /// {"under_way", "title", "author", "changed_cells", "changed_corners", "cut_off": names of
     /// places}, or {"error"}, a code, with the "cell" at fault or the "detail" of a broken
     /// definition. An error never repeats the text of the file.
     #[func]
-    fn expedition(
+    fn set_out(
         map: PackedByteArray,
         root: GString,
-        appraisal: GString,
-        combat: GString,
-        vitals: GString,
-        layouts: GString,
+        tables: PackedStringArray,
+        start: GString,
     ) -> VarDictionary {
         let begun = Map::read(map.as_slice())
             .map_err(MapRefusal::from)
             .and_then(|map| {
-                let content = content(&root).map_err(MapRefusal::Definitions)?;
-                let (world, report) = World::expedition_on_map(
-                    &map,
-                    &content,
-                    &appraisal.to_string(),
-                    &combat.to_string(),
-                    &vitals.to_string(),
-                    &layouts.to_string(),
-                )?;
-                Ok((world, map, report, content))
+                let start = Start::read(&start.to_string())?;
+                let begin = |given: &Given| UnderWay::on_map(&map, given);
+                let (begun, report) = given(&root, four(&tables)?, start, begin)?;
+                Ok((begun, map, report))
             });
         match begun {
-            Ok((world, map, report, content)) => {
-                let mut session = GocchaExplore::live(world);
-                session.definitions = Texts::new(
-                    Some(content.into_rules()),
-                    appraisal,
-                    combat,
-                    vitals,
-                    layouts,
-                );
+            Ok((begun, map, report)) => {
                 let mut result = told(&map, &report);
-                result.set("world", &Gd::from_object(session).to_variant());
+                result.set("under_way", &Gd::from_object(begun).to_variant());
                 result
             }
             Err(refusal) => refused(refusal),

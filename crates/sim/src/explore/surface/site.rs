@@ -16,6 +16,8 @@ pub enum EntranceKind {
     Watchtower,
     AbandonedMine,
     Ruins,
+    /// A small hole in the ground that nobody dug.
+    RockCave,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -65,6 +67,20 @@ pub enum SiteRole {
     Camp,
     Cairn,
     Grove,
+    /// Another way into the place below an entrance of this kind.
+    BackWay(EntranceKind),
+    Stair(Leads),
+}
+
+/// Where a way off a floor below goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Leads {
+    /// Stairs, towards the ground.
+    Up,
+    /// Stairs, away from it.
+    Down,
+    /// A ladder to the ground.
+    Out,
 }
 
 impl SiteRole {

@@ -1,4 +1,4 @@
-//! How many chests a dungeon has, and what lies in them.
+//! How many chests a dungeon has, how many of its shelves can be opened, and what lies in both.
 use crate::item::Count;
 use crate::loot::{Chance, Positive};
 use crate::material::Tier;
@@ -20,6 +20,7 @@ pub struct Chests {
     pub per_dungeon: Vec<Number>,
     /// What each chest holds, wherever it stands.
     pub contents: Contents,
+    pub shelves: Shelves,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +38,38 @@ pub enum Link {
 pub struct Number {
     pub chests: Bounded<0, 8>,
     pub weight: Positive,
+}
+
+/// Places in a wall whose lid came loose, among the things that open. That one can be opened does
+/// not tell whether anything is in it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Shelves {
+    /// How many a dungeon has, one of these drawn for each entrance.
+    pub per_dungeon: Vec<Loose>,
+    /// One of these drawn for each.
+    pub holds: Vec<Held>,
+}
+
+/// Weights only compare within the list. No two are close together, so a dungeon without enough
+/// things that open has fewer than were drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Loose {
+    pub shelves: Bounded<0, 8>,
+    pub weight: Positive,
+}
+
+/// Weights only compare within the list.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Held {
+    pub weight: Positive,
+    /// `null` for nothing anybody would take.
+    pub contents: Option<Contents>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,19 +136,44 @@ impl Definition for Chests {
     fn check(&self) -> Result<(), Fault> {
         let numbers: Vec<_> = self.per_dungeon.iter().map(|own| own.chests).collect();
         drawable("per_dungeon", "chests", 1, &numbers)?;
-        let Contents { gear, supplies } = &self.contents;
+        let own = &self.shelves;
+        let numbers: Vec<_> = own.per_dungeon.iter().map(|own| own.shelves).collect();
+        drawable("shelves.per_dungeon", "shelves", 1, &numbers)?;
+        let holds: Vec<_> = own.holds.iter().map(|held| &held.contents).collect();
+        drawable("shelves.holds", "contents", 1, &holds)?;
+        for (at, contents) in self.stocks() {
+            contents.check(&at)?;
+        }
+        Ok(())
+    }
+}
+
+impl Chests {
+    /// Everything there is to draw goods from, each with where it is written.
+    pub(crate) fn stocks(&self) -> impl Iterator<Item = (String, &Contents)> {
+        let holds = self.shelves.holds.iter().enumerate();
+        let holds = holds.filter_map(|(i, held)| {
+            Some((
+                format!("shelves.holds[{i}].contents"),
+                held.contents.as_ref()?,
+            ))
+        });
+        std::iter::once(("contents".into(), &self.contents)).chain(holds)
+    }
+}
+
+impl Contents {
+    fn check(&self, at: &str) -> Result<(), Fault> {
+        let Self { gear, supplies } = self;
         let kinds: Vec<_> = gear.kinds.iter().map(|kind| &kind.item).collect();
-        drawable("contents.gear.kinds", "item", gear.count.get(), &kinds)?;
+        let times = gear.count.get();
+        drawable(&format!("{at}.gear.kinds"), "item", times, &kinds)?;
         let kinds: Vec<_> = supplies.kinds.iter().map(|kind| &kind.item).collect();
-        drawable(
-            "contents.supplies.kinds",
-            "item",
-            supplies.count.get(),
-            &kinds,
-        )?;
+        let times = supplies.count.get();
+        drawable(&format!("{at}.supplies.kinds"), "item", times, &kinds)?;
         for (i, kind) in supplies.kinds.iter().enumerate() {
             in_order(
-                &format!("contents.supplies.kinds[{i}]"),
+                &format!("{at}.supplies.kinds[{i}]"),
                 kind.at_least.get(),
                 kind.at_most.get(),
             )?;

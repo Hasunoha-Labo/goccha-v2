@@ -1,6 +1,7 @@
 //! The chests of the game a player starts: where they stand, what is in them, and that nothing
 //! tells of one before it is seen or of its goods before it is open.
 use super::*;
+use crate::explore::Dungeons;
 use crate::explore::chest::{Chest, Inside};
 use crate::explore::ecs::Components;
 use crate::explore::{LootAction, LootRefusal, SiteRole};
@@ -150,13 +151,19 @@ fn the_only_chest_is_in_either_vault() {
 #[test]
 fn a_tight_floor_has_all_that_were_drawn_and_none_on_a_creature() {
     let two = tuned(&[each(2)]);
-    let row = "crypt\t44\t34\t5\t3\t4\t4\t820\t2\t1\t0";
-    assert_eq!(LAYOUTS.matches(row).count(), 1);
-    let caves = "crypt\t32\t20\t5\t3\t4\t4\t820\t2\t1\t1";
-    let narrow = "crypt\t44\t34\t5\t3\t3\t3\t820\t2\t1\t0";
+    let layouts = Dungeons::built_in().layouts;
+    let row = "ruins\t44\t34\t4\t3\t5\t5\t900\t3\t1\t0";
+    assert_eq!(layouts.matches(row).count(), 1);
+    let caves = "ruins\t32\t20\t5\t3\t4\t4\t820\t2\t1\t1";
+    let narrow = "ruins\t44\t34\t5\t3\t3\t3\t820\t2\t1\t0";
     let (mut perched, mut short) = (0, 0);
-    for (seed, tight) in [(9, caves), (13, caves), (65, narrow)] {
-        let w = begin(seed, &two, COMBAT, &LAYOUTS.replace(row, tight));
+    for (seed, tight) in [(16, narrow), (20, caves), (34, caves)] {
+        let w = begin(
+            seed,
+            &two,
+            COMBAT,
+            Dungeons::laid_by(&layouts.replace(row, tight)),
+        );
         for (plane, _) in gates(&w) {
             let layout = plane.layout(&w.area).unwrap();
             let found = chests(&w, plane);
@@ -221,38 +228,51 @@ fn chests_move_nothing_and_nobody_else() {
     let (two, bare) = (tuned(&[each(2)]), tuned(&[each(0)]));
     let (mut seen, mut furthest) = (0, 0);
     for seed in [7, 8] {
-        let without = begin(seed, &bare, COMBAT, LAYOUTS);
+        let without = begin(seed, &bare, COMBAT, Dungeons::built_in());
         let with = &NEW[seed as usize];
         assert_eq!(with.area, without.area);
-        // The shop opens last, then the caravan's house, and the rescuer comes after both, so
-        // these and their goods alone are numbered after the chests.
+        // The traveller comes last, so what they set out with is alone numbered after the chests.
+        // Whoever sees it knows it by that number, so what is seen is compared apart from numbers.
         let rows = |w: &World| -> (Vec<_>, Vec<_>) {
             let rows = w.individuals.projection().1;
-            let (stock, rest): (Vec<_>, Vec<_>) = rows
+            let (supplies, rest): (Vec<_>, Vec<_>) = rows
                 .filter(|(_, c)| c.chest.is_none() && c.inside.is_none())
-                .partition(|(_, c)| {
-                    c.stocked_by.is_some() || c.trading_house.is_some() || c.rescuer.is_some()
-                });
-            let unnumbered = |(_, c)| Components {
-                stocked_by: None,
-                ..c
-            };
-            (rest, stock.into_iter().map(unnumbered).collect())
+                .map(|(id, c)| {
+                    (
+                        id,
+                        c.sightings.is_some(),
+                        Components {
+                            sightings: None,
+                            ..c
+                        },
+                    )
+                })
+                .partition(|(.., c)| c.item.is_some() && c.plane == Some(Plane::default()));
+            (rest, supplies.into_iter().map(|(.., c)| c).collect())
         };
-        let (rest, stock) = rows(with);
-        assert!(!stock.is_empty());
-        assert_eq!((&rest, &stock), (&rows(&without).0, &rows(&without).1));
-        let all = without.individuals.projection().1.count();
-        assert_eq!(all, rest.len() + stock.len());
+        let (rest, supplies) = rows(with);
+        assert!(!supplies.is_empty());
+        assert_eq!((&rest, &supplies), (&rows(&without).0, &rows(&without).1));
+        let told = |w: &World| {
+            let mut rows = w.individuals.save_rows(w.control).apart_from_ids();
+            rows.retain(|row| !row.contains(" chest: Some(") && !row.contains(" inside: Some("));
+            rows
+        };
+        assert!(told(with) == told(&without));
+        let all = without.individuals.projection().1;
+        let all = all.filter(|(_, c)| c.chest.is_none() && c.inside.is_none());
+        let all = all.count();
+        assert_eq!(all, told(with).len());
+        assert_eq!(all, rest.len() + supplies.len());
         assert_eq!(with.observe(), without.observe());
         assert_eq!(with.objects(), without.objects());
         // Two in each, for more of them and further off.
-        let with = begin(seed, &two, COMBAT, LAYOUTS);
+        let with = begin(seed, &two, COMBAT, Dungeons::built_in());
         let (met, from) = the_walk_to_each_is_the_same_until_one_is_in_sight(&with, &without);
         seen += met;
         furthest = furthest.max(from);
     }
-    assert_eq!(seen, 10);
+    assert_eq!(seen, 12);
     assert!(furthest > 8 * 8, "{furthest}");
 }
 
@@ -265,12 +285,11 @@ fn the_walk_to_each_is_the_same_until_one_is_in_sight(with: &World, without: &Wo
         w.individuals.read_character(w.control.0, read)
     };
     let (mut seen, mut furthest) = (0, 0);
-    for (plane, gate) in gates(with) {
+    for (plane, area) in dungeon::floors(&with.area) {
         for (_, at, _) in chests(with, plane) {
             let (mut with, mut without) = (with.clone(), without.clone());
             for w in [&mut with, &mut without] {
-                stand_at(w, gate);
-                w.apply(Command::UseStairs).unwrap();
+                stand_on(w, plane, area.start().center());
             }
             for tick in 0..60 * TICKS_PER_SECOND {
                 if let Some(first) = with.objects().chests.first() {
@@ -348,7 +367,7 @@ fn what_is_in_a_chest_shows_only_once_it_is_open_also_through_files() {
         ("/contents/supplies/count", json!(3)),
     ]);
     let mut t = Twice::new(7);
-    let mut twin = begin(7, &other, COMBAT, LAYOUTS);
+    let mut twin = begin(7, &other, COMBAT, Dungeons::built_in());
     let (plane, gate, stood) = quiet_chest(&t.uncut);
     let way = way_to(&t.uncut, plane, &stood);
     let (id, ..) = stood;
@@ -433,7 +452,7 @@ fn a_journey_keeps_its_own_chests_whatever_the_file_says_later() {
     open.apply(Command::Open(near.observed_id)).unwrap();
     for content in [&tuned(&[each(0)]), &many] {
         // The file does say otherwise.
-        let fresh = begin(7, content, COMBAT, LAYOUTS);
+        let fresh = begin(7, content, COMBAT, Dungeons::built_in());
         assert_ne!(fresh.chest_contents(), begun.chest_contents());
         let now = Definitions {
             content: Some(content),
@@ -506,7 +525,7 @@ fn a_journey_begun_with_scarcer_finds_opens_and_keeps_its_chests() {
     let path = dir.path().join("journey");
     let mut other = 0;
     for (seed, fresh) in NEW.iter().enumerate().filter(|(_, w)| best(w)) {
-        let begun = begin(seed as u64, &scarcer, COMBAT, LAYOUTS);
+        let begun = begin(seed as u64, &scarcer, COMBAT, Dungeons::built_in());
         other += usize::from(begun.chest_contents() != fresh.chest_contents());
         begun.save_with(&path, before).unwrap();
         let back = World::resume_with(&path, *DEFINITIONS).unwrap();

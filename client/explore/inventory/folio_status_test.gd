@@ -130,8 +130,7 @@ func _save_messages() -> String:
 		slot.cancel_pending()
 	# The longest lines, beside the pause and the ground, on both pages of the narrow folio.
 	ui.size = Vector2(693, 733)
-	for text: String in [slot.WORDS.elsewhere,
-			"前の版のゲームの記録なので読み込めません（記録は形式 12、この版は形式 13）"]:
+	for text: String in [slot.WORDS.elsewhere, slot.ERRORS.unsupported_version]:
 		slot._notice(text)
 		await _frame()
 		if not ui._footer.text.contains(text) or ui._footer.get_line_count() * ui._footer.get_line_height() > ui._footer.size.y:

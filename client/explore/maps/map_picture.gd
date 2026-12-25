@@ -2,7 +2,8 @@ extends TextureRect
 ## A map seen from above, north up: the piece of the land it changes, as the world hands it over
 ## (GocchaEditedMap.judge). Only colours are decided here.
 
-const GROUNDS := [Color("6f8f4a"), Color("b89a6a"), Color("8d6f4b"), Color("4a7f9c"), Color("6d6a68"), Color("a7a39a")]
+const GROUNDS := [Color("6f8f4a"), Color("b89a6a"), Color("8d6f4b"), Color("4a7f9c"), Color("6d6a68"), Color("a7a39a"),
+	Color("8a7f70"), Color("c4b99f")]
 ## Trees, houses, fences, stepping stones, towers and entrances, after "none".
 const TREE := Color("3f5f35")
 const TREE_LIT := Color("5c7f44")

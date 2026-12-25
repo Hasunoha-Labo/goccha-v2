@@ -1,4 +1,11 @@
-"""Install the pinned editor, stage the Rust bridge, and run the client."""
+"""Install the pinned editor, stage the Rust bridge, and run the client.
+
+GODOT_BIN names an official editor to use in place of the downloaded one. GOCCHA_SMOKE_JOBS=1..10 is
+how many Godot tests run at once. Each has a home of its own but shares the imported project, so a
+test writes nothing into the project. A Godot started by hand has neither: give it a HOME of its own, or
+it writes into the player's saves, and stage the bridge first, or it runs the old rules. Import again
+with --reimport when a picture looks out of date.
+"""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -15,6 +22,10 @@ import sys
 import time
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
+
+# Also when it is read as tools.godot, from the root.
+sys.path.append(str(Path(__file__).resolve().parent))
+from places import HELD, JOB, heard, place  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 CLIENT = ROOT / "client"
@@ -74,19 +85,25 @@ def editor() -> Path:
     return verify(folder / program)
 
 
-def build_bridge() -> None:
-    output = subprocess.check_output(
-        [
-            "cargo",
-            "build",
-            "--locked",
-            "-p",
-            "goccha-bridge",
-            "--message-format=json-render-diagnostics",
-        ],
-        cwd=ROOT,
-        text=True,
-    )
+def bridge_library(sources: Path = ROOT) -> Path:
+    """Build the game's library from the checkout, or a copy of it, and say where Cargo put it."""
+    # In a build folder of its own: Cargo goes by age and would take one for the other.
+    elsewhere = ["--manifest-path", sources / "Cargo.toml", "--target-dir", sources / "target"]
+    with heard() as speaking:
+        output = subprocess.check_output(
+            [
+                "cargo",
+                "build",
+                "--locked",
+                "-p",
+                "goccha-bridge",
+                "--message-format=json-render-diagnostics",
+                *(elsewhere if sources != ROOT else []),
+            ],
+            cwd=ROOT,
+            text=True,
+            **speaking,
+        )
     for message in map(json.loads, output.splitlines()):
         if (
             message["reason"] != "compiler-artifact"
@@ -96,19 +113,21 @@ def build_bridge() -> None:
         for name in message["filenames"]:
             library = Path(name)
             if library.suffix in (".dylib", ".so"):
-                dest = CLIENT / "bin"
-                dest.mkdir(exist_ok=True)
-                staged_path = dest / library.name
-                if staged_path.is_file() and filecmp.cmp(
-                    library, staged_path, shallow=False
-                ):
-                    return
-                with TemporaryDirectory(dir=dest) as temp:
-                    staged = Path(temp) / library.name
-                    shutil.copy2(library, staged)
-                    staged.replace(staged_path)
-                return
+                return library
     sys.exit("Missing goccha_bridge cdylib in Cargo build output")
+
+
+def build_bridge() -> None:
+    library = bridge_library()
+    dest = CLIENT / "bin"
+    dest.mkdir(exist_ok=True)
+    staged_path = dest / library.name
+    if staged_path.is_file() and filecmp.cmp(library, staged_path, shallow=False):
+        return
+    with TemporaryDirectory(dir=dest) as temp:
+        staged = Path(temp) / library.name
+        shutil.copy2(library, staged)
+        staged.replace(staged_path)
 
 
 WATCHDOG_SECONDS = 120
@@ -286,16 +305,21 @@ def scene_argument(client: Path, scene: str) -> list[str]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=("setup", "smoke", "run"))
     parser.add_argument("--reimport", action="store_true")
     parser.add_argument(
         "target",
         nargs="?",
         default="",
-        help="run: scene to start; smoke: only tests whose path contains this text",
+        help="run: scene to start; smoke: only tests whose path contains this text. Which tests a "
+        "change can break shows in what they use, not in their names: how people walk also counts "
+        "for every script with somebody near the traveller, such as all that extend shop_stage.gd",
     )
+    parser.add_argument("told", nargs="?", default="", help="run: what the scene is told, such as seed=<n>")
     args = parser.parse_args()
+    if args.told and not args.told.startswith("seed="):
+        parser.error(f"expected seed=<n>, got {args.told}")
     command = args.command
     start = time.perf_counter()
     scene = scene_argument(CLIENT, args.target) if command == "run" else []
@@ -303,17 +327,43 @@ def main() -> None:
     if command == "smoke" and not tests:
         sys.exit(f"No Godot test matches {args.target!r}")
     jobs = os.environ.get("GOCCHA_SMOKE_JOBS", "1")
-    if command == "smoke" and jobs not in ("1", "2", "3", "4", "5"):
-        sys.exit("GOCCHA_SMOKE_JOBS must be 1, 2, 3, 4 or 5")
+    if command == "smoke" and jobs not in map(str, range(1, 11)):
+        sys.exit("GOCCHA_SMOKE_JOBS must be a whole number from 1 to 10")
     binary = editor()
     if command == "setup":
         print(f"Godot {VERSION}: {binary}")
         return
+    if command == "run":
+        os.environ.setdefault(HELD, str(JOB))  # Whoever wants to play waits for nobody.
+    before_build = time.perf_counter()
+    # Not inside the place below: a cargo with something to compile takes its own (cargo-place.sh), of the size
+    # it needs, and one without takes none. Inside, five compilers would count as the one core of a test.
+    build_bridge()
+    if command == "run":
+        import_client(binary, args.reimport)
+        os.chdir(CLIENT)
+        os.execv(binary, [str(binary), *scene, "--", args.told])
+    built = time.perf_counter()
+    # Every script has a time limit, so a single one is a short job.
+    what = f"just smoke {args.target}".rstrip()
+    with place(min(int(jobs), len(tests)), what, short=len(tests) == 1):
+        began = time.perf_counter()
+        cached = import_client(binary, args.reimport)
+        imported = time.perf_counter()
+        run_tests(binary, tests, int(jobs))
+        finished = time.perf_counter()
+    print(
+        f"bridge={built - before_build:.3f}s "
+        f"import={imported - began:.3f}s ({'cached' if cached else 'checked'}) "
+        f"tests={len(tests)} smoke={finished - imported:.3f}s "
+        f"total={finished - start:.3f}s jobs={jobs}"
+    )
+
+
+def import_client(binary: Path, again: bool) -> bool:
+    """Import the project unless nothing changed since the last time. True if so."""
     from import_cache import fingerprint
 
-    before_build = time.perf_counter()
-    build_bridge()
-    built = time.perf_counter()
     # Godot 4.8 on macOS crashes on exit if the first import hot-loads the bridge.
     # Register it before startup so clean and warm worktrees load it identically.
     registry = CLIENT / ".godot" / "extension_list.cfg"
@@ -322,7 +372,7 @@ def main() -> None:
         registry.write_text("res://goccha.gdextension\n", encoding="utf-8")
     stamp = registry.parent / "goccha-import.sha256"
     cached = (
-        not args.reimport
+        not again
         and stamp.is_file()
         and stamp.read_bytes() == fingerprint(CLIENT, binary).encode()
     )
@@ -331,19 +381,7 @@ def main() -> None:
         with TemporaryDirectory() as home:
             checked_output(headless(binary, isolated_env(home), "--import"))
         stamp.write_bytes(fingerprint(CLIENT, binary).encode())
-    imported = time.perf_counter()
-    if command == "smoke":
-        run_tests(binary, tests, int(jobs))
-        finished = time.perf_counter()
-        print(
-            f"bridge={built - before_build:.3f}s "
-            f"import={imported - built:.3f}s ({'cached' if cached else 'checked'}) "
-            f"tests={len(tests)} smoke={finished - imported:.3f}s "
-            f"total={finished - start:.3f}s jobs={jobs}"
-        )
-        return
-    os.chdir(CLIENT)
-    os.execv(binary, [str(binary), *scene])
+    return cached
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 use super::*;
 
 fn raised() -> World {
-    let mut w = start();
+    let mut w = start().at_once();
     approach(&mut w);
     w
 }
@@ -17,12 +17,12 @@ fn a_tell_goes_with_sight_and_ends_with_a_fall() {
     let view = w.combatants();
     assert_eq!(view.len(), 2, "the creature out of sight has no row");
     let tell = view[1].tell.expect("a windup in sight");
-    let beetle = w.individuals.fighters()[1];
+    let beetle = w.individuals.creatures()[0];
     let home = view[1].position;
 
     let mut hidden = w.clone();
     let far = Pos {
-        x: home.x + 40 * UNITS_PER_TILE,
+        x: home.x + 90 * UNITS_PER_TILE,
         y: home.y,
     };
     hidden

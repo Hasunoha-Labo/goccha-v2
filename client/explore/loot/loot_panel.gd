@@ -4,18 +4,21 @@ extends Control
 ## src/view/container_panel.gd、floating_window.gd、hud_context_menu.gd、ba6af630。実寸のマスは #120）。
 ## 品のモデル・調査カード・メニュー・持ち上げた品は手帳と同じもの。
 ##
-## 中身は query_loot と query_ground の写しで、取れたかどうかは取り直した一覧で知る。距離・視界・階・空きと
+## 中身は kept_loot と kept_ground の答えで、取れたかどうかは取り直した一覧で知る。距離・視界・階・空きと
 ## 重さは世界が決め、どのマスに置いて見せるか（LootGrid）だけをここで決める。探索画面が HUD の Inventory の
 ## 後に足し、観測のたびに refresh を呼ぶ。手帳との並びは world_windows.gd が share で伝える。
 
 ## 枠の外に出す知らせ。枠が開いている間の結果は枠の中に出す。
 signal feedback(message: String)
-## 枠かそのメニューがキーかボタンを受け取ったか、品を取ろうとした。どれも、出ている保存の確認を終わらせる。
+## 枠かそのメニューがボタンを受け取ったか、品を取ろうとした。どれも、出ている保存の確認を終わらせる。
 signal keyed
+## 入れ物 source の中身が枠に読めた。empty は、何も入っていなかったか。
+signal looked_into(source: int, empty: bool)
 
 const Loot := preload("loot_rows.gd")
 const LootGrid := preload("loot_grid.gd")
 const Taking := preload("taking.gd")
+const Actions := preload("res://explore/ui/actions.gd")
 const BagRows := preload("res://explore/inventory/bag_rows.gd")
 const Items := preload("res://explore/inventory/item_text.gd")
 const Folio := preload("res://explore/inventory/inventory.gd")
@@ -33,10 +36,13 @@ const CELL := Tray.CELL_PX
 ## 足もとの地面を開いているときの source_id。観測番号は正なので重ならない。
 const GROUND := -1
 ## 開けるものの種類ごとの題名と絵。rows は、それが並ぶ port.objects の一覧。どこにも無ければ亡骸。
+## 同じ一覧に並ぶものは、立つマスをふさぐか（blocks）で分ける。
 ## refusals は、その種類だけの言い方をする理由。入れ物を増やすときは、ここに一行足す。
 const SOURCES := {
-	"ground": {"name": "足もと", "icon": "head_crate"},
+	"ground": {"name": "足もと", "icon": "head_crate", "empty": "足もとには何もない"},
 	"body": {"name": "亡骸", "icon": "head_corpse"},
+	"shelf": {"name": "棚墓", "icon": "head_crate", "rows": "chests", "blocks": false, "refusals": {"closed": "棚墓の蓋はまだ閉じている"},
+		"empty": "棚墓には骨しか残っていない。"},
 	"chest": {"name": "宝箱", "icon": "head_crate", "rows": "chests", "refusals": {"closed": "宝箱はまだ開いていない"}},
 	"sack": {"name": "荷物袋", "icon": "head_crate", "rows": "sacks"},
 	"cart": {"name": "荷車", "icon": "head_crate", "rows": "carts", "refusals": {"pulled": "人が引いている荷車は調べられない"}},
@@ -63,7 +69,7 @@ const LEFT_BEHIND := {
 }
 const DONE := {Loot.TAKE: "%sを拾った", Loot.TAKE_EQUIP: "%sを拾って装備した", Loot.TAKE_USE: "%sを拾って使った"}
 
-## WorldPort の query_loot・loot_action・query_ground・pick_up・objects を使う。
+## WorldPort の kept_loot・loot_action・kept_ground・pick_up・objects を使う。
 var port: RefCounted
 var taking: Taking
 ## 開いている亡骸や宝箱や荷物袋や荷車の観測番号か GROUND。閉じていれば 0。
@@ -71,6 +77,9 @@ var source_id := 0
 var loot := Loot.new()
 ## 比較と荷重に使う、最新の観測の鞄。
 var bag := BagRows.Bag.new()
+## 窓を開いたまま使えるキー（press_order.gd）。手の届く物を取る窓なので、足元の物も続けて取れる。
+var passing: Array = Actions.BESIDE + Actions.HOTBAR + [&"item_rotate", &"take", &"take_next", &"attack_nearest",
+	&"use_stairs", &"show_takeable"]
 ## 手帳が前に出ている間（メニューやドラッグ中）、探索画面が立てる。枠は見えたまま、何も受け取らない。
 var resting := false:
 	set(value):
@@ -137,7 +146,6 @@ func _init(world_port: RefCounted, table: Taking = Taking.read()) -> void:
 	_build_window()
 	add_child(card)
 	add_child(menu)
-	menu.keyed.connect(keyed.emit)
 	resized.connect(_layout)
 	# ホイールで送ると、止まったままのポインターの下の品が変わる。
 	_stage.item_rect_changed.connect(_hover)
@@ -168,7 +176,7 @@ func _settle() -> void:
 	if loot.reason != "":
 		_leave(_lost())
 	elif loot.ok() and loot.rows.is_empty():
-		_leave("%sは空っぽだ。" % _name() if source_id != GROUND else "足もとには何もない")
+		_leave(_source().get("empty", "%sは空っぽだ。" % _name()))
 	else:
 		visible = true
 		_rebuild()
@@ -236,7 +244,7 @@ func _leave(message: String) -> void:
 
 ## 中身か鞄の観測が前と変わったか。
 func _read() -> bool:
-	var raw: Variant = port.query_ground() if source_id == GROUND else port.query_loot(source_id)
+	var raw: Variant = port.kept_ground() if source_id == GROUND else port.kept_loot(source_id)
 	var raw_bag: Variant = port.objects.get("bag")
 	if raw == _raw and raw_bag == _raw_bag:
 		return false
@@ -244,6 +252,8 @@ func _read() -> bool:
 		loot = Loot.read(raw)
 		for error: String in loot.errors:
 			push_warning("loot: broken observation: " + error)
+		if source_id != GROUND and loot.ok() and loot.reason == "":
+			looked_into.emit(source_id, loot.rows.is_empty())
 	_raw = raw
 	_raw_bag = raw_bag
 	bag = BagRows.read(raw_bag)
@@ -259,7 +269,8 @@ func _source() -> Dictionary:
 	if source_id == GROUND:
 		return SOURCES.ground
 	for kind: Dictionary in SOURCES.values():
-		if kind.has("rows") and port.objects.get(kind.rows, []).any(func(row: Dictionary) -> bool: return row.observed_id == source_id):
+		if kind.has("rows") and port.objects.get(kind.rows, []).any(func(row: Dictionary) -> bool:
+				return row.observed_id == source_id and row.get("blocks", true) == kind.get("blocks", true)):
 			return kind
 	return SOURCES.body
 
@@ -307,7 +318,7 @@ func _build_window() -> void:
 	body.add_child(_foot)
 	var row := UiStyle.hbox(body)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_take_all = Wave2Widgets.keycap_slab_button("全部取る", "R", "slab_wood", take_all, 36.0)
+	_take_all = Wave2Widgets.keycap_slab_button("全部取る", &"loot_take_all", "slab_wood", take_all, 36.0)
 	_take_all.name = "TakeAll"
 	_take_all.focus_mode = FOCUS_NONE
 	_take_all.custom_minimum_size.x = 132
@@ -624,11 +635,7 @@ func _on_bar_input(event: InputEvent) -> void:
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
-	if event is InputEventKey:
-		if not resting and _key(event):
-			get_viewport().set_input_as_handled()
-			keyed.emit()
-	elif event is InputEventMouse:
+	if event is InputEventMouse:
 		_pointer = event.position
 		if event is InputEventMouseButton:
 			if covers(_pointer) or menu.visible or dragging():
@@ -684,26 +691,24 @@ func _let_go() -> void:
 			_show_cells()
 
 
-## 開いたメニューの Esc はメニューが先に受ける。R は視点を上げるキーでもあり、カメラは押されている
-## かどうかを毎フレーム見るので、受け取ったら離した扱いにする。
-func _key(event: InputEventKey) -> bool:
-	if not event.pressed or event.alt_pressed or event.is_command_or_control_pressed():
+func keeps_keys() -> bool:
+	return visible
+
+
+func use(given: Array) -> bool:
+	if not visible or resting:
 		return false
-	match event.physical_keycode:
-		KEY_R:
-			Input.action_release("explore_tilt_up")
-			if not event.echo and not menu.visible:
-				take_all()
-			return true
-		KEY_ESCAPE:
-			if not event.echo:
-				if _pinned_id != 0:
-					_unpin()
-				elif dragging():
-					_let_go()
-				else:
-					close()
-			return true
+	if &"loot_take_all" in given:
+		take_all()
+		return true
+	if &"ui_cancel" in given:
+		if _pinned_id != 0:
+			_unpin()
+		elif dragging():
+			_let_go()
+		else:
+			close()
+		return true
 	return false
 
 

@@ -147,6 +147,13 @@ func _box(parent: Node3D, low: Vector3, high: Vector3, colour: Color) -> void:
 	parent.add_child(body)
 
 
+## The matte finish, darker or paler.
+func _shaded(shade: float) -> StandardMaterial3D:
+	var paint := (Furniture.mesh("skull").surface_get_material(0) as StandardMaterial3D).duplicate() as StandardMaterial3D
+	paint.albedo_color = Color(shade, shade, shade)
+	return paint
+
+
 ## A piece with its origin at `at`, turned by quarter turns.
 func _put(parent: Node3D, id: String, at: Vector3, quarters := 0, colour := "", lit := true) -> Node3D:
 	var body := MeshInstance3D.new()
@@ -154,6 +161,12 @@ func _put(parent: Node3D, id: String, at: Vector3, quarters := 0, colour := "", 
 	body.position = at
 	body.rotation.y = quarters * PI / 2.0
 	parent.add_child(body)
+	for one in Furniture.loose(id):
+		var lying := MeshInstance3D.new()
+		lying.mesh = Furniture.mesh(one.id)
+		lying.transform = one.place
+		lying.material_override = _shaded(one.shade)
+		body.add_child(lying)
 	if lit and minute != NOON:
 		var lamp := Furniture.light(id)
 		if lamp != null:

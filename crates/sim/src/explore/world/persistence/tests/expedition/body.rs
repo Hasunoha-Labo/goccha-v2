@@ -10,7 +10,16 @@ const STATES: [&str; 3] = ["edge", "hungry", "starving"];
 
 fn start(texts: &Texts) -> World {
     let region = RegionInput::from_seed(7, SurfaceTuning::for_radius(64));
-    World::expedition(7, &region, &texts.0, &texts.1, &texts.2, &texts.3, &texts.4).unwrap()
+    World::expedition(
+        7,
+        &region,
+        &texts.0,
+        &texts.1,
+        &texts.2,
+        &texts.3,
+        Dungeons::laid_by(&texts.4),
+    )
+    .unwrap()
 }
 
 fn body(w: &World) -> Metabolism {
@@ -161,7 +170,7 @@ fn every_body_shares_the_one_recorded_law() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("journey");
     let mut w = start(&texts);
-    let foe = w.individuals.fighters()[1];
+    let foe = w.individuals.creatures()[0];
     let mut other = body(&w);
     other.state.satiety = 119;
     w.individuals.make_metabolism(foe, other.clone());
@@ -273,6 +282,9 @@ fn a_body_no_law_allows_is_invalid() {
     let item = rows.find(|(_, parts)| parts.item.is_some()).unwrap().0;
     for id in [resident, item] {
         let mut w = w.clone();
+        if id == resident {
+            w.individuals.take_body(id);
+        }
         w.individuals.make_metabolism(id, body(&w));
         assert!(invalid(forged(&w, &texts, laws)), "{id:?}");
     }
@@ -282,7 +294,15 @@ fn a_body_no_law_allows_is_invalid() {
 fn a_world_without_bodies_records_no_laws() {
     let texts = texts();
     let region = RegionInput::from_seed(7, SurfaceTuning::for_radius(64));
-    let w = World::challenged(7, &region, &texts.0, &texts.1, &texts.2, &texts.4).unwrap();
+    let w = World::challenged(
+        7,
+        &region,
+        &texts.0,
+        &texts.1,
+        &texts.2,
+        Dungeons::laid_by(&texts.4),
+    )
+    .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("journey");
     w.save_with(&path, defs(&texts)).unwrap();

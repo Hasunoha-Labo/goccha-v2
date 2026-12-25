@@ -6,6 +6,7 @@ extends "loot_journey.gd"
 ## armour takes some of it. The third time the armour is taken into the bag, carried down the
 ## stairs and brought back up.
 
+const CryptByStart := preload("res://explore/tests/crypt_by_start.gd")
 const ARMOUR := "scale_armor"
 
 
@@ -115,10 +116,10 @@ func _descend() -> String:
 	var gate := {}
 	for i in 600:
 		drive.frame(16 * TICK)
-		for entity: Dictionary in port.snapshot.entities:
-			if entity.visible and entity.kind == "dungeon_entrance" and gate.is_empty():
-				gate = entity
-				port.move_to(port.point(entity.position, 0))
+		if gate.is_empty():
+			gate = Driver.nearest_gate(port)
+			if not gate.is_empty():
+				port.move_to(port.point(gate.position, 0))
 		if port.stairs.available:
 			break
 	if not port.stairs.available:
@@ -136,6 +137,9 @@ func _blow_below() -> Variant:
 	if failure != "":
 		return failure
 	var port: RefCounted = drive.view.port
+	failure = CryptByStart.go(port, [CryptByStart.MEET], drive.frame.bind(TICK))
+	if failure != "":
+		return failure
 	var fighters: Array = port.objects.combatants
 	if fighters.size() != 2 or fighters[1].phase == "fallen":
 		return "nobody waits below: %s" % [fighters]

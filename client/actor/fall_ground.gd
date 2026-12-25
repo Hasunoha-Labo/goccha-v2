@@ -9,7 +9,9 @@ extends RefCounted
 ##
 ## The ground has no edges: a part that crossed one would be deep in it at once, and thrown up.
 ## So the ground goes on under what is solid, and a flight of stairs the body stands on is a ramp
-## from the floor at its foot, between walls where its rails and its back are.
+## from the floor at its foot, between walls where its rails and its back are. That is the stair
+## that fills one cell, its back to the north. One of a cell or more, whichever way it leads
+## (flight_view.gd), carries nobody: all its cells are solid, as the world tells of them.
 
 ## Cells read to each side of the spot's own: the way a body may be driven and its length.
 const AROUND := 2
@@ -70,7 +72,8 @@ static func of_land(land: Node3D, taken := {}) -> Callable:
 			return {}
 		var steps: Vector4i = land.terrain.corners(cell)
 		var known := {"corners": Vector4(steps) * land.step_metres, "boxes": land.standing_in(cell),
-			"solid": taken.has(cell) or land.terrain.blocks_feet(cell) or land.is_stair(cell)}
+			"solid": taken.has(cell) or land.terrain.blocks_feet(cell) or land.is_stair(cell)
+					or land.is_flight(cell)}
 		if land.is_stair(cell):
 			known.flight = _ramp(land, cell, known.corners)
 		return known

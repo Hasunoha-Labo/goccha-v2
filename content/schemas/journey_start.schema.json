@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "JourneyStart",
-  "description": "The time of day at which a new journey begins, on day 1 of month 1 of year 1. Only journeys\nbegun after an edit follow it: a saved one keeps its own time.",
+  "description": "The time of day at which the traveller of a new journey arrives, on day 1 of month 1 of year 1,\nfor how long the world has run by then, and how many small caves its land has. Only journeys\nbegun after an edit follow it: a saved one keeps its own time and its own caves.",
   "type": "object",
   "properties": {
     "$schema": {
@@ -9,6 +9,20 @@
       "enum": [
         "../schemas/journey_start.schema.json"
       ]
+    },
+    "cave_spacing_m": {
+      "description": "How far apart the small caves are at least. The nearer, the more there are: about 106 at 78\nand about 28 at 150. `null` for none.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "maximum": 1000,
+      "minimum": 40
+    },
+    "minutes_before": {
+      "type": "integer",
+      "maximum": 1440,
+      "minimum": 0
     },
     "start_hour": {
       "type": "integer",
@@ -31,6 +45,8 @@
     "$schema",
     "version",
     "start_hour",
-    "start_minute"
+    "start_minute",
+    "minutes_before",
+    "cave_spacing_m"
   ]
 }

@@ -289,7 +289,9 @@ impl Places {
     fn dwellers(&self, content: &Content) -> Result<(), Fault> {
         for (name, dwellers) in content.dwellers().places.by_name() {
             let kind = Kind::ALL.into_iter().find(|kind| kind.name() == name);
-            let most = self.get(kind.expect("the same four")).den;
+            // One without a file of its own takes in as many as it has room for.
+            let Some(kind) = kind else { continue };
+            let most = self.get(kind).den;
             for (i, own) in dwellers.iter().enumerate() {
                 let mut enemies = content.enemies().iter();
                 let enemy = enemies.find(|enemy| enemy.id == own.enemy);
@@ -392,14 +394,32 @@ impl Place {
             let reason = "a den, a goal, a gate or what is kept there has to be reached";
             return Err(("entered", reason));
         }
+        let mut before = self.before(room);
+        if led_to && before.any(|room| !room.entered) {
+            let reason = "it leads to a den, a goal, a gate or something kept, through a room \
+                          nobody enters";
+            return Err(("beside", reason));
+        }
+        let on = room.gate.as_ref().is_some_and(|gate| gate.way_on);
+        if on && self.may_be_shut(room) {
+            return Err((
+                "gate",
+                "the way on would lead through a gate that may close",
+            ));
+        }
         Ok(())
+    }
+
+    /// The rooms one comes through to it, from the nearest on. Asked once `opens_off` holds.
+    fn before(&self, room: &Room) -> impl Iterator<Item = &Room> {
+        let next = |room: &Room| self.room(room.beside.as_ref()?);
+        std::iter::successors(next(room), move |room| next(room))
     }
 
     /// Whether a gate that may close stands before it. Asked once `opens_off` holds.
     fn may_be_shut(&self, room: &Room) -> bool {
-        let beside = room.beside.as_ref().and_then(|id| self.room(id));
-        room.gate.as_ref().is_some_and(|gate| !gate.way_on)
-            || beside.is_some_and(|room| self.may_be_shut(room))
+        let closes = |room: &Room| room.gate.as_ref().is_some_and(|gate| !gate.way_on);
+        closes(room) || self.before(room).any(closes)
     }
 
     fn floor_is_made_of_rooms(&self, floor: &Floor, at: &str) -> Result<(), Fault> {

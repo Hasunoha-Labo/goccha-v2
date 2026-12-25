@@ -21,6 +21,17 @@ func _init() -> void:
 	contract = SkinContract.from_meta(JSON.parse_string(FileAccess.get_file_as_string(META_PATH)))
 
 
+## Draws the figure with the elbow made for bends of up to `degrees`, 0 for the baked body's.
+static func bend_for(figure: Node3D, degrees: float) -> void:
+	var rig: Node3D = figure.body()
+	rig._contract.deepest_bend = degrees
+	# Figures share their meshes by this name.
+	rig.identity = "%s bent for %.1f" % [figure.BODY_SCENE, degrees]
+	var worn: String = rig.dressed
+	rig.dressed = "-"
+	rig.dress(worn, rig._dyed[0], rig._dyed[1])
+
+
 ## Every drawn cell of the figure's current pose as [region, lattice z, centre in skeleton
 ## space]. Empty when the renderer would draw the body at rest, without the figure's skeleton.
 func cells(figure: Node3D) -> Array:

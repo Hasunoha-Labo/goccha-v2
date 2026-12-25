@@ -5,13 +5,16 @@ extends SceneTree
 
 const Driver := preload("res://explore/tests/driver.gd")
 const TITLE := preload("res://title/title.tscn")
+const Title := preload("res://title/title.gd")
+const WorldPort := preload("res://explore/world_port.gd")
 const JourneySlots := preload("res://explore/journey_slots.gd")
-## A map on this build's land, for the land's mark. edited_map_test.gd has the rest of the land.
-const TODAY := "res://explore/tests/maps/land.json"
+## This build's land: its mark, its start and its places.
+const LAND := "res://../crates/map/land.json"
 
 var _dir := DirAccess.create_temp("maps")
 var _folders := 0
-var _land: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TODAY)).land
+var _land: Dictionary = JSON.parse_string(
+		FileAccess.get_file_as_string(ProjectSettings.globalize_path(LAND)))
 
 
 func _leave() -> void:
@@ -32,6 +35,7 @@ func _open(old := {}) -> void:
 	DirAccess.make_dir_absolute(JourneySlots.folder)
 	for number: int in old:
 		_write(number, "a record".to_utf8_buffer(), old[number])
+	Title.pick = func() -> int: return WorldPort.SEED
 	var title: Control = TITLE.instantiate()
 	title.window.library.downloads = _dir.get_current_dir().path_join("downloads%d" % _folders)
 	title.window.library.keep = _dir.get_current_dir().path_join("keep%d" % _folders)
@@ -76,7 +80,7 @@ func _desk() -> CanvasLayer:
 ## From the journey to the question before leaving it.
 func _ask() -> void:
 	await _tap(KEY_ESCAPE)
-	await _hit(_desk().menu.find_children("*", "Button", true, false)[3])
+	await _hit(_desk().menu.find_child("Title", true, false))
 
 
 ## Leaves with the answer called `id`: "" or that the title did not come.
@@ -176,8 +180,10 @@ func _map(title: String, author: String, drawn: Dictionary, seed_ := 7) -> Strin
 ## A map on whose land the traveller could not leave the start.
 func _moat() -> Dictionary:
 	var ground := []
-	for x: int in [767, 768, 769]:
-		for y: int in range(748, 753):
-			if x != 768 or y == 748 or y > 750:
-				ground.append([x, y, "water"])
+	var start := Vector2i(_land.start[0], _land.start[1])
+	for x: int in range(-1, 2):
+		for y: int in range(-2, 3):
+			# The start and the good before it stay dry.
+			if x != 0 or not y in [-1, 0]:
+				ground.append([start.x + x, start.y + y, "water"])
 	return {"ground": ground}

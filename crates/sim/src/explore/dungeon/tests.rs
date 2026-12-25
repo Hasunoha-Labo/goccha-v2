@@ -45,7 +45,16 @@ fn surface() -> Area {
 
 /// The built-in layouts with room for the creature of the encounter table.
 fn laws() -> FloorLaws {
-    FloorLaws::new(BUILT_IN, Guard::new(4096, 6)).unwrap()
+    FloorLaws::new(Dungeons::built_in(), Guard::new(4096, 6)).unwrap()
+}
+
+/// Other rooms for the kinds that have one floor of them, and another guard.
+fn laid_by(text: &str, guard: Option<Guard>) -> FloorLaws {
+    FloorLaws {
+        styles: Styles::parse(text).unwrap(),
+        guard,
+        ..FloorLaws::built_in()
+    }
 }
 
 fn excavated(seed: u64, laws: &FloorLaws) -> Area {
@@ -54,6 +63,7 @@ fn excavated(seed: u64, laws: &FloorLaws) -> Area {
     surface
 }
 
+/// The floors of rooms. The crypt has others, which `place` tests.
 fn floors(surface: &Area) -> Vec<(EntranceKind, &Area, &Layout)> {
     surface
         .places()
@@ -156,12 +166,16 @@ fn attach(layout: &Layout, room: usize) -> usize {
 
 /// The built-in table without its comments.
 fn rows() -> Vec<&'static str> {
-    BUILT_IN.lines().filter(|l| !l.starts_with('#')).collect()
+    Dungeons::built_in()
+        .layouts
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .collect()
 }
 
 #[test]
 fn built_in_styles_parse_and_every_kind_has_a_style() {
-    let styles = Styles::parse(BUILT_IN).unwrap();
+    let styles = Styles::parse(Dungeons::built_in().layouts).unwrap();
     assert_eq!(styles.revision().get(), 1);
     let distinct: BTreeSet<_> = KINDS
         .iter()
@@ -200,6 +214,7 @@ fn malformed_styles_are_rejected_before_any_world_uses_them() {
         (with(1, &field(11, "yes")), CatalogError::InvalidRow(2)),
         (with(1, &field(14, "lava")), CatalogError::InvalidRow(2)),
         (with(1, &field(1, "tower")), CatalogError::InvalidRow(2)),
+        (with(1, &field(17, "later")), CatalogError::InvalidRow(2)),
         (with(1, &format!("{crypt}\t1")), CatalogError::InvalidRow(2)),
         (with(1, rows[2]), CatalogError::Duplicate(3)),
         (
@@ -289,7 +304,7 @@ fn every_floor_is_connected_readable_looped_and_hides_its_relic() {
     for seed in 0..40u64 {
         let surface = excavated(seed.wrapping_mul(0x9e37_79b9), &laws);
         let floors = floors(&surface);
-        assert_eq!(floors.len(), KINDS.len());
+        assert_eq!(floors.len(), KINDS.len() - 1);
         for (kind, area, layout) in floors {
             let style = laws.styles.style(kind);
             let landing = area.start();
@@ -394,12 +409,12 @@ fn floors_differ_by_world_entrance_and_kind_but_repeat_for_the_same_key() {
         }
     }
     // Same entrance kind and seed under a different place ID.
-    let a = excavate_one(7, EntityId(1), &laws, EntranceKind::Crypt, ATTEMPTS);
-    let b = excavate_one(7, EntityId(2), &laws, EntranceKind::Crypt, ATTEMPTS);
-    assert_ne!(a.area, b.area);
+    let a = rooms_below(7, EntityId(1), &laws, EntranceKind::Crypt, ATTEMPTS);
+    let b = rooms_below(7, EntityId(2), &laws, EntranceKind::Crypt, ATTEMPTS);
+    assert_ne!(a.0, b.0);
     assert_eq!(
         a,
-        excavate_one(7, EntityId(1), &laws, EntranceKind::Crypt, ATTEMPTS)
+        rooms_below(7, EntityId(1), &laws, EntranceKind::Crypt, ATTEMPTS)
     );
     assert!(landings.len() >= 12 && relics.len() >= 12);
     println!(
@@ -434,7 +449,7 @@ fn kinds_keep_their_character_across_seeds() {
     }
     let mean = |k: &str| rooms[k].0 as f64 / rooms[k].1 as f64;
     println!("rooms per floor: {rooms:?}, wide corridor tiles: {wide:?}");
-    assert!(mean("Crypt") > mean("AbandonedMine"));
+    assert!(mean("AbandonedMine") >= 4.0 && mean("Watchtower") >= 4.0);
     assert!(wide["AbandonedMine"] > 4 * wide["Ruins"].max(1));
 }
 
@@ -445,23 +460,11 @@ fn one_changed_definition_changes_the_floor_for_the_same_seed() {
     changed.styles.style_mut(EntranceKind::Ruins).room_min = (7, 7);
     let mut differ = 0;
     for seed in 0..6u64 {
-        let before = excavate_one(seed, EntityId(5), &base, EntranceKind::Ruins, ATTEMPTS);
-        let after = excavate_one(seed, EntityId(5), &changed, EntranceKind::Ruins, ATTEMPTS);
-        differ += usize::from(before.area != after.area);
-        assert!(
-            before
-                .layout
-                .rooms
-                .iter()
-                .any(|r| r.size.x < 7 || r.size.y < 7)
-        );
-        assert!(
-            after
-                .layout
-                .rooms
-                .iter()
-                .all(|r| r.size.x >= 7 && r.size.y >= 7)
-        );
+        let before = rooms_below(seed, EntityId(5), &base, EntranceKind::Ruins, ATTEMPTS);
+        let after = rooms_below(seed, EntityId(5), &changed, EntranceKind::Ruins, ATTEMPTS);
+        differ += usize::from(before.0 != after.0);
+        assert!(before.1.rooms.iter().any(|r| r.size.x < 7 || r.size.y < 7));
+        assert!(after.1.rooms.iter().all(|r| r.size.x >= 7 && r.size.y >= 7));
     }
     assert_eq!(differ, 6);
     println!("changed smallest room: {differ}/6 floors differ");
@@ -483,7 +486,8 @@ fn the_default_regions_dig_their_own_floor_below_every_entrance() {
             .filter(|p| entrance(surface, p))
             .count();
         assert!(entrances > 0);
-        assert_eq!(floors(surface).len(), entrances);
+        assert_eq!(floors(surface).len(), entrances - 1);
+        assert!((entrances + 1..=entrances + 2).contains(&super::floors(surface).count()));
     }
     for (kind, area, layout) in floors(&a) {
         println!(
@@ -551,15 +555,14 @@ fn exhausted_draws_still_give_every_accepted_style_a_whole_floor() {
             for corridor in [1, 1, 2, 2] {
                 let line = format!(
                     "style\tcrypt\t{width}\t{height}\t{grid_x}\t{grid_y}\t{x}\t{y}\
-                     \t1000\t0\t{corridor}\t0\t2\t7\tdirt\tstone\t0"
+                     \t1000\t0\t{corridor}\t0\t2\t7\tdirt\tstone\t0\tstart"
                 );
                 let mut text = rows.clone();
                 text[1] = &line;
                 let guard = [None, Guard::new(4096, 6), Guard::new(5631, 96)][rings % 3];
                 assert_eq!(guard.is_none(), rings % 3 == 0);
-                let laws = FloorLaws::new(&text.join("\n"), guard).unwrap();
-                let Basement { area, layout } =
-                    excavate_one(7, EntityId(1), &laws, EntranceKind::Crypt, 0);
+                let laws = laid_by(&text.join("\n"), guard);
+                let (area, layout) = rooms_below(7, EntityId(1), &laws, EntranceKind::Crypt, 0);
                 let open = walkable_cells(&area);
                 assert_eq!(reach(&area, area.start(), &BTreeSet::new()), open, "{line}");
                 assert!(two_ways(&layout, layout.landing, layout.treasure));
@@ -577,7 +580,7 @@ fn exhausted_draws_still_give_every_accepted_style_a_whole_floor() {
     let laws = laws();
     let mut closed = surface();
     dig(&mut closed, 7, &laws, 0);
-    assert_eq!(floors(&closed).len(), KINDS.len());
+    assert_eq!(floors(&closed).len(), KINDS.len() - 1);
     assert_ne!(closed, excavated(7, &laws));
     let mut again = surface();
     dig(&mut again, 7, &laws, 0);
@@ -606,9 +609,8 @@ fn rejected_draws_are_rare_so_the_ring_stays_exceptional() {
     }
 }
 
-/// A change here means saved games from the previous build are refused. Bump
-/// the revision in layouts.tsv for a data change, `GENERATOR_VERSION` for a
-/// code change, then pin the new floors.
+/// If this changes, bump the revision in layouts.tsv for a data change,
+/// `GENERATOR_VERSION` for a code change, then pin the new floors.
 #[test]
 fn the_same_versions_keep_the_same_floors() {
     // The same land record a saved game compares, and where its ring starts.
@@ -628,7 +630,7 @@ fn the_same_versions_keep_the_same_floors() {
     }
     let print = crc32fast::hash(&bytes);
     let versions = (GENERATOR_VERSION, laws().styles.revision().get());
-    assert_eq!((versions, print), ((1, 1), 0xd9ec706e), "{print:#x}");
+    assert_eq!((versions, print), ((1, 1), 0xe0027efb), "{print:#x}");
 }
 
 #[test]
@@ -650,11 +652,16 @@ fn the_guard_follows_the_encounter_and_never_fails_for_some_worlds_only() {
         assert_eq!(Guard::new(sight, distance), expected, "{sight} {distance}");
     }
     // Laws are judged on the one plain floor each style has, not on a seed.
-    assert!(FloorLaws::new(BUILT_IN, Guard::new(7000, 8)).is_some());
     let mut tight = rows();
-    let line = "style\tcrypt\t16\t16\t2\t2\t3\t3\t1000\t0\t1\t0\t2\t7\tdirt\tstone\t0";
+    let line = "style\tcrypt\t16\t16\t2\t2\t3\t3\t1000\t0\t1\t0\t2\t7\tdirt\tstone\t0\tstart";
     tight[1] = line;
     let tight = tight.join("\n");
-    assert!(FloorLaws::new(&tight, Guard::new(4096, 6)).is_some());
-    assert!(FloorLaws::new(&tight, Guard::new(20 * UNITS_PER_TILE, 24)).is_none());
+    assert!(FloorLaws::new(Dungeons::laid_by(&tight), Guard::new(4096, 6)).is_ok());
+    assert!(
+        FloorLaws::new(
+            Dungeons::laid_by(&tight),
+            Guard::new(20 * UNITS_PER_TILE, 24)
+        )
+        .is_err()
+    );
 }

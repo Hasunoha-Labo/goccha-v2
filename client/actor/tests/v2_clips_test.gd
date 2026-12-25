@@ -67,6 +67,8 @@ func _figure_has_the_clip() -> void:
 ## Every v1 clip, built from the GLB's keys by the v2 path, is the clip the engine imported.
 func _built_as_the_importer_builds() -> void:
 	var rig := _body()
+	# v1's clips were posed with the head where the GLB has it.
+	rig._lift_head(-1.0)
 	var glb := _glb(Figure.BODY_SCENE)
 	var base := str(rig.anim_player.get_node(rig.anim_player.root_node).get_path_to(rig.skeleton))
 	var compared := 0

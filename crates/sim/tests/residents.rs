@@ -9,7 +9,7 @@ fn generated(seed: u64, tuning: SurfaceTuning) -> World {
     let stay = Change::new(Kind::Shopkeeper, None, "/schedule/dwell_seconds", 3);
     let content = CONTENT.with(&[stay]).unwrap();
     let region = RegionInput::from_seed(seed, tuning);
-    World::seeded(seed, &region, Some(content.shopkeeper())).unwrap()
+    World::seeded(seed, &region, Some(&content)).unwrap()
 }
 
 fn frontage(world: &World, role: BuildingRole) -> Vec<Pos> {
@@ -135,8 +135,11 @@ fn from_house_across_the_street_and_back_by_shared_movement() {
 }
 
 #[test]
-fn leaving_and_returning_preserves_only_memory_until_the_same_tick_reunion() {
-    let mut near = generated(7, SurfaceTuning::for_radius(64));
+fn leaving_keeps_nothing_of_a_walker_until_the_same_tick_reunion() {
+    // Sight as short as may be, so that a few steps lead out of it.
+    let mut tuning = SurfaceTuning::for_radius(64);
+    tuning.far_sight_radius = tuning.sight_radius + 1;
+    let mut near = generated(7, tuning);
     advance(&mut near, 2 * TICKS_PER_SECOND);
     visible(&near);
     let mut far = near.clone();
@@ -145,7 +148,6 @@ fn leaving_and_returning_preserves_only_memory_until_the_same_tick_reunion() {
     let hall = frontage(&near, BuildingRole::TownHall)[0];
     let axis = MoveIntent::new((hall.x - store.x).into(), (hall.y - store.y).into());
     far.apply(Command::SetMove(axis)).unwrap();
-    let mut last = None;
     let mut hidden = 0;
     let mut different = false;
     let mut reunited_moving = false;
@@ -160,22 +162,23 @@ fn leaving_and_returning_preserves_only_memory_until_the_same_tick_reunion() {
         far.advance(MAX_TICKS_PER_ADVANCE * TICK_MICROS);
         assert_eq!(near.observe().tick, far.observe().tick);
         let current = near.objects().residents.into_iter().next();
-        let remembered = far.objects().residents.into_iter().next();
-        if let Some(r) = remembered {
-            if r.visible {
-                if hidden > 0 && r.velocity != Velocity::default() {
-                    assert_eq!(current.unwrap(), r);
+        match far.objects().residents.into_iter().next() {
+            None => {
+                hidden += 1;
+                different |= current.is_some();
+            }
+            // Near enough to know them by name, and met anew.
+            Some(mut r) => {
+                assert!(r.visible);
+                let moves = r.velocity != Velocity::default();
+                if hidden > 0 && moves && !r.name.is_empty() {
+                    let current = current.unwrap();
+                    assert_ne!(current.observed_id, r.observed_id);
+                    r.observed_id = current.observed_id;
+                    assert_eq!(current, r);
                     reunited_moving = true;
                     break;
                 }
-            } else {
-                assert_eq!(r.velocity, Velocity::default());
-                if let Some(old) = &last {
-                    assert_eq!(&r, old);
-                }
-                hidden += 1;
-                different |= current.is_some_and(|c| c.visible && c.position != r.position);
-                last = Some(r);
             }
         }
     }
@@ -419,9 +422,10 @@ fn someone_moved_from_home_goes_back_until_it_is_time_to_leave() {
 fn unseen_commute_is_private_and_one_without_a_commute_stays() {
     let area = fixture::frontier();
     let start = area.start().center();
-    let far = Cell::new(29, 34).center();
+    // Behind the houses.
+    let far = Cell::new(4, 28).center();
     let store = Pos {
-        x: far.x - 2 * UNITS_PER_TILE,
+        x: far.x - UNITS_PER_TILE,
         y: far.y,
     };
     let rows = [commuter(far, store, [1, 1, 8, 1])];

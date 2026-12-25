@@ -21,7 +21,7 @@ fn exact_disk_includes_boundary_and_keeps_coincident_targets_on_one_plane() {
         points.insert(id, (layer, Pos { x, ..eye }));
     }
     for (&id, &(layer, at)) in points.iter().rev() {
-        index.insert(id, layer, at);
+        index.insert(id, layer, at, 1024);
     }
     let found = |index: &Index| {
         index
@@ -76,7 +76,7 @@ fn moving_between_buckets_touches_old_and_new_only() {
         ..from
     };
     let to = Pos { x: SIDE, ..from };
-    index.insert(id, plane, from);
+    index.insert(id, plane, from, 1024);
     WORK.set(0);
     index.moved(id, plane, from, edge);
     assert_eq!(WORK.get(), 0);
@@ -85,4 +85,5 @@ fn moving_between_buckets_touches_old_and_new_only() {
     assert!(index.near(plane, from, 0).is_empty());
     assert_eq!(index.near(plane, to, 0), [id]);
     assert_eq!(index.near(plane, from, 2), [id]);
+    assert_eq!(index.longest(plane, id), Some(1024));
 }

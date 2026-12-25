@@ -3,6 +3,7 @@ extends SceneTree
 ## model, anything else stays the anonymous parcel, each rests on its slope, the pickup target
 ## alone has a ring, and only a pickup the world accepted lifts a body to the player.
 ## tools/offscreen/run.sh also runs these cases with --capture for visual inspection.
+## just pixels:
 
 const WorldPort := preload("res://explore/world_port.gd")
 const Driver := preload("res://explore/tests/driver.gd")
@@ -90,6 +91,8 @@ class Keyed extends RefCounted:
 	func set_paused(paused: bool) -> String: return live.set_paused(paused)
 	func use_stairs() -> String: return live.use_stairs()
 	func query_pick_up(id: int) -> String: return live.query_pick_up(id)
+	func query_carry(id: int) -> String: return live.query_carry(id)
+	func query_sources() -> Array[Dictionary]: return live.query_sources()
 	func pick_up(id: int, x := -1, y := -1) -> String: return live.pick_up(id, x, y)
 
 
@@ -370,6 +373,12 @@ func _outline_in(drive: Driver, world: Floor) -> String:
 	drive.frame()
 	if objects.rimmed() != [301, 302, 303, 307] or objects.rimmed(true) != [307] or not objects._outline.showing():
 		return "Alt rimmed %s, %s of them pale" % [objects.rimmed(), objects.rimmed(true)]
+	world.near = 2.0
+	drive.frame()
+	if objects.rimmed() != [301, 302, 303]:
+		return "with what is near ending before the whetstone, Alt rimmed %s" % [objects.rimmed()]
+	world.near = 1000.0
+	drive.frame()
 	# The mask copies each rimmed body's own parts, numbered per body, and never its ring;
 	# the bodies themselves keep their single layer.
 	var copied := {}

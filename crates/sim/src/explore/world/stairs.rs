@@ -1,10 +1,25 @@
 use super::*;
 use crate::explore::spatial::{Plane, clear_segment, within};
-use crate::explore::{EntranceKind, SiteRole};
+use crate::explore::{EntranceKind, Leads, SiteRole, Steps, Stone};
 
-pub(super) struct Passage {
-    plane: Plane,
-    arrival: Pos,
+/// A way off the floor the character is on, as far as they have seen it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stair {
+    pub at: Pos,
+    pub leads: Leads,
+    /// Whether it comes out above the ground, and not on another floor.
+    pub outside: bool,
+    /// None for a ladder, and for stairs that fill the one cell.
+    pub steps: Option<Steps>,
+}
+
+pub(super) enum Passage {
+    Way {
+        plane: Plane,
+        arrival: Pos,
+    },
+    /// Down through this entrance, into a place that nobody has been in.
+    Unmade(EntityId),
 }
 
 impl World {
@@ -15,21 +30,59 @@ impl World {
             .expect("live plane")
     }
 
-    /// The return stair is known because the character arrived there.
-    /// Surface entrances are reported through the usual place observations.
-    pub fn return_stair(&self) -> Option<Pos> {
+    /// The stairs and ladders of a floor below that the character has seen, of which the one
+    /// they arrived by is always one. Surface entrances are reported through the usual place
+    /// observations.
+    pub fn stairs(&self) -> Vec<Stair> {
         let plane = self.individuals.plane(self.control.0);
-        (plane.floor == -1).then(|| self.current_area().start().center())
+        let ways = plane.ways(&self.area);
+        self.individuals
+            .read_character(self.control.0, |_, _, knowledge| {
+                let known = knowledge.known_stairs();
+                known
+                    .map(|(id, at)| {
+                        let way = ways[id.0 as usize - 1];
+                        Stair {
+                            at,
+                            leads: way.leads,
+                            outside: way.to == Plane::default(),
+                            steps: way.steps,
+                        }
+                    })
+                    .collect()
+            })
+    }
+
+    /// The seen way back towards the ground, or None above it.
+    pub fn return_stair(&self) -> Option<Pos> {
+        let mut stairs = self.stairs().into_iter();
+        stairs.find(|s| s.leads == Leads::Up).map(|s| s.at)
     }
 
     /// The kind of place the character is below, or None above ground. They saw its
     /// entrance on the way down; no other place is told of.
     pub fn place_below(&self) -> Option<EntranceKind> {
-        let exit = self.individuals.plane(self.control.0).exit(&self.area)?;
+        self.kind_of(self.individuals.plane(self.control.0))
+    }
+
+    pub(super) fn kind_of(&self, plane: Plane) -> Option<EntranceKind> {
+        let exit = plane.exit(&self.area)?;
         match self.area.role(exit.id)? {
             SiteRole::Entrance(kind) => Some(kind),
             _ => None,
         }
+    }
+
+    /// What the wall at `cell` of the floor the character is on is, once they have seen it.
+    pub fn stone_at(&self, cell: Cell) -> Option<Stone> {
+        let plane = self.individuals.plane(self.control.0);
+        let area = self.current_area();
+        let seen = self
+            .individuals
+            .read_character(self.control.0, |_, _, knowledge| {
+                knowledge.known(area, cell)
+            });
+        seen.then(|| plane.stone(&self.area, cell))?
     }
 
     pub(super) fn passage(&self) -> Result<Passage, Rejected> {
@@ -42,28 +95,29 @@ impl World {
                     within(at, point, UNITS_PER_TILE)
                         && clear_segment(at, point, |c| !knowledge.clear_for_objects(area, c))
                 };
-                if let Some(exit) = plane.exit(&self.area) {
-                    return reachable(area.start().center()).then_some(Passage {
-                        plane: Plane::default(),
-                        arrival: exit.position,
-                    });
-                }
-                knowledge.visible_entrances().find_map(|(id, point)| {
+                knowledge.visible_ways().find_map(|(id, point)| {
                     if !reachable(point) {
                         return None;
                     }
-                    let plane = Plane::below(id);
-                    Some(Passage {
-                        plane,
-                        arrival: plane.area(area)?.start().center(),
-                    })
+                    if plane == Plane::default() && self.awaits_visit(id) {
+                        return Some(Passage::Unmade(id));
+                    }
+                    let (plane, arrival) = plane.way(&self.area, id)?;
+                    Some(Passage::Way { plane, arrival })
                 })
             })
             .ok_or(Rejected::NoStairs)
     }
 
     pub(super) fn use_stairs(&mut self) -> Result<(), Rejected> {
-        let Passage { plane, arrival } = self.passage()?;
+        let (plane, arrival) = match self.passage()? {
+            Passage::Way { plane, arrival } => (plane, arrival),
+            Passage::Unmade(entrance) => {
+                self.make_place(entrance);
+                let way = Plane::default().way(&self.area, entrance);
+                way.expect("the way down it was dug by")
+            }
+        };
         let area = plane.area(&self.area).expect("validated passage");
         self.individuals
             .change_plane(self.control.0, plane, arrival, |from, knowledge| {

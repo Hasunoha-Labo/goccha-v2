@@ -1,7 +1,8 @@
 extends SceneTree
-## What cave_glass_shot.gd and tree_glass_shot.gd share: how much of each kind of body, of a ring
+## What cave_glass_shot.gd and thin_glass_shot.gd share: how much of each kind of body, of a ring
 ## on the ground, of dust and of a blow's flash comes through what is drawn see-through before it,
-## pixel by pixel. Both run through tools/offscreen/run.sh.
+## pixel by pixel.
+## just pixels runs what extends this, not this file.
 
 const Driver := preload("res://explore/tests/driver.gd")
 const SeeThrough := preload("res://explore/see_through/see_through.gd")
@@ -86,7 +87,7 @@ func _bodies_show(name: String, world: Object, drive: Driver, at: Vector2, away:
 				world.rows.append({"observed_id": 31, "kind": "iron_beetle", "position": row.position, "heading": 0.0,
 					"phase": "idle", "phase_start_tick": 0, "phase_end_tick": 0, "weapon": "", "armor": "scale_armor"})
 			"chest", "remembered chest":
-				world.chests.append(row.merged({"heading": 0.0, "opened": false}))
+				world.chests.append(row.merged({"heading": 0.0, "opened": false, "blocks": true}))
 			"sack":
 				world.sacks.append(row)
 		var pitch: float = drive.view.camera.pitch

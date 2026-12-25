@@ -1,0 +1,82 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "goat",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    623
+   ],
+   "duration_sec": 20.8,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "hoof_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "hoof_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "hoof_b_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "hoof_f_r",
+     "start": 0.051282,
+     "share": 0.301282
+    },
+    {
+     "joint": "hoof_f_r",
+     "start": 0.384615,
+     "share": 0.634615
+    }
+   ]
+  },
+  "move": {
+   "play_range": [
+    0,
+    23
+   ],
+   "duration_sec": 0.8,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "hoof_b_l",
+     "start": 0.0,
+     "share": 0.62
+    },
+    {
+     "joint": "hoof_f_l",
+     "start": 0.22,
+     "share": 0.62
+    },
+    {
+     "joint": "hoof_b_r",
+     "start": 0.5,
+     "share": 0.62
+    },
+    {
+     "joint": "hoof_f_r",
+     "start": 0.72,
+     "share": 0.62
+    }
+   ],
+   "stride_cycles": 1,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.3
+    ]
+   }
+  }
+ }
+}

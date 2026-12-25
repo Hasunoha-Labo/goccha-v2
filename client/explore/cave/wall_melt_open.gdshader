@@ -7,6 +7,10 @@ render_mode unshaded, depth_draw_always, depth_test_inverted;
 #include "res://explore/cave/wall_melt.gdshaderinc"
 
 void fragment() {
-	DEPTH = given_back(upper(world.xz, own), FRAGCOORD, VERTEX, PROJECTION_MATRIX);
+	float showing = upper(world.xz, own);
+	if (shows_nowhere(showing)) {
+		discard;
+	}
+	DEPTH = given_back(showing, FRAGCOORD, VERTEX, PROJECTION_MATRIX);
 	ALPHA = 0.0;
 }

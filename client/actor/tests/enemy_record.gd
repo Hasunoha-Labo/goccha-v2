@@ -62,7 +62,7 @@ static func _strike_ticks() -> int:
 	for line in FileAccess.get_file_as_string("res://combat.tsv").split("\n"):
 		var row := line.split("\t")
 		if row[0] == "impact":
-			return int(row[2])
+			return int(row[1])
 	return 0
 
 

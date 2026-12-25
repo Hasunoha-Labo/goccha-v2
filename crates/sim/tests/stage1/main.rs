@@ -15,10 +15,11 @@ const SEEDS: &[u64] = &[1729, 8147, 521, 0, u64::MAX];
 fn compact() -> RegionInput {
     let base = SurfaceTuning::default();
     let tuning = SurfaceTuning {
-        radius_m: base.far_sight_radius,
+        radius_m: base.planned_sight_radius,
         walk_mm_per_second: base.walk_mm_per_second / 2,
         sight_radius: base.sight_radius - 1,
         far_sight_radius: base.far_sight_radius - 1,
+        planned_sight_radius: base.planned_sight_radius - 1,
         min_spacing_seconds: base.min_spacing_seconds + 1,
         ..base
     };
@@ -48,7 +49,7 @@ fn seeded_surface_to_dungeon() {
         for &seed in &seeds {
             println!("case={} seed={seed}", cases + 1);
             let walk = play(
-                || World::seeded(seed, &region, Some(CONTENT.shopkeeper())).unwrap(),
+                || World::seeded(seed, &region, Some(&CONTENT)).unwrap(),
                 region.tuning,
             );
             cases += 1;
@@ -91,10 +92,7 @@ fn rejects_invalid_regions_before_allocation() {
     let mut cases = 0;
     let mut reject = |r: &RegionInput, expected| {
         println!("seed={seed} invalid={r:?}");
-        assert_eq!(
-            World::seeded(seed, r, Some(CONTENT.shopkeeper())).err(),
-            Some(expected)
-        );
+        assert_eq!(World::seeded(seed, r, Some(&CONTENT)).err(), Some(expected));
         cases += 1;
     };
     for radius in [
@@ -152,6 +150,10 @@ fn rejects_invalid_regions_before_allocation() {
         },
         SurfaceTuning {
             far_sight_radius: t.sight_radius,
+            ..t
+        },
+        SurfaceTuning {
+            planned_sight_radius: t.sight_radius,
             ..t
         },
         SurfaceTuning {

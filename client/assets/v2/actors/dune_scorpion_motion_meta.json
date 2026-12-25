@@ -1,0 +1,647 @@
+{
+  "schema": 3,
+  "asset_id": "actor_mon_dune_scorpion",
+  "archetype": "arthropod_scorpion",
+  "glb_file": "dune_scorpion_anim.glb",
+  "blender": "5.3.0",
+  "axes": {
+    "blender": "+Z up, model faces -Y, metres",
+    "gltf": "+Y up, model faces +Z, metres; gltf (x, y, z) = blender (x, z, -y)",
+    "bone_attachment_frame": "BoneAttachment3D sits at bone HEAD in glTF bone-local axes; static goccha props mount with godot_position + godot_quat_xyzw."
+  },
+  "fps": 30.0,
+  "bone_count": 30,
+  "bones": {
+    "body": {
+      "parent": null,
+      "godot_head_m": [
+        0.0,
+        0.1875,
+        -0.03125
+      ],
+      "blender_head_m": [
+        0.0,
+        0.03125,
+        0.1875
+      ]
+    },
+    "arm_r": {
+      "parent": "body",
+      "godot_head_m": [
+        0.10938,
+        0.17188,
+        0.26562
+      ],
+      "blender_head_m": [
+        0.10938,
+        -0.26562,
+        0.17188
+      ]
+    },
+    "claw_r": {
+      "parent": "arm_r",
+      "godot_head_m": [
+        0.26562,
+        0.15625,
+        0.45312
+      ],
+      "blender_head_m": [
+        0.26562,
+        -0.45312,
+        0.15625
+      ]
+    },
+    "pincer_r": {
+      "parent": "claw_r",
+      "godot_head_m": [
+        0.34375,
+        0.1875,
+        0.5
+      ],
+      "blender_head_m": [
+        0.34375,
+        -0.5,
+        0.1875
+      ]
+    },
+    "arm_l": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.10938,
+        0.17188,
+        0.26562
+      ],
+      "blender_head_m": [
+        -0.10938,
+        -0.26562,
+        0.17188
+      ]
+    },
+    "claw_l": {
+      "parent": "arm_l",
+      "godot_head_m": [
+        -0.26562,
+        0.15625,
+        0.45312
+      ],
+      "blender_head_m": [
+        -0.26562,
+        -0.45312,
+        0.15625
+      ]
+    },
+    "pincer_l": {
+      "parent": "claw_l",
+      "godot_head_m": [
+        -0.34375,
+        0.1875,
+        0.5
+      ],
+      "blender_head_m": [
+        -0.34375,
+        -0.5,
+        0.1875
+      ]
+    },
+    "tail_0": {
+      "parent": "body",
+      "godot_head_m": [
+        0.0,
+        0.21875,
+        -0.25
+      ],
+      "blender_head_m": [
+        0.0,
+        0.25,
+        0.21875
+      ]
+    },
+    "tail_1": {
+      "parent": "tail_0",
+      "godot_head_m": [
+        0.0,
+        0.34375,
+        -0.40625
+      ],
+      "blender_head_m": [
+        0.0,
+        0.40625,
+        0.34375
+      ]
+    },
+    "tail_2": {
+      "parent": "tail_1",
+      "godot_head_m": [
+        0.0,
+        0.59375,
+        -0.4375
+      ],
+      "blender_head_m": [
+        0.0,
+        0.4375,
+        0.59375
+      ]
+    },
+    "tail_3": {
+      "parent": "tail_2",
+      "godot_head_m": [
+        0.0,
+        0.75,
+        -0.28125
+      ],
+      "blender_head_m": [
+        0.0,
+        0.28125,
+        0.75
+      ]
+    },
+    "stinger": {
+      "parent": "tail_3",
+      "godot_head_m": [
+        0.0,
+        0.75,
+        -0.09375
+      ],
+      "blender_head_m": [
+        0.0,
+        0.09375,
+        0.75
+      ]
+    },
+    "leg_r0_femur": {
+      "parent": "body",
+      "godot_head_m": [
+        0.15625,
+        0.15625,
+        0.09375
+      ],
+      "blender_head_m": [
+        0.15625,
+        -0.09375,
+        0.15625
+      ]
+    },
+    "leg_r0_tibia": {
+      "parent": "leg_r0_femur",
+      "godot_head_m": [
+        0.3125,
+        0.25,
+        0.1875
+      ],
+      "blender_head_m": [
+        0.3125,
+        -0.1875,
+        0.25
+      ]
+    },
+    "leg_l0_femur": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.15625,
+        0.15625,
+        0.09375
+      ],
+      "blender_head_m": [
+        -0.15625,
+        -0.09375,
+        0.15625
+      ]
+    },
+    "leg_l0_tibia": {
+      "parent": "leg_l0_femur",
+      "godot_head_m": [
+        -0.3125,
+        0.25,
+        0.1875
+      ],
+      "blender_head_m": [
+        -0.3125,
+        -0.1875,
+        0.25
+      ]
+    },
+    "leg_r1_femur": {
+      "parent": "body",
+      "godot_head_m": [
+        0.15625,
+        0.15625,
+        -0.03125
+      ],
+      "blender_head_m": [
+        0.15625,
+        0.03125,
+        0.15625
+      ]
+    },
+    "leg_r1_tibia": {
+      "parent": "leg_r1_femur",
+      "godot_head_m": [
+        0.3125,
+        0.25,
+        0.0
+      ],
+      "blender_head_m": [
+        0.3125,
+        0.0,
+        0.25
+      ]
+    },
+    "leg_l1_femur": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.15625,
+        0.15625,
+        -0.03125
+      ],
+      "blender_head_m": [
+        -0.15625,
+        0.03125,
+        0.15625
+      ]
+    },
+    "leg_l1_tibia": {
+      "parent": "leg_l1_femur",
+      "godot_head_m": [
+        -0.3125,
+        0.25,
+        0.0
+      ],
+      "blender_head_m": [
+        -0.3125,
+        0.0,
+        0.25
+      ]
+    },
+    "leg_r2_femur": {
+      "parent": "body",
+      "godot_head_m": [
+        0.15625,
+        0.15625,
+        -0.125
+      ],
+      "blender_head_m": [
+        0.15625,
+        0.125,
+        0.15625
+      ]
+    },
+    "leg_r2_tibia": {
+      "parent": "leg_r2_femur",
+      "godot_head_m": [
+        0.3125,
+        0.25,
+        -0.1875
+      ],
+      "blender_head_m": [
+        0.3125,
+        0.1875,
+        0.25
+      ]
+    },
+    "leg_l2_femur": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.15625,
+        0.15625,
+        -0.125
+      ],
+      "blender_head_m": [
+        -0.15625,
+        0.125,
+        0.15625
+      ]
+    },
+    "leg_l2_tibia": {
+      "parent": "leg_l2_femur",
+      "godot_head_m": [
+        -0.3125,
+        0.25,
+        -0.1875
+      ],
+      "blender_head_m": [
+        -0.3125,
+        0.1875,
+        0.25
+      ]
+    },
+    "leg_r3_femur": {
+      "parent": "body",
+      "godot_head_m": [
+        0.15625,
+        0.15625,
+        -0.25
+      ],
+      "blender_head_m": [
+        0.15625,
+        0.25,
+        0.15625
+      ]
+    },
+    "leg_r3_tibia": {
+      "parent": "leg_r3_femur",
+      "godot_head_m": [
+        0.28125,
+        0.25,
+        -0.375
+      ],
+      "blender_head_m": [
+        0.28125,
+        0.375,
+        0.25
+      ]
+    },
+    "leg_l3_femur": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.15625,
+        0.15625,
+        -0.25
+      ],
+      "blender_head_m": [
+        -0.15625,
+        0.25,
+        0.15625
+      ]
+    },
+    "leg_l3_tibia": {
+      "parent": "leg_l3_femur",
+      "godot_head_m": [
+        -0.28125,
+        0.25,
+        -0.375
+      ],
+      "blender_head_m": [
+        -0.28125,
+        0.375,
+        0.25
+      ]
+    },
+    "eyelids": {
+      "parent": "body",
+      "godot_head_m": [
+        0.0,
+        0.27937,
+        0.25
+      ],
+      "blender_head_m": [
+        0.0,
+        -0.25,
+        0.27937
+      ]
+    },
+    "ko_eyes": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.01562,
+        0.25,
+        0.23438
+      ],
+      "blender_head_m": [
+        -0.01562,
+        -0.23438,
+        0.25
+      ]
+    }
+  },
+  "runtime_sockets": {
+    "stinger": {
+      "bone": "stinger",
+      "godot_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "vfx_anchor"
+    },
+    "claw_l": {
+      "bone": "claw_l",
+      "godot_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "vfx_anchor"
+    },
+    "claw_r": {
+      "bone": "claw_r",
+      "godot_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "vfx_anchor"
+    }
+  },
+  "wearable_skin_contract": {},
+  "certified_equip_categories": [],
+  "actions": {
+    "Idle_Guard": {
+      "frames": 246,
+      "duration_sec": 8.2,
+      "grounded": true,
+      "loop": true,
+      "play_range": [
+        0,
+        245
+      ],
+      "events": {},
+      "elevation_mode": "ground"
+    },
+    "Walk_Tetrapod": {
+      "frames": 132,
+      "duration_sec": 4.4,
+      "grounded": true,
+      "loop": true,
+      "play_range": [
+        0,
+        131
+      ],
+      "events": {},
+      "elevation_mode": "ground"
+    },
+    "Attack_StingerLash": {
+      "frames": 88,
+      "duration_sec": 2.933333,
+      "grounded": true,
+      "loop": false,
+      "play_range": [
+        0,
+        87
+      ],
+      "events": {
+        "telegraph_hold": 24,
+        "emit_start": 31,
+        "contact": 40,
+        "emit_stop": 47,
+        "cancel_open": 64
+      },
+      "elevation_mode": "ground",
+      "playback_speed": 3.0
+    },
+    "Search_Idle": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 2.323,
+      "loop_seam_deg": 0.094,
+      "max_loc_jump_cm": 0.084,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": true,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {},
+      "elevation_mode": "ground",
+      "loop_closed_frame": 91
+    },
+    "Threat_Display": {
+      "frames": 60,
+      "duration_sec": 2.0,
+      "grounded": true,
+      "loop": false,
+      "play_range": [
+        0,
+        59
+      ],
+      "events": {},
+      "elevation_mode": "ground"
+    },
+    "Spawn_Emerge": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 0.525,
+      "loop_seam_deg": 0.0,
+      "max_loc_jump_cm": 0.272,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {},
+      "elevation_mode": "ground"
+    },
+    "Rest_Lie": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 2.796,
+      "loop_seam_deg": 0.0,
+      "max_loc_jump_cm": 0.22,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {
+        "hold_in": 24,
+        "hold_out": 66
+      },
+      "elevation_mode": "ground"
+    },
+    "Death_Flip": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": false,
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "events": {},
+      "elevation_mode": "ground"
+    }
+  },
+  "frame_index": "0-based baked pose index i == Blender frame i + 1 == Godot clip time i / fps",
+  "vfx_sockets": {
+    "stinger": {
+      "bone": "stinger",
+      "godot_position": [
+        0.0,
+        -0.14062,
+        -0.09375
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "vfx_socket"
+    },
+    "pincer_l": {
+      "bone": "claw_l",
+      "godot_position": [
+        0.03906,
+        -0.25,
+        0.03125
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "vfx_socket"
+    },
+    "pincer_r": {
+      "bone": "claw_r",
+      "godot_position": [
+        -0.02813,
+        -0.24687,
+        0.03125
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "vfx_socket"
+    }
+  },
+  "derived_from": {
+    "path": "client/assets/v1/actors/actor_mon_dune_scorpion_anim.glb",
+    "sha256": "8be1dc34d5a83a32ee52ad862570336eb8601848d5e378c660d2bb8e3a8d8558",
+    "redrawn": [
+      "Idle_Guard",
+      "Walk_Tetrapod",
+      "Threat_Display",
+      "Attack_StingerLash",
+      "Death_Flip"
+    ]
+  }
+}

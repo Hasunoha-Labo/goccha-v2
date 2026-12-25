@@ -1,0 +1,236 @@
+{
+  "schema": 1,
+  "asset_id": "orc_berserker",
+  "glb_file": "orc_berserker_body.glb",
+  "drawn_by": "tools/art/creatures/orcs.py",
+  "axes": "godot: +x the side of hand_r, +y up, +z ahead",
+  "skeleton": "actor_player_wanderer_anim",
+  "leg": 1.5,
+  "bones": {
+    "pelvis": {
+      "parent": null,
+      "godot_head_m": [
+        0.0,
+        0.28125,
+        0.0
+      ]
+    },
+    "chest": {
+      "parent": "pelvis",
+      "godot_head_m": [
+        0.0,
+        0.53125,
+        0.10625
+      ]
+    },
+    "head": {
+      "parent": "chest",
+      "godot_head_m": [
+        0.0,
+        0.68281,
+        0.31562
+      ]
+    },
+    "arm_l_up": {
+      "parent": "chest",
+      "godot_head_m": [
+        -0.28125,
+        0.76562,
+        0.10625
+      ]
+    },
+    "arm_l_lo": {
+      "parent": "arm_l_up",
+      "godot_head_m": [
+        -0.28125,
+        0.48812,
+        0.12125
+      ]
+    },
+    "hand_l": {
+      "parent": "arm_l_lo",
+      "godot_head_m": [
+        -0.28125,
+        0.28563,
+        0.17375
+      ]
+    },
+    "arm_r_up": {
+      "parent": "chest",
+      "godot_head_m": [
+        0.28125,
+        0.76562,
+        0.10625
+      ]
+    },
+    "arm_r_lo": {
+      "parent": "arm_r_up",
+      "godot_head_m": [
+        0.43875,
+        0.48812,
+        0.12125
+      ]
+    },
+    "hand_r": {
+      "parent": "arm_r_lo",
+      "godot_head_m": [
+        0.28125,
+        0.28563,
+        0.17375
+      ]
+    },
+    "leg_l": {
+      "parent": "pelvis",
+      "godot_head_m": [
+        -0.14062,
+        0.27187,
+        0.0
+      ]
+    },
+    "shin_l": {
+      "parent": "leg_l",
+      "godot_head_m": [
+        -0.14062,
+        0.16406,
+        0.00703
+      ]
+    },
+    "foot_l": {
+      "parent": "shin_l",
+      "godot_head_m": [
+        -0.14062,
+        0.04687,
+        0.0
+      ]
+    },
+    "leg_r": {
+      "parent": "pelvis",
+      "godot_head_m": [
+        0.14062,
+        0.27187,
+        0.0
+      ]
+    },
+    "shin_r": {
+      "parent": "leg_r",
+      "godot_head_m": [
+        0.14062,
+        0.16406,
+        0.00703
+      ]
+    },
+    "foot_r": {
+      "parent": "shin_r",
+      "godot_head_m": [
+        0.14062,
+        0.04687,
+        0.0
+      ]
+    },
+    "cape_0": {
+      "parent": "chest",
+      "godot_head_m": [
+        0.0,
+        0.78906,
+        0.0125
+      ]
+    },
+    "cape_1": {
+      "parent": "cape_0",
+      "godot_head_m": [
+        0.0,
+        0.375,
+        -0.01875
+      ]
+    },
+    "ko_eyes": {
+      "parent": "head",
+      "godot_head_m": [
+        0.0,
+        0.76562,
+        0.4375
+      ]
+    },
+    "eyelids": {
+      "parent": "head",
+      "godot_head_m": [
+        0.0,
+        0.78145,
+        0.4375
+      ]
+    }
+  },
+  "poses": {
+    "ready": [
+      "Idle_Heavy1H",
+      0.2,
+      {
+        "arm_r_up": [
+          -10.0,
+          0.0
+        ],
+        "arm_r_lo": [
+          -115.0,
+          -32.0
+        ]
+      }
+    ],
+    "runs": [
+      "Run_Heavy1H",
+      0.1,
+      {
+        "arm_r_up": [
+          -10.0,
+          0.0
+        ],
+        "arm_r_lo": [
+          -115.0,
+          -32.0
+        ]
+      }
+    ],
+    "strikes": [
+      "Attack_Heavy1H",
+      0.4
+    ]
+  },
+  "gear": [
+    {
+      "model": "battle_axe",
+      "bone": "hand_r",
+      "material": "iron",
+      "turn": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "only": [],
+      "godot_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "grip": [
+        0.0,
+        0.21094,
+        0.0
+      ]
+    },
+    {
+      "model": "spiked_harness",
+      "bone": "chest",
+      "material": "leather",
+      "turn": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "only": [],
+      "godot_position": [
+        0.0,
+        -0.09375,
+        -0.0125
+      ]
+    }
+  ]
+}

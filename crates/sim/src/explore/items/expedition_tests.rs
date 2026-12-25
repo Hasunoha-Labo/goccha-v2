@@ -12,7 +12,7 @@ use crate::explore::{
     items::shipped::{CONTENT, RARE, cached, circulating, edited, kitted, stocked, unweighed},
     supply_name,
 };
-use goccha_items::GearStats;
+use goccha_items::{ARM, GearStats};
 
 use crate::explore::definitions::{Value, departure::Good, json, to_value};
 
@@ -82,29 +82,23 @@ fn same_beetle_different_weapon_window_and_armor_without_stacking() {
     assert_eq!(w.equipment(), Default::default());
     w.bag_action(Equip(sword)).unwrap();
     w.bag_action(Equip(vest)).unwrap();
-    let first = w.equipment();
-    assert_eq!(
-        (
-            first.attack,
-            first.reach,
-            first.windup_ticks,
-            first.recovery_ticks,
-            first.protection
-        ),
-        (12, 1536, 10, 16, 6)
-    );
+    let numbers = |w: &World| {
+        let worn = w.equipment();
+        let (strike, plate) = (worn.strike.unwrap(), worn.plate.unwrap());
+        let times = (strike.windup, strike.recovery);
+        (strike.force, strike.reach, times, plate.depth)
+    };
+    let first = numbers(&w);
+    assert_eq!(first, (1200, 1536, (10, 16), 75));
     rejected(&mut w, Equip(sword), Unavailable);
     w.bag_action(Equip(spear)).unwrap();
     w.bag_action(Equip(mail)).unwrap();
-    let second = w.equipment();
-    assert!(first.reach < gap && second.reach >= gap);
-    assert!(
-        first.windup_ticks < second.windup_ticks && first.recovery_ticks < second.recovery_ticks
-    );
-    assert_eq!(second.protection, 12);
-    assert!(first.protection < second.protection);
+    let second = numbers(&w);
+    assert_eq!(second, (1008, 2304, (20, 24), 219));
+    assert!(first.1 < gap && second.1 >= gap);
     w.bag_action(Equip(rare)).unwrap();
-    assert_eq!(w.equipment().attack, 15);
+    // 1.3 times the force of iron, and 0.6 of its weight to swing.
+    assert_eq!(numbers(&w), (1560, 1536, (8, 13), 219));
     assert_eq!(w.equipment().weapon, "sword");
     // Equipping revealed it to this observer only after the move was accepted.
     let shown = row(&w, rare).unwrap();
@@ -119,7 +113,7 @@ fn same_beetle_different_weapon_window_and_armor_without_stacking() {
     assert_eq!(w.objects().bag.weight_g, weight, "it was felt all along");
     w.bag_action(Equip(sword)).unwrap();
     assert_eq!(identity(&w), original);
-    assert_eq!(w.equipment().attack, 12);
+    assert_eq!(numbers(&w), (first.0, first.1, first.2, second.3));
     assert_eq!(w.objects().bag.weight_g, weight);
     let mut fresh = w.save_state().rebuild().unwrap();
     assert_eq!(fresh, w);
@@ -131,9 +125,9 @@ fn same_beetle_different_weapon_window_and_armor_without_stacking() {
     rejected(&mut fresh, Unequip(sword), Unavailable);
 }
 
-/// Durability left, of 40 or whatever the row has as its whole.
-fn left(row: &CarriedItem) -> Option<u16> {
-    row.durability.map(|d| d.points)
+/// Points of durability left, of 40 or whatever the row has as its whole.
+fn left(row: &CarriedItem) -> Option<u32> {
+    row.durability.map(|d| d.points()[0])
 }
 
 #[test]
@@ -214,17 +208,22 @@ fn a_kit_mends_one_chosen_piece_to_three_quarters() {
     w.bag_action(Equip(vest)).unwrap();
     let actor = w.control.0;
     let broken = w.individuals.held_target(actor, vest).unwrap();
-    w.individuals.wear_item(broken, u16::MAX);
+    w.individuals.wear_item(broken, u32::MAX);
     assert_eq!(left(&row(&w, vest).unwrap()), Some(0));
-    assert_eq!(w.equipment().protection, 0);
-    let protection = |protection| Some(GearStats::Armor { protection });
-    assert_eq!(gear_stats(&w, vest), protection(0));
+    assert_eq!(w.equipment().plate, None);
+    let plate = |thickness, hardness| {
+        Some(GearStats::Armor {
+            thickness,
+            hardness,
+        })
+    };
+    assert_eq!(gear_stats(&w, vest), plate(0, 0));
     let weight = w.objects().bag.weight_g;
     w.bag_action(Repair(vest)).unwrap();
-    // 75% of 35 is 26 and a quarter.
-    assert_eq!(left(&row(&w, vest).unwrap()), Some(26));
-    assert_eq!(w.equipment().protection, 6);
-    assert_eq!(gear_stats(&w, vest), protection(6));
+    // 75% of 35 is 26 and a quarter: a point begun is shown as a whole one.
+    assert_eq!(left(&row(&w, vest).unwrap()), Some(27));
+    assert_eq!(w.equipment().plate.unwrap().depth, 75);
+    assert_eq!(gear_stats(&w, vest), plate(75, 60));
     assert_eq!(w.objects().bag.weight_g, weight - 500);
     assert_eq!(row(&w, kit).unwrap().count, 1);
     rejected(&mut w, Repair(vest), NoEffect);
@@ -245,16 +244,17 @@ fn layout_is_atomic_and_observer_local() {
     let mut w = camp();
     let sword = take(&mut w, "鉄製の剣");
     let spear = take(&mut w, "鉄製の槍");
+    w.bag_action(Move(spear, 1, 0)).unwrap();
     rejected(&mut w, Rotate(sword), NoSpace);
     rejected(&mut w, Move(spear, 255, 0), NoSpace);
-    w.bag_action(Move(spear, 7, 0)).unwrap();
+    w.bag_action(Move(spear, 3, 3)).unwrap();
     w.bag_action(Rotate(sword)).unwrap();
     let bag = w.objects().bag;
     assert_eq!(
         (bag.items[0].width, bag.items[0].height, bag.used_slots),
-        (3, 1, 7)
+        (3, 1, 8)
     );
-    rejected(&mut w, Move(sword, 5, 0), NoSpace);
+    rejected(&mut w, Move(sword, 6, 0), NoSpace);
     w.bag_action(SortWeight).unwrap();
     assert_eq!(w.objects().bag.items[1].x, 0);
     w.bag_action(Pack).unwrap();
@@ -268,14 +268,15 @@ fn layout_is_atomic_and_observer_local() {
 #[test]
 fn tuning_is_runtime_data_and_unknown_loot_never_exposes_its_material() {
     let other = [
-        ("/kind/weapon/attack_points", 17),
+        ("/kind/weapon/striking_grams", 2550),
         ("/kind/weapon/reach_units", 1610),
     ];
     let other = edited(&CONTENT, Kind::Item, Some("sword"), other);
     let mut w = World::prepared(7, &region(), &other, &rules()).unwrap();
     let sword = take(&mut w, "鉄製の剣");
     w.bag_action(Equip(sword)).unwrap();
-    assert_eq!((w.equipment().attack, w.equipment().reach), (17, 1610));
+    let strike = w.equipment().strike.unwrap();
+    assert_eq!((strike.force, strike.reach), (1700, 1610));
     let catalog = catalog(&CONTENT);
     let loot = catalog.equipment("sword", "adamantite").unwrap();
     let at = w.observe().player.position;
@@ -484,7 +485,7 @@ fn a_scroll_reveals_one_piece_and_every_refusal_spends_nothing() {
     let total = w.objects().bag.weight_g;
     w.bag_action(IdentifyScroll(rare)).unwrap();
     let after = row(&w, rare).unwrap();
-    assert!(after.identified && after.description.contains("攻撃 +15"));
+    assert!(after.identified && after.description.contains("勢い 33　硬さ 80"));
     assert_eq!(
         (after.name.as_str(), after.weight_g),
         ("ミスリル製の剣", 2160)
@@ -565,7 +566,7 @@ fn beside_another_appraiser(items: &Content) -> (World, crate::explore::identity
         .into(),
     );
     w.refresh_objects();
-    let w = w
+    let mut w = w
         .with_appraisal(AppraisalRules::parse(&always).unwrap())
         .unwrap();
     let other = w
@@ -574,6 +575,7 @@ fn beside_another_appraiser(items: &Content) -> (World, crate::explore::identity
         .into_iter()
         .find(|&id| w.individuals.read_character(id, |p, _, _| p) == at)
         .unwrap();
+    w.individuals.able_as(other, "grown", items);
     (w, other)
 }
 
@@ -618,9 +620,11 @@ fn each_holder_sees_the_same_piece_through_their_own_knowledge() {
     assert_eq!(row(&w, rare).unwrap().weight_g, 2160);
 }
 
-const fn weapon(attack: u32, reach: i32, windup_ticks: u32, recovery_ticks: u32) -> GearStats {
+/// Of iron.
+const fn weapon(force: u32, reach: i32, windup_ticks: u32, recovery_ticks: u32) -> GearStats {
     GearStats::Weapon {
-        attack,
+        force,
+        hardness: 60,
         reach,
         windup_ticks,
         recovery_ticks,
@@ -644,7 +648,9 @@ fn with_supply(
         "id": id,
         "name": name,
         "base_weight_grams": grams,
-        "kind": {"supply": {"stack_limit": 1, "effect": effect}},
+        // Two of them are too much for a cell.
+        "size": {"width_units": 192, "height_units": 192, "thickness_units": 97},
+        "kind": {"supply": {"effect": effect}},
     });
     let mut goods = to_value(content.departure()).unwrap();
     let good = json!({"supply": {"item": id, "count": 1}});
@@ -668,7 +674,7 @@ fn assert_same_bag_after_resuming(w: &World, items: &Content, appraisal: &str) {
         appraisal: Some(appraisal),
         combat: None,
         vitals: None,
-        layouts: None,
+        dungeons: None,
     };
     w.save_with(&path, definitions).unwrap();
     let resumed = World::resume_with(&path, definitions).unwrap();
@@ -679,33 +685,30 @@ fn assert_same_bag_after_resuming(w: &World, items: &Content, appraisal: &str) {
     assert_worn_rows_match_combat(&resumed);
 }
 
-/// The worn rows add up to exactly what combat reads. A broken one adds nothing to it.
+/// The worn rows tell exactly what combat reads. A broken one tells nothing of it.
 fn assert_worn_rows_match_combat(w: &World) {
-    let mut sum = (0, 0, 0, 0, 0);
-    let whole = |r: &&CarriedItem| r.equipped && r.durability.is_none_or(|d| d.points > 0);
+    let (mut weapon, mut armor) = (None, None);
+    let whole = |r: &&CarriedItem| r.equipped && r.durability.is_none_or(|d| !d.broken());
     for row in w.objects().bag.items.iter().filter(whole) {
         match row.gear_stats {
-            Some(GearStats::Weapon {
-                attack,
-                reach,
-                windup_ticks,
-                recovery_ticks,
-            }) => (sum.0, sum.1, sum.2, sum.3) = (attack, reach, windup_ticks, recovery_ticks),
-            Some(GearStats::Armor { protection }) => sum.4 = protection,
+            Some(told @ GearStats::Weapon { .. }) => weapon = Some(told),
+            Some(told @ GearStats::Armor { .. }) => armor = Some(told),
             None => {}
         }
     }
     let p = w.equipment();
-    assert_eq!(
-        sum,
-        (
-            p.attack,
-            p.reach,
-            p.windup_ticks,
-            p.recovery_ticks,
-            p.protection
-        )
-    );
+    let struck = p.strike.map(|s| GearStats::Weapon {
+        force: ARM + s.force / 100,
+        hardness: s.stuff.hardness(),
+        reach: s.reach,
+        windup_ticks: s.windup,
+        recovery_ticks: s.recovery,
+    });
+    let plate = p.plate.map(|p| GearStats::Armor {
+        thickness: p.depth,
+        hardness: p.stuff.hardness(),
+    });
+    assert_eq!((weapon, armor), (struck, plate));
 }
 
 #[test]
@@ -717,11 +720,15 @@ fn known_gear_rows_carry_what_combat_uses_and_keep_it_when_worn_pieces_swap() {
     let vest = take(&mut w, "鉄製の胸当て");
     let mail = take(&mut w, "鉄製の鱗鎧");
     let others = [take(&mut w, "砥石"), take(&mut w, "石材")];
+    let plate = |thickness| GearStats::Armor {
+        thickness,
+        hardness: 60,
+    };
     let known = [
-        (sword, weapon(12, 1536, 10, 16)),
-        (spear, weapon(10, 2304, 20, 24)),
-        (vest, GearStats::Armor { protection: 6 }),
-        (mail, GearStats::Armor { protection: 12 }),
+        (sword, weapon(30, 1536, 10, 16)),
+        (spear, weapon(28, 2304, 20, 24)),
+        (vest, plate(75)),
+        (mail, plate(219)),
     ];
     let check = |w: &World, cache: Option<GearStats>| {
         for (id, stats) in known {
@@ -740,19 +747,25 @@ fn known_gear_rows_carry_what_combat_uses_and_keep_it_when_worn_pieces_swap() {
     }
     // Wearing the cache sword reveals it and puts the spear back, still comparable.
     w.bag_action(Equip(rare)).unwrap();
-    let cache = weapon(15, 1536, 10, 16);
-    check(&w, Some(cache));
+    let cache = Some(GearStats::Weapon {
+        force: 33,
+        hardness: 80,
+        reach: 1536,
+        windup_ticks: 8,
+        recovery_ticks: 13,
+    });
+    check(&w, cache);
     let shown = row(&w, rare).unwrap();
-    assert!(shown.equipped && shown.description.starts_with("攻撃 +15　"));
-    assert_eq!(row(&w, mail).unwrap().description, "防御 12");
+    assert!(shown.equipped && shown.description.starts_with("勢い 33　硬さ 80　"));
+    assert_eq!(row(&w, mail).unwrap().description, "厚さ 2.19 mm　硬さ 60");
     w.bag_action(Equip(sword)).unwrap();
-    check(&w, Some(cache));
+    check(&w, cache);
     assert_same_bag_after_resuming(&w, &CONTENT, &rules());
 }
 
 #[test]
 fn unknown_material_and_wear_look_alike_to_each_observer_until_each_learns() {
-    let play = |material: &str, wear: u16| {
+    let play = |material: &str, wear: u32| {
         let text = cached(&CONTENT, material);
         let resume = |w: &World| assert_same_bag_after_resuming(w, &text, &always_succeeds());
         let (mut w, other) = beside_another_appraiser(&text);
@@ -784,10 +797,7 @@ fn unknown_material_and_wear_look_alike_to_each_observer_until_each_learns() {
         assert_eq!(gear_stats(&w, theirs), learned.gear_stats);
         (seen, learned)
     };
-    let (iron, learned) = play("iron", 0);
-    assert_eq!(learned.gear_stats, Some(weapon(12, 1536, 10, 16)));
-    let (_, learned) = play("mithril", 0);
-    assert_eq!(learned.gear_stats, Some(weapon(15, 1536, 10, 16)));
+    let (iron, _) = play("iron", 0);
     let catalog = catalog(&CONTENT);
     for id in circulating() {
         let material = catalog.material(&id).unwrap();
@@ -796,17 +806,25 @@ fn unknown_material_and_wear_look_alike_to_each_observer_until_each_learns() {
         // Learned, each is itself: named 「〜製の〜」 with its own numbers.
         assert!(material.name.ends_with('製'), "{}", material.name);
         assert_eq!(learned.name, format!("{}の剣", material.name));
-        let attack = 12 * u32::from(material.attack.get()) / 1000;
-        assert_eq!(learned.gear_stats, Some(weapon(attack, 1536, 10, 16)));
+        let whole = catalog.equipment("sword", &id).unwrap();
+        assert_eq!(learned.gear_stats, whole.gear_stats());
+        assert!(learned.gear_stats.is_some());
         assert_eq!(learned.material.as_deref(), Some(&*id));
         let weight = 3600 * u32::from(material.weight.get()) / 1000;
         assert_eq!(learned.weight_g, weight);
-        let (broken, learned) = play(&id, u16::MAX);
+        let (broken, learned) = play(&id, u32::MAX);
         assert_eq!(broken, iron, "{id}");
         // Nobody fights in this world, so there is no bare hand to compare known broken gear by.
         assert_eq!(learned.gear_stats, None);
         assert_eq!(learned.material.as_deref(), Some(&*id));
-        assert_eq!(learned.durability, Some(Durability { points: 0, max: 40 }));
+        assert_eq!(
+            learned.durability,
+            Some(Durability {
+                left: 0,
+                whole: 4000,
+                hardest: 0
+            })
+        );
     }
 }
 
@@ -843,13 +861,13 @@ fn a_worn_weapon_that_breaks_loses_its_stats_until_it_is_mended() {
     let sword = take(&mut w, "鉄製の剣");
     let stone = take(&mut w, "砥石");
     w.bag_action(Equip(sword)).unwrap();
-    let whole = Some(weapon(12, 1536, 10, 16));
+    let whole = Some(weapon(30, 1536, 10, 16));
     assert_eq!(gear_stats(&w, sword), whole);
     let target = w.individuals.held_target(w.control.0, sword).unwrap();
-    w.individuals.wear_item(target, u16::MAX);
+    w.individuals.wear_item(target, u32::MAX);
     let shown = row(&w, sword).unwrap();
     assert!(shown.equipped && shown.identified && shown.gear_stats.is_none());
-    assert!(shown.description.starts_with("攻撃 +12　"));
+    assert!(shown.description.starts_with("勢い 30　"));
     assert_worn_rows_match_combat(&w);
     assert_same_bag_after_resuming(&w, &CONTENT, &rules());
     w.bag_action(Use(stone)).unwrap();
@@ -906,7 +924,10 @@ fn walk_to_the_gate(w: &mut World) {
         w.observe()
             .entities
             .into_iter()
-            .find(|e| e.kind == kind && (e.visible || kind == crate::explore::EntityKind::Landmark))
+            .filter(|e| {
+                e.kind == kind && (e.visible || kind == crate::explore::EntityKind::Landmark)
+            })
+            .min_by_key(|e| e.cell.distance_squared(w.observe().player.cell))
     };
     let light = entity(w, crate::explore::EntityKind::Landmark).unwrap();
     w.apply(Command::MoveTo(light.position)).unwrap();
@@ -938,19 +959,27 @@ fn worn_and_known_gear_survive_both_stairs_unchanged() {
     walk_to_the_gate(&mut w);
     w.apply(Command::UseStairs).unwrap();
     assert!(w.return_stair().is_some());
-    assert_eq!(w.objects().bag, bag);
-    assert_eq!(w.appraisal(rare), Ok(known.clone()));
-    assert_eq!(w.equipment(), profile);
-    // The relic lies out of sight of the landing, somewhere else on every
-    // generated floor. Walk up to where this floor has it.
-    let plane = w.individuals.plane(w.control.0);
-    let relic = w
-        .individuals
-        .projection()
-        .1
-        .find(|(_, c)| c.plane == Some(plane) && c.item.is_some())
-        .and_then(|(_, c)| c.position)
-        .unwrap();
+    // The relic lies out of sight of the landing, on the last floor. Go by the stairs to the one
+    // that has it, and walk up to it there.
+    let relic = loop {
+        assert_eq!(w.objects().bag, bag);
+        assert_eq!(w.appraisal(rare), Ok(known.clone()));
+        assert_eq!(w.equipment(), profile);
+        let plane = w.individuals.plane(w.control.0);
+        let here = w
+            .individuals
+            .projection()
+            .1
+            .find(|(_, c)| c.plane == Some(plane) && c.item.is_some());
+        if let Some((_, relic)) = here {
+            break relic.position.unwrap();
+        }
+        let ways = plane.ways(&w.area).iter();
+        let down = ways.filter(|way| way.leads == crate::explore::Leads::Down);
+        let down = down.map(|way| way.at.center()).next().unwrap();
+        walk(&mut w, down);
+        w.apply(Command::UseStairs).unwrap();
+    };
     walk(&mut w, relic);
     let ring = w
         .objects()
@@ -961,10 +990,10 @@ fn worn_and_known_gear_survive_both_stairs_unchanged() {
     assert_eq!(ring.appearance, "silver_ring");
     let resumed = w.save_state().rebuild().unwrap();
     assert_eq!(resumed.objects().bag, bag);
-    let back = w.return_stair().unwrap();
-    walk(&mut w, back);
-    w.apply(Command::UseStairs).unwrap();
-    assert!(w.return_stair().is_none());
+    while let Some(back) = w.return_stair() {
+        walk(&mut w, back);
+        w.apply(Command::UseStairs).unwrap();
+    }
     assert_eq!(w.objects().bag, bag);
     assert_eq!(w.appraisal(rare), Ok(known));
     assert_eq!(w.equipment(), profile);
@@ -1101,16 +1130,19 @@ fn a_known_piece_set_down_keeps_its_name_and_material_for_its_owner_only() {
         w.individuals.read_appraiser(other, |a| a.knows(target)),
         Some(false)
     );
-    let theirs = crate::explore::step::observe(&w.individuals, other, w.tick).items;
+    let theirs = crate::explore::step::observe(&w.individuals, other, w.tick, w.seed).items;
     let theirs = theirs.iter().find(|i| i.name == "未鑑定の剣").unwrap();
     assert_eq!(theirs.material, None);
     assert_eq!(w.save_state().rebuild().unwrap(), w);
 
-    let away = w.observe().player.position;
-    let y = away.y + 12 * crate::explore::UNITS_PER_TILE;
-    walk(&mut w, Pos { y, ..away });
-    assert_eq!(shown(&w), known(false));
-    assert_eq!(w.save_state().rebuild().unwrap().objects(), w.objects());
+    // Still in sight by its size, and then out of it.
+    let there = w.observe().player.position;
+    for (away, visible) in [(12, true), (38, false)] {
+        let y = there.y + away * crate::explore::UNITS_PER_TILE;
+        walk(&mut w, Pos { y, ..there });
+        assert_eq!(shown(&w), known(visible), "{away} m");
+        assert_eq!(w.save_state().rebuild().unwrap().objects(), w.objects());
+    }
 }
 
 /// Neither the owner nor a bystander can tell from a piece put down what
@@ -1124,7 +1156,7 @@ fn an_unknown_piece_set_down_tells_nobody_its_material() {
         let rare = take(&mut w, "未鑑定の剣");
         let carried = w.objects();
         w.bag_action(Drop(rare)).unwrap();
-        let theirs = crate::explore::step::observe(&w.individuals, other, w.tick);
+        let theirs = crate::explore::step::observe(&w.individuals, other, w.tick, w.seed);
         assert_eq!(lying(&w, rare).unwrap().name, "未鑑定の剣");
         assert!(theirs.items.iter().any(|i| i.name == "未鑑定の剣"));
         (unweighed(carried), w.objects(), theirs)

@@ -6,7 +6,7 @@ extends RefCounted
 
 ## The shopkeeper's observed id, or 0 while there is no trade.
 var partner := 0
-## The newest answer of query_trade while there is one.
+## The newest answer of kept_trade while there is one.
 var view := {}
 ## Why the world ended the last trade, or "" while there is one and after the traveller ended it.
 var ended := ""
@@ -39,7 +39,7 @@ func close() -> void:
 func refresh() -> void:
 	if partner == 0:
 		return
-	view = _port.query_trade(partner)
+	view = _port.kept_trade(partner)
 	if view.reason != "":
 		var why: String = view.reason
 		close()

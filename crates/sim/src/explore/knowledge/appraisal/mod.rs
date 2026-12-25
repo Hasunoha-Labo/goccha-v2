@@ -1,8 +1,11 @@
 //! Appraisal belongs to the observer, never to the item or the controller.
 mod record;
 mod rules;
+use crate::explore::ability::Able;
 use crate::explore::identity::PersistentId;
 pub(in crate::explore) use record::AppraiserRecord;
+#[cfg(test)]
+pub(in crate::explore) use rules::OWN_TABLE;
 pub use rules::{AppraisalRules, InvalidAppraisalRow};
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -64,7 +67,7 @@ enum Record {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::explore) struct Appraiser {
     rules: Arc<AppraisalRules>,
-    stats: rules::Stats,
+    magic: u8,
     xp: u32,
     rank: u8,
     body: bool,
@@ -75,7 +78,7 @@ pub(in crate::explore) struct Appraiser {
 impl Appraiser {
     pub(in crate::explore) fn new(rules: Arc<AppraisalRules>) -> Self {
         Self {
-            stats: rules.actor,
+            magic: rules.first_magic,
             rules,
             xp: 0,
             rank: 0,
@@ -91,7 +94,7 @@ impl Appraiser {
 
     pub(in crate::explore) fn learning(&self) -> Learning {
         Learning {
-            magic: self.stats.magic,
+            magic: self.magic,
             xp: self.xp,
             arcane_appraiser: self.rank,
             learned_bonus: self
@@ -107,16 +110,13 @@ impl Appraiser {
         }
     }
 
-    pub(in crate::explore) fn learn(&mut self) -> Result<Learning, AppraisalRefusal> {
+    pub(in crate::explore) fn learn(&mut self, able: Able) -> Result<Learning, AppraisalRefusal> {
         let next = self
             .rules
             .ranks
             .get(usize::from(self.rank))
             .ok_or(AppraisalRefusal::MaxRank)?;
-        if self.stats.intellect < next.intellect
-            || self.stats.dexterity < next.dexterity
-            || self.stats.magic < next.magic
-        {
+        if !next.within(able, self.magic) {
             return Err(AppraisalRefusal::Requirements);
         }
         self.rank += 1;
@@ -174,13 +174,22 @@ impl Appraiser {
         Ok(())
     }
 
-    fn chance(&self, difficulty: u32) -> u32 {
+    /// The percentage points that somebody's own intellect and perception add to every attempt.
+    pub(in crate::explore) fn own_points(&self, able: Able) -> (u32, u32) {
+        let r = &self.rules;
+        (
+            u32::from(able.intellect) * u32::from(r.intellect),
+            u32::from(able.perception.saturating_sub(r.threshold)) * u32::from(r.perception),
+        )
+    }
+
+    fn chance(&self, able: Able, difficulty: u32) -> u32 {
         let r = &self.rules;
         let l = self.learning();
+        let (intellect, perception) = self.own_points(able);
         let points = u32::from(r.base)
-            + u32::from(self.stats.intellect) * u32::from(r.intellect)
-            + u32::from(self.stats.perception.saturating_sub(r.threshold))
-                * u32::from(r.perception)
+            + intellect
+            + perception
             + u32::from(l.magic - 1) * u32::from(r.magic)
             + u32::from(l.learned_bonus)
             + u32::from(l.body_bonus)
@@ -193,6 +202,7 @@ impl Appraiser {
     // Caller has checked custody, knowledge and cooldown through the same view.
     pub(in crate::explore) fn attempt(
         &mut self,
+        able: Able,
         target: PersistentId,
         broken: bool,
         seed: u64,
@@ -209,7 +219,7 @@ impl Appraiser {
             } else {
                 0
             };
-        let xp = if roll(seed, tick, local_id, attempts) < self.chance(difficulty) {
+        let xp = if roll(seed, tick, local_id, attempts) < self.chance(able, difficulty) {
             self.reveal(target, KnowledgeSource::Skill)?;
             u32::from(self.rules.success) + difficulty / u32::from(self.rules.divisor)
         } else {
@@ -226,14 +236,14 @@ impl Appraiser {
             u32::from(self.rules.failure)
         };
         self.xp = self.xp.saturating_add(xp);
-        self.stats.magic = magic(&self.rules, self.xp);
+        self.magic = magic(&self.rules, self.xp);
         Ok(())
     }
 }
 
-// Practice is the only source of magic levels. Other stats stay as defined.
+// Practice is the only source of magic levels.
 fn magic(rules: &AppraisalRules, xp: u32) -> u8 {
-    u32::from(rules.actor.magic)
+    u32::from(rules.first_magic)
         .saturating_add(xp / u32::from(rules.level_cost))
         .min(u32::from(rules.magic_cap)) as u8
 }

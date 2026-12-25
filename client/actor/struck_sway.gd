@@ -10,6 +10,8 @@ extends RefCounted
 ## slowed world and any frame rate show the same, and blows add up, so a second one takes over
 ## from the first without a jump. A row says how much of it each part takes:
 ## `shift`: how far the body goes with the blow, `sink`: how far down [m];
+## `holds`: the force its legs stand up to, without it any: a harder blow whips its head more and moves
+## the rest of it no further;
 ## `omega`, `zeta`: how quickly it swings [rad/s] and how soon that is spent;
 ## `lean`: how far a bone tips with the blow, `twist`: how far it turns with one that lands beside
 ## the middle, `whip`: how far a head lags and then snaps after, `trail`: how much of the lean what
@@ -59,6 +61,10 @@ func stop(tick: int, ticks: float) -> void:
 		from = maxf(from, _stops[-1].x + _stops[-1].y)
 	if tick + ticks > from:
 		_stops.append(Vector2(from, tick + ticks - from))
+
+
+func holds(tick: int) -> bool:
+	return _stops.any(func(held: Vector2) -> bool: return tick > held.x and tick <= held.x + held.y)
 
 
 ## Has the blows be as they are at `clock` [ticks], the world showing the body as `row`.
@@ -114,6 +120,7 @@ func course(row: Dictionary, into: Basis) -> Dictionary:
 		var force: float = struck.amount * blow.force
 		if struck.seconds <= 0.0:
 			continue
+		var carried := minf(force, struck.amount * float(row.holds)) if row.has("holds") else force
 		var x := swing(struck.seconds, row.omega, row.zeta)
 		var late := swing(struck.seconds - LAG, row.omega, row.zeta)
 		var toward := into * blow.toward
@@ -126,17 +133,17 @@ func course(row: Dictionary, into: Basis) -> Dictionary:
 		var over := Vector3.UP.cross(way)
 		var twist := Vector3.UP * clampf((at.z * motion.x - at.x * motion.z) / BESIDE, -1.0, 1.0)
 		for bone: String in row.lean:
-			_add(turns, bone, over * force * x * float(row.lean[bone]))
+			_add(turns, bone, over * carried * x * float(row.lean[bone]))
 		for bone: String in row.twist:
-			_add(turns, bone, twist * force * x * float(row.twist[bone]))
+			_add(turns, bone, twist * carried * x * float(row.twist[bone]))
 		for bone: String in row.whip:
 			_add(turns, bone, (over + twist * 0.6) * force * (late - 0.45 * x) * float(row.whip[bone]))
 		for bone: String in row.trail:
-			_add(turns, bone, -over * force * (x - 0.5 * late) * float(row.trail[bone]))
+			_add(turns, bone, -over * carried * (x - 0.5 * late) * float(row.trail[bone]))
 		# The hardest blow swings as a softer one does and never carries it further than a body may
 		# be drawn off its place.
-		shift += way * x * minf(force * float(row.shift), Joins.FURTHEST)
-		shift.y -= force * x * float(row.sink) * maxf(-motion.y, LEAST_SINK)
+		shift += way * x * minf(carried * float(row.shift), Joins.FURTHEST)
+		shift.y -= carried * x * float(row.sink) * maxf(-motion.y, LEAST_SINK)
 		swung += force * x
 	if turns.is_empty():
 		return {}

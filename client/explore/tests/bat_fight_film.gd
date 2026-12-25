@@ -11,14 +11,13 @@ extends SceneTree
 
 const Driver := preload("res://explore/tests/driver.gd")
 const Film := preload("res://explore/tests/film.gd")
+const CryptByStart := preload("res://explore/tests/crypt_by_start.gd")
 const RealFight := preload("res://explore/tests/real_fight.gd")
 const FPS := 30
-## The way from the landing of the crypt by the start to the bats' room, clear of the beetle:
-## where it turns, in tiles. It holds for the region of WorldPort.SEED alone.
-const WAY: Array[Vector2] = [Vector2(13, 19), Vector2(14, 19), Vector2(14, 16), Vector2(17, 16), Vector2(17, 15),
-	Vector2(30, 15), Vector2(30, 16), Vector2(36, 16), Vector2(36, 24)]
+## The way from the landing of the crypt by the start to the bats' room: where it turns.
+const WAY := CryptByStart.BATS
 ## The film begins as the last corner but one is passed.
-const FILMED_FROM := 7
+const FILMED_FROM := 2
 const FALLEN_SECONDS := 2.0
 ## A bat that stays away is walked up to until it is this near [m].
 const MET_AT := 1.6
@@ -85,7 +84,7 @@ func _play() -> String:
 	for i in WAY.size():
 		if i == FILMED_FROM:
 			fight.each = _shoot
-		failure = await _walk_to(WAY[i] + Vector2(0.5, 0.5))
+		failure = await _walk_to(WAY[i])
 		if failure != "":
 			return failure
 		if _bat_stirs():

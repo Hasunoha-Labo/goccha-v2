@@ -3,7 +3,8 @@
 //! studio's own `walkable` said of the first one then.
 use super::*;
 use crate::explore::items::shipped::CONTENT;
-use crate::explore::{Command, Definitions, Feature, Ground, MoveIntent, Pos};
+use crate::explore::surface::{laid, on_bare_grass};
+use crate::explore::{Command, Definitions, Dungeons, Feature, Ground, MoveIntent, Pos, World};
 use crate::explore::{TICK_MICROS, TICKS_PER_SECOND, Tile};
 use goccha_definitions::Value;
 use goccha_definitions::json;
@@ -25,7 +26,6 @@ const KEPT: &str = file!("crates/map/land.json");
 const APPRAISAL: &str = file!("content/knowledge/appraisal.tsv");
 const COMBAT: &str = file!("client/combat.tsv");
 const VITALS: &str = file!("content/vitals/metabolism.tsv");
-const LAYOUTS: &str = file!("content/dungeons/layouts.tsv");
 
 /// The generated land is the slow part and the same for every map.
 static LAND: LazyLock<Land> = LazyLock::new(map_land);
@@ -35,8 +35,10 @@ fn read(map: &str) -> Result<Map, goccha_map::Refusal> {
 }
 
 fn begin(map: &str) -> Result<(World, Report), MapRefusal> {
-    let map = read(map)?;
-    World::expedition_on_map(&map, &CONTENT, APPRAISAL, COMBAT, VITALS, LAYOUTS)
+    let dungeons = Dungeons::built_in();
+    let given = Given::at_midnight(&CONTENT, APPRAISAL, COMBAT, VITALS, dungeons);
+    let (begun, report) = UnderWay::on_map(&read(map)?, &given)?;
+    Ok((begun.arrive()?, report))
 }
 
 fn draw(map: &str) -> Result<(Land, Report), goccha_map::Refusal> {
@@ -51,7 +53,7 @@ fn without_a_map() -> World {
         APPRAISAL,
         COMBAT,
         VITALS,
-        LAYOUTS,
+        Dungeons::built_in(),
     )
     .unwrap()
 }
@@ -62,7 +64,7 @@ fn definitions() -> Definitions<'static> {
         appraisal: Some(APPRAISAL),
         combat: Some(COMBAT),
         vitals: Some(VITALS),
-        layouts: Some(LAYOUTS),
+        dungeons: Some(Dungeons::built_in()),
     }
 }
 
@@ -115,6 +117,54 @@ fn ground(cells: impl IntoIterator<Item = (i32, i32)>, name: &str) -> Value {
         .collect()
 }
 
+/// The cell so many steps ahead of the start, as one looks there first, and so many to the right.
+fn from_start(ahead: i32, right: i32) -> Cell {
+    let (start, (dx, dy)) = (LAND.start, LAND.facing);
+    Cell::new(
+        start.x + dx * ahead - dy * right,
+        start.y + dy * ahead + dx * right,
+    )
+}
+
+/// Where the first place of a kind is.
+fn place(kind: &str) -> Cell {
+    LAND.sites.iter().find(|s| s.kind == kind).unwrap().at
+}
+
+const WATER: i32 = 4;
+const FENCE: i32 = 7;
+
+/// A map with a course beside the start: a rise of one step, then a road, then water with stones
+/// to step on, and a fence behind it.
+fn course() -> String {
+    let row = |ahead: i32, right: std::ops::RangeInclusive<i32>, what: Value| {
+        right.map(move |right| {
+            let c = from_start(ahead, right);
+            json!([c.x, c.y, what])
+        })
+    };
+    let level = LAND.corners(LAND.start).unwrap().nw;
+    let rise = (1..=3).flat_map(|ahead| row(ahead, -6..=-3, json!(level + 1)));
+    let ground = row(2, -9..=-7, json!("road")).chain(row(WATER, -14..=-4, json!("water")));
+    let standing =
+        row(WATER, -10..=-8, json!("stones")).chain(row(FENCE, -14..=-4, json!("fence")));
+    map(rise.collect(), ground.collect(), standing.collect())
+}
+
+/// Walks so many metres ahead or to the right, or as far as the way is free.
+fn go(w: &mut World, ahead: i32, right: i32) -> Vec<Pos> {
+    let (origin, to) = (from_start(0, 0), from_start(ahead, right));
+    let toward = |a: i32, b: i32| i64::from((b - a).signum()) * 1000;
+    let metres = f64::from(ahead.abs().max(right.abs()));
+    let pace = SurfaceTuning::STANDARD.walk_mm_per_second as f64 / 1000.0;
+    hold(
+        w,
+        toward(origin.x, to.x),
+        toward(origin.y, to.y),
+        metres / pace,
+    )
+}
+
 /// Holds one direction for `seconds` and returns every place stood at.
 fn hold(w: &mut World, x: i64, y: i64, seconds: f64) -> Vec<Pos> {
     w.apply(Command::SetMove(MoveIntent::new(x, y))).unwrap();
@@ -126,12 +176,12 @@ fn hold(w: &mut World, x: i64, y: i64, seconds: f64) -> Vec<Pos> {
     track.collect()
 }
 
-/// From the start: north off the paved street, west over the raised ground and the road, south
-/// over the stones to the fence.
+/// Over [`course`]: out of the town, left over the rise and the road, and ahead over the stones to
+/// the fence.
 fn cross(w: &mut World) -> Vec<Pos> {
-    let mut track = hold(w, 0, -1000, 0.7);
-    track.extend(hold(w, -1000, 0, 3.65));
-    track.extend(hold(w, 0, 1000, 4.0));
+    let mut track = go(w, 2, 0);
+    track.extend(go(w, 0, -9));
+    track.extend(go(w, 10, 0));
     track
 }
 
@@ -149,25 +199,20 @@ fn the_land_kept_for_the_studio_is_the_land_this_build_generates() {
 
 #[test]
 fn the_export_is_the_same_every_time_and_holds_the_whole_land() {
+    LazyLock::force(&LAND);
+    laid::forget(&region(), SEED);
     let again = map_land();
     assert!(again.manifest() == LAND.manifest() && again.bytes() == LAND.bytes());
     let (side, bytes) = (1536, LAND.bytes());
     assert_eq!(bytes.len(), (side + 1) * (side + 1) + 2 * side * side);
     let kept: Value = LAND.manifest().parse().unwrap();
     let (grounds, tiles) = (&kept["ground"], (side + 1) * (side + 1));
-    let name = |x: usize, y: usize| &grounds[usize::from(bytes[tiles + y * side + x])];
-    assert_eq!(name(768, 750), "road");
-    let on = |x: usize, y: usize| {
-        &kept["standing"][usize::from(bytes[tiles + side * side + y * side + x])]
-    };
-    let shown = [
-        on(766, 750),
-        on(768, 733),
-        on(769, 733),
-        on(769, 742),
-        on(768, 750),
-    ];
-    assert_eq!(shown, ["house", "entrance", "tower", "fence", "none"]);
+    let index = |c: Cell| tiles + c.y as usize * side + c.x as usize;
+    assert_eq!(grounds[usize::from(bytes[index(LAND.start)])], "road");
+    let on = |c: Cell| &kept["standing"][usize::from(bytes[side * side + index(c)])];
+    assert_eq!(on(LAND.start), "none");
+    let shown = ["town.house", "crypt", "memorial", "rockfall"].map(|kind| on(place(kind)));
+    assert_eq!(shown, ["house", "entrance", "tower", "fence"]);
 }
 
 #[test]
@@ -340,20 +385,21 @@ fn the_studio_and_the_game_agree_on_where_one_can_stand() {
 
 #[test]
 fn a_walk_crosses_the_edits_and_ends_at_a_fence_that_only_the_map_has() {
-    let (mut edited, _) = begin(&redrawn(SAVED)).unwrap();
+    let (mut edited, _) = begin(&course()).unwrap();
     let mut plain = without_a_map();
     let (on_map, without) = (cross(&mut edited), cross(&mut plain));
     let height = |w: &mut World, p: &Pos| w.area_mut().elevation(*p).unwrap() / 1024;
     let heights: BTreeSet<_> = on_map.iter().map(|p| height(&mut edited, p)).collect();
-    assert!(heights.contains(&4) && heights.contains(&5), "{heights:?}");
-    assert!(without.iter().all(|p| height(&mut plain, p) == 4));
+    let level = height(&mut plain, &LAND.start.center());
+    assert_eq!(heights, BTreeSet::from([level, level + 1]));
+    assert!(without.iter().all(|p| height(&mut plain, p) == level));
 
-    let stones = Cell::new(759, 751);
-    assert!(on_map.iter().any(|p| p.cell() == stones));
     let end = on_map.last().unwrap();
-    assert_eq!(end.cell(), Cell::new(759, 753), "stopped before the fence");
+    assert_eq!(end.cell(), from_start(FENCE - 1, -9), "before the fence");
+    let stones = from_start(WATER, -9);
+    assert!(on_map.iter().any(|p| p.cell() == stones));
     assert_eq!(on_map[on_map.len() - 10], *end, "and held there");
-    let fence = Cell::new(759, 754);
+    let fence = from_start(FENCE, -9);
     assert!(without.iter().any(|p| p.cell() == fence), "free without it");
 }
 
@@ -371,22 +417,36 @@ fn a_map_without_changes_begins_the_same_journey_as_no_map() {
 
 #[test]
 fn a_journey_on_a_map_repeats_and_resumes_without_the_file() {
-    let (mut first, _) = begin(&redrawn(SAVED)).unwrap();
-    let (mut again, _) = begin(&redrawn(SAVED)).unwrap();
+    let (mut first, _) = begin(&course()).unwrap();
+    let (mut again, _) = begin(&course()).unwrap();
     for w in [&mut first, &mut again] {
-        hold(w, 0, -1000, 0.7);
-        hold(w, -1000, 0, 2.0);
+        go(w, 2, 0);
+        go(w, 0, -5);
     }
     let halfway = saved(&first);
     assert!(halfway == saved(&again));
     let mut resumed = resumed(&halfway);
     assert_eq!(*resumed.area_mut(), *first.area_mut());
     for w in [&mut first, &mut resumed] {
-        hold(w, -1000, 0, 1.65);
-        hold(w, 0, 1000, 4.0);
+        go(w, 0, -4);
+        go(w, 10, 0);
     }
-    assert_eq!(first.observe().player.position.cell(), Cell::new(759, 753));
+    let end = first.observe().player.position.cell();
+    assert_eq!(end, from_start(FENCE - 1, -9));
     assert!(saved(&first) == saved(&resumed));
+}
+
+/// The old road gives way to what the studio put there, as to all of today's land.
+#[test]
+fn what_is_in_the_ground_follows_the_edited_land() {
+    let mut plain = without_a_map();
+    let bank = plain.area_mut().old().banks()[0];
+    let cells = (-2..=2).flat_map(|y| (-2..=2).map(move |x| (x, y)));
+    let at = bank.from.cell();
+    let paved = cells.map(|(x, y)| (at.x + x, at.y + y));
+    let (mut world, _) = begin(&map(json!([]), ground(paved, "road"), json!([]))).unwrap();
+    assert!(on_bare_grass(world.area_mut()) > 0);
+    assert!(!world.area_mut().old().banks().contains(&bank));
 }
 
 /// The studio lets one raise the ground under a tree of the land and saves only the heights. The
@@ -394,19 +454,31 @@ fn a_journey_on_a_map_repeats_and_resumes_without_the_file() {
 /// land is written, it is the same journey.
 #[test]
 fn a_tree_left_on_a_cliff_is_walked_up_to_saved_and_resumed() {
-    let (tree, north) = (Cell::new(792, 706), json!([[792, 706, 9], [793, 706, 9]]));
-    assert_eq!(LAND.tile(tree).unwrap().feature, Some(Feature::Tree));
+    // A tree one gets to straight ahead from two steps out of the town, with room on its left.
+    let free = |ahead, right| {
+        let cell = from_start(ahead, right);
+        LAND.walkable(cell) && LAND.tile(cell).unwrap().feature != Some(Feature::Entrance)
+    };
+    let reached = |&(ahead, right): &(i32, i32)| {
+        LAND.tile(from_start(ahead, right)).unwrap().feature == Some(Feature::Tree)
+            && (0..=right).all(|r| free(2, r))
+            && (2..ahead).all(|a| (right - 1..=right + 1).all(|r| free(a, r)))
+            && (ahead - 2..ahead + 4).all(|a| (right - 3..right).all(|r| free(a, r)))
+    };
+    let mut trees = (4..60).flat_map(|right| (8..60).map(move |ahead| (ahead, right)));
+    let (ahead, right) = trees.find(reached).expect("a tree in the open");
+    let tree = from_start(ahead, right);
+    let (x, y) = (tree.x, tree.y);
+    let level = LAND.corners(tree).unwrap().nw;
+    let north = json!([[x, y, level + 5], [x + 1, y, level + 5]]);
+    assert_eq!(LAND.tile(tree).unwrap().ground, Ground::Grass);
     let older = with(SAVED, "heights", north.clone());
     let same = [
         map(north.clone(), json!([]), json!([])),
-        map(north.clone(), json!([]), json!([[792, 706, "tree"]])),
-        map(
-            north,
-            json!([[792, 706, "grass"]]),
-            json!([[792, 706, "tree"]]),
-        ),
+        map(north.clone(), json!([]), json!([[x, y, "tree"]])),
+        map(north, json!([[x, y, "grass"]]), json!([[x, y, "tree"]])),
         redrawn(&with(&older, "cells", json!([]))),
-        redrawn(&with(&older, "cells", json!([[792, 706, 0, 1]]))),
+        redrawn(&with(&older, "cells", json!([[x, y, 0, 1]]))),
     ];
     let (land, report) = draw(&same[0]).unwrap();
     assert!(land.corners(tree).unwrap().cliff());
@@ -417,22 +489,27 @@ fn a_tree_left_on_a_cliff_is_walked_up_to_saved_and_resumed() {
     }
     let (mut world, _) = begin(&same[0]).unwrap();
     assert!(saved(&world) == saved(&begin(&same[4]).unwrap().0));
+    // Out of the way of this walk.
+    world = world.with_foe_ahead();
 
-    // Off the street to the north, east past the houses and north until the tree is in the way.
-    hold(&mut world, 0, -1000, 1.0);
-    hold(&mut world, 1000, 0, 24.6 / 2.5);
-    let track = hold(&mut world, 0, -1000, 45.0 / 2.5);
+    go(&mut world, 2, 0);
+    go(&mut world, 0, right);
+    let track = go(&mut world, ahead, 0);
     let end = track.last().unwrap();
-    assert_eq!(end.cell(), Cell::new(792, 707), "stands before the tree");
+    assert_eq!(end.cell(), from_start(ahead - 1, right), "before the tree");
     let halfway = saved(&world);
     let mut resumed = resumed(&halfway);
     assert_eq!(resumed.area_mut().tile(tree), LAND.tile(tree));
     for w in [&mut world, &mut resumed] {
-        hold(w, 0, -1000, 0.5);
-        // Around it and past it on the west.
-        hold(w, -1000, 0, 0.8);
-        let past = hold(w, 0, -1000, 2.0);
-        assert!(past.last().unwrap().cell().y < tree.y);
+        go(w, 1, 0);
+        // Around it and past it on the left.
+        go(w, 0, -2);
+        let past = go(w, 4, 0);
+        assert!(
+            (ahead + 1..)
+                .take(4)
+                .any(|a| from_start(a, right - 2) == past.last().unwrap().cell())
+        );
     }
     assert!(saved(&world) == saved(&resumed));
 }
@@ -442,23 +519,34 @@ fn a_tree_left_on_a_cliff_is_walked_up_to_saved_and_resumed() {
 /// no safe spot, and here it must find one.
 #[test]
 fn the_narrowest_way_to_the_first_tomb_still_has_its_enemy() {
-    let sides = (732..=752).flat_map(|y| [(767, y), (769, y)]);
-    let ends = [(768, 732), (768, 751), (768, 752)];
+    let tomb = place("crypt");
+    let far = (1..LAND.width).find(|&ahead| from_start(ahead, 0) == tomb);
+    let far = far.expect("no crypt lies straight ahead of the start");
+    let sides = (-2..=far + 1).flat_map(|ahead| [(ahead, -1), (ahead, 1)]);
+    let ends = [(far + 1, 0), (-1, 0), (-2, 0)];
     let own = |&(x, y): &(i32, i32)| {
         let feature = LAND.tile(Cell::new(x, y)).unwrap().feature;
         matches!(feature, None | Some(Feature::Tree))
     };
-    let moat: Vec<_> = sides.chain(ends).filter(own).collect();
+    let around = sides
+        .chain(ends)
+        .map(|(ahead, right)| from_start(ahead, right));
+    let moat: Vec<_> = around.map(|c| (c.x, c.y)).filter(own).collect();
     let cleared = ground(moat.iter().copied(), "none");
     let text = map(json!([]), ground(moat, "water"), cleared);
     let (mut world, report) = begin(&text).unwrap();
-    assert_eq!(report.cut_off.len(), 8, "{:?}", report.cut_off);
-    hold(&mut world, 0, -1000, 0.5);
+    let told = LAND.sites.iter().filter_map(|s| match &s.duty {
+        Duty::Tell(name) => Some(name),
+        _ => None,
+    });
+    let all: BTreeSet<_> = told.collect();
+    assert_eq!(BTreeSet::from_iter(&report.cut_off), all);
+    go(&mut world, 1, 0);
     let foes = world.objects().combatants;
     assert!(!foes.is_empty(), "nobody guards the way");
     let mut resumed = resumed(&saved(&world));
     assert_eq!(resumed.objects().combatants.len(), foes.len());
-    hold(&mut resumed, 0, 1000, 0.5);
+    go(&mut resumed, -1, 0);
 }
 
 /// The owner chose that such a map is played. That the shopkeeper stays away for the whole journey,
@@ -476,21 +564,23 @@ fn a_town_with_its_doors_shut_is_played_without_a_shopkeeper_and_told() {
     let settled =
         |w: &mut World| crate::explore::residents::settle(w.area_mut(), CONTENT.shopkeeper()).len();
     assert_eq!(settled(&mut without_a_map()), 1);
+    let mut kinds = LAND.sites.iter().map(|s| s.kind.as_str());
+    let work = kinds
+        .find(|kind| kind.starts_with("hamlet_1.workshop."))
+        .unwrap();
+    let hamlet = work.replace("hamlet_1.workshop", "hamlet");
     let cases = [
         (vec!["town.general_store"], vec!["general_store"]),
         (vec!["town.house"], vec!["town_houses"]),
         (vec!["hamlet_1.house"], vec![]),
-        (
-            vec!["hamlet_1.house", "hamlet_1.workshop.forestry"],
-            vec!["hamlet.forestry"],
-        ),
+        (vec!["hamlet_1.house", work], vec![&*hamlet]),
     ];
     for (kinds, told) in cases {
         let (mut world, report) = begin(&shut(&kinds)).unwrap();
         assert_eq!(report.cut_off, told, "{kinds:?}");
         let town = kinds[0].starts_with("town");
         assert_eq!(settled(&mut world), usize::from(!town), "{kinds:?}");
-        hold(&mut world, 0, -1000, 2.0);
+        go(&mut world, 5, 0);
         assert!(saved(&world) == saved(&resumed(&saved(&world))));
     }
 }
@@ -512,14 +602,11 @@ fn a_hamlet_is_told_of_by_what_it_lives_on() {
             frontage: (0, 1),
         };
         let told = Duty::Tell(format!("hamlet.{name}"));
-        let home = site(Cell::new(3, 3), role(BuildingRole::House), &livings);
+        let (at, door) = (Cell::new(3, 3), Cell::new(3, 4));
+        let home = site(at, door, role(BuildingRole::House), &livings);
         assert_eq!((home.kind.as_str(), &home.duty), ("hamlet_4.house", &told));
-        assert_eq!(home.door, Cell::new(3, 4));
-        let work = site(
-            Cell::new(3, 3),
-            role(BuildingRole::Workshop(living)),
-            &livings,
-        );
+        assert_eq!((home.at, home.door), (at, door));
+        let work = site(at, door, role(BuildingRole::Workshop(living)), &livings);
         assert_eq!(
             (work.kind, work.duty),
             (format!("hamlet_4.workshop.{name}"), told)
@@ -564,41 +651,47 @@ fn every_place_that_can_be_cut_off_has_a_name_of_its_own() {
 #[test]
 fn the_places_of_the_game_are_kept() {
     use Reason::*;
-    let place = |kind: &str| LAND.sites.iter().find(|s| s.kind == kind).unwrap().at;
-    let ring = (767..=769).flat_map(|x| (748..=752).map(move |y| (x, y)));
-    let ring = ring.filter(|cell| ![(768, 749), (768, 750)].contains(cell));
+    let good = *LAND
+        .goods
+        .iter()
+        .min_by_key(|c| c.distance_squared(LAND.start))
+        .unwrap();
+    let ring = (-2..=2).flat_map(|ahead| (-1..=1).map(move |right| from_start(ahead, right)));
+    let ring = ring.filter(|&cell| cell != LAND.start && cell != good);
+    let ring = ring.map(|c| (c.x, c.y));
     let fence = |cell: Cell| map(json!([]), json!([]), json!([[cell.x, cell.y, "fence"]]));
+    let (house, tower, own_fence) = (place("town.house"), place("memorial"), place("rockfall"));
     let mut cases = vec![
-        (fence(Cell::new(768, 750)), StartBlocked, (768, 750)),
-        (fence(Cell::new(768, 749)), GoodsBuried, (768, 749)),
+        (fence(LAND.start), StartBlocked, LAND.start),
+        (fence(good), GoodsBuried, good),
         (
             map(json!([]), ground(ring, "water"), json!([])),
             TombCutOff,
-            (768, 733),
+            place("crypt"),
         ),
-        // A house, the tower of the tomb and a fence of the game.
-        (fence(Cell::new(766, 750)), Protected, (766, 750)),
+        (fence(house), Protected, house),
         (
-            map(json!([[770, 734, 6]]), json!([]), json!([])),
+            map(json!([[tower.x + 1, tower.y + 1, 6]]), json!([]), json!([])),
             Protected,
-            (769, 733),
+            tower,
         ),
         (
-            map(json!([]), json!([[769, 742, "road"]]), json!([])),
+            map(
+                json!([]),
+                ground([(own_fence.x, own_fence.y)], "road"),
+                json!([]),
+            ),
             Protected,
-            (769, 742),
+            own_fence,
         ),
     ];
     cases.extend(["camp", "cemetery", "cairn"].map(|kind| {
         let at = place(kind);
-        (fence(at), PlaceBlocked, (at.x, at.y))
+        (fence(at), PlaceBlocked, at)
     }));
-    for (text, reason, (x, y)) in cases {
+    for (text, reason, at) in cases {
         let refusal = draw(&text).unwrap_err();
-        assert_eq!(
-            (refusal.reason, refusal.at),
-            (reason, Some(Cell::new(x, y)))
-        );
+        assert_eq!((refusal.reason, refusal.at), (reason, Some(at)));
     }
 }
 
@@ -698,14 +791,17 @@ fn no_file_brings_the_game_down() {
     for _ in 0..16 {
         let mut rows = [BTreeMap::new(), BTreeMap::new(), BTreeMap::new()];
         for _ in 0..below(8) {
-            rows[0].insert((752 + below(12), 742 + below(8)), json!(below(21)));
+            let c = from_start(1 + below(8) as i32, -16 + below(12) as i32);
+            rows[0].insert((c.x, c.y), json!(below(21)));
         }
         // Moats and fences close around the start, the enemy's ground and the town.
         for _ in 0..below(500) {
-            let cell = (752 + below(36), 736 + below(50));
-            if matches!(cell.0, 766 | 768 | 770) || cell == (769, 742) {
+            let (ahead, right) = (14 - below(50) as i32, -16 + below(36) as i32);
+            let at = from_start(ahead, right);
+            if right == 0 || LAND.tile(at).unwrap().feature.is_some() {
                 continue;
             }
+            let cell = (at.x, at.y);
             let under = ["grass", "road", "dirt", "water", "stone"][below(5)];
             let on = match (under, below(3)) {
                 (_, 0) => "none",
@@ -722,8 +818,9 @@ fn no_file_brings_the_game_down() {
         });
         match begin(&map(heights, under, on)) {
             Ok((mut world, _)) => {
-                hold(&mut world, 0, 1000, 4.0);
-                hold(&mut world, -1000, 0, 4.0);
+                on_bare_grass(world.area_mut());
+                go(&mut world, -10, 0);
+                go(&mut world, 0, -10);
                 saved(&world);
                 begun += 1;
             }

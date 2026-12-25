@@ -1,27 +1,37 @@
-//! An entrance already has a stable place ID. Use that ID to address its
-//! basement, including on the return trip. Each entrance of a world owns
-//! one basement generated from the world seed, the entrance ID and the
-//! style of its kind. It is generated once with the surface and shared by
+//! An entrance already has a stable place ID. Use that ID to address the
+//! floors below it, including on the return trip. Each entrance of a world owns
+//! its floors, generated from the world seed, the entrance ID and what is
+//! written of its kind. They are generated once with the surface and shared by
 //! its clones. A saved surface does not store its floors, so a load calls
 //! `excavate` with the saved seed before anything addresses them.
-use std::sync::Arc;
+use std::num::NonZeroU32;
+use std::sync::{Arc, LazyLock};
 
 use super::ecs::{Components, Individuals};
 use super::spatial::Plane;
-use super::{Area, EntityId, EntityKind, Place, SiteRole, UNITS_PER_TILE};
+use super::{Area, Cell, EntityId, EntityKind, Leads, Place, Pos, SiteRole, UNITS_PER_TILE};
+use goccha_items::Catalog;
 
 mod catalog;
 mod corner;
 mod den;
+mod entry;
 mod layout;
+mod place;
 #[cfg(test)]
 mod tests;
 
-use catalog::Styles;
 pub(super) use catalog::kind_name;
-pub(super) use corner::{Beings, corners};
+use catalog::{Style, Styles};
+pub(super) use corner::{Beings, Stand, corners};
 pub(super) use den::{Watch, den};
+pub(super) use entry::EntryLaws;
+use goccha_definitions::place::{Kind, Places};
+use goccha_definitions::{Fault, Refusal};
 pub(super) use layout::{Draw, Layout};
+use place::Built;
+pub(super) use place::{Gift, Lived};
+pub use place::{Masonry, Stone};
 
 /// Bump it when a code change gives the same seed and styles another floor,
 /// and the style file's revision when its values do. Both are part of every
@@ -31,7 +41,49 @@ const GENERATOR_VERSION: u64 = 1;
 
 /// The layouts of worlds that no definition was given to: `World::seeded`
 /// and hand-made areas, which only tools and tests start.
-const BUILT_IN: &str = include_str!("../../../../content/dungeons/layouts.tsv");
+static BUILT_IN: LazyLock<Places> = LazyLock::new(|| {
+    macro_rules! files {
+        ($($file:literal)*) => {
+            |path: &str| match path {
+                $(concat!("content/places/", $file) => {
+                    Ok(include_str!(concat!("../../../../content/places/", $file)).to_owned())
+                })*
+                _ => Err(std::io::ErrorKind::NotFound.into()),
+            }
+        };
+    }
+    let files = files!("abandoned_mine.json" "crypt.json" "ruins.json" "watchtower.json");
+    Places::read(files).expect("valid built-in places")
+});
+
+impl Dungeons<'static> {
+    /// As they are in the repository this was built from.
+    pub fn built_in() -> Self {
+        Self {
+            layouts: include_str!("../../../../content/dungeons/layouts.tsv"),
+            places: &BUILT_IN,
+        }
+    }
+}
+
+#[cfg(test)]
+impl<'a> Dungeons<'a> {
+    pub(super) fn laid_by(layouts: &'a str) -> Self {
+        Self {
+            layouts,
+            ..Dungeons::built_in()
+        }
+    }
+}
+
+/// What the floors below every entrance are dug by.
+#[derive(Clone, Copy, Debug)]
+pub struct Dungeons<'a> {
+    /// The text of `layouts.tsv`, for the kinds that have one floor yet.
+    pub layouts: &'a str,
+    /// What each kind of place is, for those dug by it: the crypt so far.
+    pub places: &'a Places,
+}
 
 /// The creature a floor leaves room for, as the encounter table defines it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +98,11 @@ pub(super) struct Guard {
 }
 
 impl Guard {
+    /// How far the creature notices [Pos units].
+    fn sight(self) -> i32 {
+        self.watch - UNITS_PER_TILE / 2
+    }
+
     /// `sight` is the creature's detection radius in Pos units and `distance`
     /// its preferred separation in tiles. Half a tile covers a body that is
     /// not on its cell's centre. None when no post up to `distance` would
@@ -68,37 +125,136 @@ impl Guard {
 pub(super) struct FloorLaws {
     styles: Styles,
     guard: Option<Guard>,
+    crypt: goccha_definitions::place::Place,
+    /// The crypt of a land without room for any draw.
+    spare: Arc<Built>,
 }
 
 impl FloorLaws {
-    /// None for an unreadable table, or where the plain ring of some style
-    /// has no room for the guard. Without one the ring always fits. Every
-    /// seed then gives every entrance a floor, so a pair of tables never
-    /// fails for some worlds only.
-    pub(super) fn new(layouts: &str, guard: Option<Guard>) -> Option<Self> {
-        let styles = Styles::parse(layouts).ok()?;
+    /// Refused for an unreadable table, where the plain ring of some style has no room for the
+    /// guard, where a kind with a file of its own is to be dug on entry, or for a crypt that cannot
+    /// be dug as it is told of. Without a guard the ring always fits. Every seed then gives every
+    /// entrance its floors, so definitions never fail for some worlds only.
+    pub(super) fn new(own: Dungeons, guard: Option<Guard>) -> Result<Self, Refusal> {
+        let layouts =
+            |reason: &str| Fault::new(".", reason).in_file("content/dungeons/layouts.tsv");
+        let styles = Styles::parse(own.layouts).map_err(|_| layouts("cannot be read"))?;
         let fits = |g: &Guard| {
             let mut rows = styles.rows().iter();
             rows.all(|style| layout::ring(style, Some(g)).is_some())
         };
-        let accepted = guard.as_ref().is_none_or(fits);
-        accepted.then_some(Self { styles, guard })
+        if !guard.as_ref().is_none_or(fits) {
+            return Err(layouts("a floor has no room for the enemy"));
+        }
+        if styles.on_entry().any(|(kind, _)| planned(kind)) {
+            return Err(layouts("a place of several floors is dug at the start"));
+        }
+        let crypt = own.places.get(Kind::Crypt).clone();
+        let spare = place::diggable(&crypt, guard.map(|g| g.sight()))
+            .map_err(|fault| fault.in_file("content/places/crypt.json"))?;
+        Ok(Self {
+            styles,
+            guard,
+            crypt,
+            spare,
+        })
     }
 
     pub(super) fn built_in() -> Self {
-        Self::new(BUILT_IN, None).expect("valid built-in dungeon layouts")
+        static LAWS: LazyLock<FloorLaws> = LazyLock::new(|| {
+            FloorLaws::new(Dungeons::built_in(), None).expect("valid built-in dungeons")
+        });
+        LAWS.clone()
+    }
+
+    /// Whether the places of `kind` are dug only as somebody first goes down.
+    pub(super) fn waits(&self, kind: super::EntranceKind) -> bool {
+        self.styles.waits(kind)
+    }
+
+    /// The same for a journey that began with `kept`: those kinds still wait, and no others.
+    pub(super) fn with_kept(self, kept: &EntryLaws) -> Self {
+        let styles = self.styles.waiting(|kind| kept.has(kind));
+        Self { styles, ..self }
+    }
+
+    /// Whether the crypt of `entrance` has a place below `land` that suits what is there.
+    pub(super) fn crypt_fits(&self, land: &Area, seed: u64, entrance: &Place) -> bool {
+        let (key, others) = (place_key(seed, entrance.id), self.others(land, entrance));
+        place::settle(&self.crypt, key, land, entrance, others).is_some()
+    }
+
+    /// Where the other entrances of `land` are whose floors are dug together with those of
+    /// `entrance`. One that waits says nothing: the land may have got it after they were dug.
+    fn others(&self, land: &Area, entrance: &Place) -> Vec<Cell> {
+        let others = land.places().iter().filter(|p| {
+            let role = land.role(p.id);
+            p.id != entrance.id
+                && matches!(role, Some(SiteRole::Entrance(kind)) if !self.waits(kind))
+        });
+        others.map(|p| p.position.cell()).collect()
     }
 }
 
 /// One generated floor below an entrance.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Basement {
+pub struct Storey {
+    /// Its places are the ways off it, `ways[i]` the one with the ID `i + 1`.
     area: Area,
-    layout: Layout,
+    ways: Vec<Way>,
+    ground: Laid,
 }
 
-/// Generated floors by entrance, shared by clones of the same surface.
-pub(super) type Basements = Arc<std::collections::BTreeMap<EntityId, Basement>>;
+/// Where the creatures and things of a floor go.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Laid {
+    /// Found on the finished floor by `den` and `corners`.
+    Rooms(Layout),
+    /// Settled as the place was dug.
+    Lived(Lived),
+}
+
+/// A way off a floor, used from the cell `at`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Way {
+    pub at: Cell,
+    pub leads: Leads,
+    pub to: Plane,
+    pub arrival: Pos,
+    /// None for a ladder, and for stairs that fill the one cell they are used from.
+    pub steps: Option<Steps>,
+}
+
+/// A flight as it is built, from the cell it is used from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Steps {
+    /// To the next cell of it.
+    pub towards: (i32, i32),
+    /// How many cells of steps there are.
+    pub cells: i32,
+    /// How many cells from the first on have no floor, or none to stand on.
+    pub gap: i32,
+    /// From one floor to the other, 32 to the metre.
+    pub drop_voxels: i32,
+}
+
+impl Storey {
+    fn new(mut area: Area, ways: Vec<Way>, ground: Laid) -> Self {
+        let places = (1..).zip(&ways).map(|(id, way)| Place {
+            id: EntityId(id),
+            kind: EntityKind::Stair,
+            position: way.at.center(),
+        });
+        let roles = (1..).zip(&ways);
+        let roles = roles.map(|(id, way)| (EntityId(id), SiteRole::Stair(way.leads)));
+        let roles = roles.collect();
+        area = area.with_places(places.collect()).with_roles(roles);
+        Self { area, ways, ground }
+    }
+}
+
+/// Generated floors by entrance, from the first one down, shared by clones of the same surface.
+pub(super) type Basements = Arc<std::collections::BTreeMap<EntityId, Vec<Storey>>>;
 
 fn entrance(surface: &Area, place: &Place) -> bool {
     place.kind == EntityKind::DungeonEntrance
@@ -138,31 +294,74 @@ const SALT: u64 = 0x6261_7365_6d65_6e74;
 /// Draws tried per entrance before settling for the plain ring.
 const ATTEMPTS: u64 = 64;
 
-/// Generate the floor of one entrance. The same seed, entrance and laws
-/// always give the same floor, and accepted laws always give one.
-fn excavate_one(
+/// The one floor of an entrance whose kind has no plans of several yet. The same seed, entrance
+/// and laws always give the same floor, and accepted laws always give one.
+fn rooms_below(
     seed: u64,
     id: EntityId,
     laws: &FloorLaws,
     kind: super::EntranceKind,
     attempts: u64,
-) -> Basement {
-    let (style, guard) = (laws.styles.style(kind), laws.guard.as_ref());
-    let series = GENERATOR_VERSION << 32 | u64::from(laws.styles.revision().get());
+) -> (Area, Layout) {
+    let series = (laws.styles.revision(), laws.styles.style(kind));
+    room_floor(seed, id, series, laws.guard.as_ref(), attempts)
+}
+
+fn room_floor(
+    seed: u64,
+    id: EntityId,
+    (revision, style): (NonZeroU32, &Style),
+    guard: Option<&Guard>,
+    attempts: u64,
+) -> (Area, Layout) {
+    let series = GENERATOR_VERSION << 32 | u64::from(revision.get());
     let key = mix(mix(mix(seed ^ SALT) ^ series) ^ u64::from(id.0));
-    let (area, layout) = (0..attempts)
+    (0..attempts)
         .find_map(|attempt| {
             layout::generate(&mut layout::Draw::new(mix(key ^ attempt)), style, guard)
         })
         .or_else(|| layout::ring(style, guard))
-        .expect("accepted laws leave room for the ring");
-    Basement { area, layout }
+        .expect("accepted laws leave room for the ring")
 }
 
-/// Generate the floors below every usable entrance of `surface`. The result
-/// depends only on the world seed, the surface's entrances (ID and kind) and
-/// the laws. It places nothing and advances nothing: a new world calls
-/// `populate` once afterwards, a restored one must not.
+/// Whether places of `kind` are dug by a file of their own, on several floors.
+fn planned(kind: super::EntranceKind) -> bool {
+    kind == super::EntranceKind::Crypt
+}
+
+fn place_key(seed: u64, id: EntityId) -> u64 {
+    mix(mix(seed ^ SALT) ^ u64::from(id.0))
+}
+
+/// All the floors below one entrance, and where on the ground another way to them is.
+fn excavate_one(
+    surface: &Area,
+    seed: u64,
+    place: &Place,
+    laws: &FloorLaws,
+    kind: super::EntranceKind,
+    attempts: u64,
+) -> (Vec<Storey>, Option<Cell>) {
+    if planned(kind) {
+        return place::excavate(laws, place_key(seed, place.id), surface, place);
+    }
+    let (area, layout) = rooms_below(seed, place.id, laws, kind, attempts);
+    let up = Way {
+        at: area.start(),
+        leads: Leads::Up,
+        to: Plane::default(),
+        arrival: place.position,
+        steps: None,
+    };
+    let storey = Storey::new(area, vec![up], Laid::Rooms(layout));
+    (vec![storey], None)
+}
+
+/// Generate the floors below every usable entrance of `surface` but those that wait, which
+/// [`EntryLaws::dig`] digs one by one. The result depends only on the world seed, the surface's
+/// entrances (ID and kind) and the laws. It opens the other ways to them on the ground, which a saved surface has already,
+/// and otherwise places nothing and advances nothing: a new world calls `populate` once
+/// afterwards, a restored one must not.
 pub(super) fn excavate(surface: &mut Area, seed: u64, laws: &FloorLaws) {
     dig(surface, seed, laws, ATTEMPTS);
 }
@@ -173,30 +372,42 @@ pub(super) fn entered(surface: &Area) -> bool {
 }
 
 fn dig(surface: &mut Area, seed: u64, laws: &FloorLaws, attempts: u64) {
-    let floors: std::collections::BTreeMap<_, _> = surface
-        .places()
-        .iter()
-        .filter(|p| entrance(surface, p))
-        .filter_map(|p| match surface.role(p.id)? {
-            SiteRole::Entrance(kind) => {
-                Some((p.id, excavate_one(seed, p.id, laws, kind, attempts)))
-            }
-            _ => None,
-        })
-        .collect();
+    let mut floors = std::collections::BTreeMap::new();
+    let mut ways = Vec::new();
+    for place in surface.places().iter().filter(|p| entrance(surface, p)) {
+        let Some(SiteRole::Entrance(kind)) = surface.role(place.id) else {
+            continue;
+        };
+        if laws.waits(kind) {
+            continue;
+        }
+        let (storeys, out) = excavate_one(surface, seed, place, laws, kind, attempts);
+        floors.insert(place.id, storeys);
+        ways.extend(out.map(|cell| (cell, SiteRole::BackWay(kind))));
+    }
+    for (cell, role) in ways {
+        surface.open_way(cell, role);
+    }
     surface.set_basements(Arc::new(floors));
 }
 
 impl Plane {
+    /// The first floor below an entrance.
     pub(super) fn below(id: EntityId) -> Self {
+        Self::nth_below(id, 0)
+    }
+
+    /// `nth` counts from 0 down.
+    pub(super) fn nth_below(id: EntityId, nth: usize) -> Self {
         Self {
             region: id.0,
-            floor: -1,
+            floor: -1 - i32::try_from(nth).expect("a few floors"),
         }
     }
 
+    /// The entrance this floor lies below, however deep.
     pub(super) fn exit(self, surface: &Area) -> Option<&Place> {
-        if self.floor != -1 {
+        if self.floor >= 0 {
             return None;
         }
         let places = surface.places();
@@ -205,51 +416,107 @@ impl Plane {
         entrance(surface, place).then_some(place)
     }
 
-    fn basement(self, surface: &Area) -> Option<&Basement> {
+    fn storey(self, surface: &Area) -> Option<&Storey> {
         let exit = self.exit(surface)?;
-        surface.basement(exit.id)
+        let nth = usize::try_from(-1 - self.floor).ok()?;
+        surface.basements(exit.id).get(nth)
+    }
+
+    /// Where the way at `place`, one of the places of this floor, comes out.
+    pub(super) fn way(self, surface: &Area, place: EntityId) -> Option<(Self, Pos)> {
+        if self != Self::default() {
+            let way = self.storey(surface)?.ways.get(place.0 as usize - 1)?;
+            return Some((way.to, way.arrival));
+        }
+        let first = Self::below(place);
+        if let Some(area) = first.area(surface) {
+            return Some((first, area.start().center()));
+        }
+        let at = surface.places().iter().find(|p| p.id == place)?.position;
+        storeys(surface).find_map(|(plane, storey)| {
+            let mut ways = storey.ways.iter();
+            let way = ways.find(|way| (way.to, way.arrival) == (self, at))?;
+            Some((plane, way.at.center()))
+        })
+    }
+
+    /// The cells one stands on to leave this floor.
+    pub(super) fn ways(self, surface: &Area) -> &[Way] {
+        self.storey(surface).map_or(&[], |s| &s.ways)
     }
 
     pub(super) fn area(self, surface: &Area) -> Option<&Area> {
         if self == Self::default() {
             return Some(surface);
         }
-        self.basement(surface).map(|b| &b.area)
+        self.storey(surface).map(|s| &s.area)
     }
 
-    /// Rooms, joins, landing, far end, vaults and relic of a basement, for
+    /// Rooms, joins, landing, far end, vaults and relic of a floor of rooms, for
     /// placing encounters with the same geometry the terrain was cut from.
     pub(super) fn layout(self, surface: &Area) -> Option<&Layout> {
-        self.basement(surface).map(|b| &b.layout)
+        match &self.storey(surface)?.ground {
+            Laid::Rooms(layout) => Some(layout),
+            Laid::Lived(_) => None,
+        }
+    }
+
+    /// The same of a floor that was dug with room for all of them.
+    pub(super) fn lived(self, surface: &Area) -> Option<&Lived> {
+        match &self.storey(surface)?.ground {
+            Laid::Rooms(_) => None,
+            Laid::Lived(lived) => Some(lived),
+        }
+    }
+
+    /// What the wall at `cell` is, where that is known of the kind of place.
+    pub(super) fn stone(self, surface: &Area, cell: Cell) -> Option<Stone> {
+        self.lived(surface)?.walls.get(&cell).copied()
     }
 }
 
-/// Every floor the surface addresses, in place-ID order.
-pub(super) fn floors(surface: &Area) -> impl Iterator<Item = (Plane, &Area)> {
-    surface
-        .places()
-        .iter()
-        .filter(|p| entrance(surface, p))
-        .filter_map(move |p| {
-            let plane = Plane::below(p.id);
-            Some((plane, plane.area(surface)?))
-        })
+/// The nearest entrance with one floor of rooms below, where whoever is met first is in sight
+/// from the landing.
+#[cfg(test)]
+pub(super) fn nearest_rooms(surface: &Area) -> Pos {
+    let gates = surface.places().iter();
+    gates
+        .filter(|p| Plane::below(p.id).layout(surface).is_some())
+        .min_by_key(|p| p.position.cell().distance_squared(surface.start()))
+        .unwrap()
+        .position
 }
 
-pub(super) fn populate(people: &mut Individuals, surface: &Area) {
-    let relics = surface
-        .places()
-        .iter()
-        .filter_map(|p| {
-            let plane = Plane::below(p.id);
-            Some((p.id.0, (plane, plane.layout(surface)?.relic)))
-        })
-        .collect();
-    // v1 data/items/silver_ring.json, weight_s10 = 2. Spawn once, never on entry.
-    people.spawn_batch(relics, |(plane, relic)| Components {
+/// Every floor the surface addresses, in place-ID order and from the first one down.
+fn storeys(surface: &Area) -> impl Iterator<Item = (Plane, &Storey)> {
+    let entrances = surface.places().iter().filter(|p| entrance(surface, p));
+    entrances.flat_map(move |p| {
+        let floors = surface.basements(p.id).iter().enumerate();
+        floors.map(move |(nth, storey)| (Plane::nth_below(p.id, nth), storey))
+    })
+}
+
+pub(super) fn floors(surface: &Area) -> impl Iterator<Item = (Plane, &Area)> {
+    storeys(surface).map(|(plane, storey)| (plane, &storey.area))
+}
+
+pub(super) fn populate(people: &mut Individuals, surface: &Area, catalog: &Catalog) {
+    let ring = catalog.find("silver_ring");
+    let of = |(plane, storey): (Plane, &Storey)| match &storey.ground {
+        Laid::Rooms(layout) => vec![(plane, layout.relic.center(), ring.clone())],
+        Laid::Lived(lived) => {
+            let lies = |gift: &Gift| Some((plane, gift.at, Some(gift.made(catalog)?)));
+            lived.gifts.iter().filter_map(lies).collect()
+        }
+    };
+    let mut relics: Vec<_> = storeys(surface).flat_map(of).collect();
+    relics.sort_by_key(|(plane, ..)| plane.region);
+    let relics = (0..).zip(relics).collect();
+    // Spawn once, never on entry.
+    people.spawn_batch(relics, |(plane, at, item)| Components {
         plane: Some(plane),
-        position: Some(relic.center()),
-        item: Some(goccha_items::Item::plain("銀の指輪".into(), 200).keyed("silver_ring")),
+        position: Some(at),
+        item,
         ..Default::default()
     });
 }

@@ -302,12 +302,12 @@ fn sparse_replan_matches_full_bfs_with_or_without_a_clear_horizontal_leg() {
     for obstructed in [false, true] {
         let mut rows = vec![".".repeat(80); 80];
         rows[79].replace_range(79..80, "S");
-        rows[9].replace_range(9..10, "F");
+        rows[9].replace_range(9..10, "~");
         if obstructed {
-            rows[4].replace_range(11..12, "F");
+            rows[4].replace_range(11..12, "~");
         }
         let area = build_owned(&rows);
-        let mut w = World::new(area.clone(), SEED);
+        let mut w = World::new(area.clone(), SEED).at_once();
         for y in [79, 0] {
             let goal = Cell::new(0, y).center();
             w.apply(Command::MoveTo(goal)).unwrap();
@@ -348,7 +348,7 @@ fn a_long_detour_to_a_near_goal_keeps_the_full_bfs_tie_break() {
         row.replace_range(40..41, "F");
     }
     let area = build_owned(&rows);
-    let mut w = World::new(area.clone(), SEED);
+    let mut w = World::new(area.clone(), SEED).at_once();
     walk(
         &mut w,
         &[Cell::new(38, 20), Cell::new(38, 60), area.start()],

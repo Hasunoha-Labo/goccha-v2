@@ -1,0 +1,61 @@
+{
+  "$schema": "../schemas/substances.schema.json",
+  "version": 1,
+  "records": [
+    {
+      "id": "flesh",
+      "name": "肌",
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 0,
+        "adhesive": 0,
+        "brittle": 0,
+        "arcane_conduit": 0,
+        "absorbent": 35,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 12
+      }
+    },
+    {
+      "id": "grass",
+      "name": "草",
+      "properties_percent": {
+        "flammable": 40,
+        "conductive": 5,
+        "adhesive": 0,
+        "brittle": 0,
+        "arcane_conduit": 0,
+        "absorbent": 90,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 10
+      }
+    },
+    {
+      "id": "soil",
+      "name": "土",
+      "properties_percent": {
+        "flammable": 0,
+        "conductive": 10,
+        "adhesive": 10,
+        "brittle": 50,
+        "arcane_conduit": 0,
+        "absorbent": 70,
+        "sanctified": 0,
+        "cursed": 0,
+        "hardness": 25
+      }
+    }
+  ],
+  "grounds": {
+    "grass": "grass",
+    "road": "stone",
+    "dirt": "soil",
+    "water": "stone",
+    "rock": "stone",
+    "stone": "stone",
+    "cartway": "stone",
+    "footway": "stone"
+  }
+}

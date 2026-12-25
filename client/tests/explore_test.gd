@@ -4,11 +4,21 @@ extends SceneTree
 ## per-frame snapshots and land deltas merged on the client.
 
 const SEED := 7
-const SNAPSHOT_KEYS := ["clock", "entities", "land_revision", "paused", "player", "tick", "time_scale", "vitals"]
-const PLAYER_KEYS := ["cell", "destination", "elevation", "facing", "move", "position", "requested_destination", "velocity"]
+const SNAPSHOT_KEYS := ["clock", "entities", "land_revision", "near_units", "paused", "player", "tick", "time_scale", "vitals"]
+const TICKS_PER_SECOND := 64
+## By how much a tick changes the traveller's speed [m/s].
+const GAIN := 2.4 / 0.4 / TICKS_PER_SECOND
+## The ticks in which the traveller comes round to any way, straight behind them included: 14 rad/s at
+## most, taken up and given back by 140 rad/s2. Those in which they then are at full speed at the latest.
+const COMES_ROUND := 22
+const AT_FULL_SPEED := COMES_ROUND + 26
+const PLAYER_KEYS := ["bound", "cell", "crouched", "destination", "elevation", "facing", "momentum", "move", "position", "requested_destination", "step_permille", "velocity"]
 const LAND_KEYS := ["corners", "feature", "ground", "visible"]
+const AFAR_LAND_KEYS := ["afar", "corners", "feature", "ground", "visible"]
 const ENTITY_KEYS := ["cell", "id", "kind", "last_seen_tick", "position", "visible"]
 const GROUNDS := ["grass", "road", "dirt", "water", "rock", "stone"]
+## A town's paving. The game names it, but no land has any until towns are laid out with it (#240).
+const PAVING := ["cartway", "footway"]
 const FEATURES := ["", "tree", "house", "fence", "stones", "landmark", "entrance"]
 const KINDS := ["landmark", "dungeon_entrance"]
 const FIXTURE_SIZE := Vector2i(48, 40)
@@ -104,7 +114,8 @@ func _start() -> String:
 		return "the start should reveal some land, not most of it: %d" % land.size()
 	for cell in land:
 		var entry: Dictionary = land[cell]
-		if _keys(entry) != LAND_KEYS or not entry.ground in GROUNDS or not entry.feature in FEATURES:
+		var expected := AFAR_LAND_KEYS if entry.get("afar", false) else LAND_KEYS
+		if _keys(entry) != expected or not entry.ground in GROUNDS or not entry.feature in FEATURES:
 			return "unexpected land entry %s %s" % [cell, entry]
 		var c: Vector4i = entry.corners
 		if mini(mini(c.x, c.y), mini(c.z, c.w)) < 0 \
@@ -117,8 +128,8 @@ func _start() -> String:
 	var landmark := _entity(view, "landmark")
 	if landmark.is_empty() or _keys(landmark) != ENTITY_KEYS or not landmark.visible:
 		return "the landmark is not noticed from the start"
-	if not land.has(landmark.cell) or land[landmark.cell].feature != "landmark":
-		return "the landmark's cell is not known land"
+	if not land.has(landmark.cell) or land[landmark.cell].feature != "landmark" or not land[landmark.cell].get("afar", false):
+		return "the landmark's cell is not known afar land"
 	for entity in view.entities:
 		if not entity.kind in KINDS:
 			return "unexpected entity kind %s" % [entity]
@@ -213,6 +224,7 @@ func _pause() -> String:
 	world.set_move(Vector2(0.6, -0.8))
 	for i in 30:
 		world.advance(clock.usec(1.0 / 60.0))
+	var going: Vector2 = world.snapshot().player.velocity
 	world.set_paused(true)
 	var frozen := world.snapshot()
 	if frozen.player.velocity != Vector2.ZERO:
@@ -233,11 +245,16 @@ func _pause() -> String:
 	world.set_paused(false)
 	world.advance(GocchaExplore.TICK_USEC)
 	var resumed := world.snapshot()
-	if resumed.player.velocity != Vector2(2.4, 0):
-		return "wrong velocity after resume"
-	if resumed.tick != frozen.tick + 1 or resumed.player.position.x <= frozen.player.position.x \
-			or resumed.player.position.y != frozen.player.position.y:
+	# It goes on from the speed it had: a tick changes that by no more than it may, and towards the new way.
+	var change: Vector2 = resumed.player.velocity - going
+	if change == Vector2.ZERO or change.length() > GAIN + 0.0001 or absf(resumed.player.velocity.y) >= absf(going.y):
+		return "wrong velocity after resume: %s from %s" % [resumed.player.velocity, going]
+	if resumed.tick != frozen.tick + 1 or resumed.player.position.x <= frozen.player.position.x:
 		return "resuming did not run the move given while paused"
+	for i in AT_FULL_SPEED:
+		world.advance(GocchaExplore.TICK_USEC)
+	if world.snapshot().player.velocity != Vector2(2.4, 0):
+		return "not at full speed %d ticks later: %s" % [AT_FULL_SPEED, world.snapshot().player]
 	return ""
 
 
@@ -284,7 +301,7 @@ func _check_terrain(t: Dictionary, origin: Vector2i, size: Vector2i, land: Dicti
 		return "unexpected terrain keys %s" % [_keys(t)]
 	if not t.origin is Vector2i or not t["size"] is Vector2i or t.origin != origin or t["size"] != size:
 		return "wrong terrain bounds %s %s" % [t.origin, t["size"]]
-	if not t.ground_names is PackedStringArray or t.ground_names != PackedStringArray(GROUNDS + ["unknown"]) \
+	if not t.ground_names is PackedStringArray or t.ground_names != PackedStringArray(GROUNDS + PAVING + ["unknown"]) \
 			or not t.natural_names is PackedStringArray or t.natural_names != PackedStringArray(["", "tree"]):
 		return "wrong terrain names"
 	var stride := size.x + 1
@@ -519,7 +536,7 @@ func _replacement() -> String:
 			var end := world.snapshot()
 			if events != [{"type": "reached", "position": goal, "tick": end.tick}]:
 				return "unexpected events for %s: %s" % [cell, events]
-			if end.player.velocity == Vector2.ZERO or (known and end.player.velocity != Vector2(0, -1.6)):
+			if end.player.velocity == Vector2.ZERO or end.player.velocity.length() > GAIN:
 				return "wrong final step to replacement %s" % [end.player]
 			if end.player.position != goal or end.player.destination != null \
 					or end.player.requested_destination != null or not replaced:
@@ -553,19 +570,22 @@ func _travel_orders() -> String:
 	world.set_move(Vector2.ZERO)
 	world.advance(GocchaExplore.TICK_USEC * 8)
 	var going := world.snapshot()
-	if going.player.velocity != Vector2(2.4, 0) or going.player.move != Vector2.ZERO:
+	if going.player.velocity != Vector2(8 * GAIN, 0) or going.player.move != Vector2.ZERO:
 		return "travel velocity depends on held input"
 	if going.player.destination != east or going.player.position.x <= start.player.position.x:
 		return "a zero move stopped the travel"
 	world.set_move(Vector2(0, 1))
 	if world.snapshot().player.destination != null:
 		return "a held move did not take over"
-	# Stop drops everything and the body stays.
+	# Stop drops everything and the body comes to rest: from a third of its speed in 9 ticks.
 	world.move_to(east)
 	world.stop()
+	var running := world.snapshot()
+	world.advance(GocchaExplore.TICK_USEC * 9)
 	var stopped := world.snapshot()
 	world.advance(GocchaExplore.TICK_USEC * 8)
-	if stopped.player.destination != null or stopped.player.move != Vector2.ZERO \
+	if running.player.destination != null or running.player.move != Vector2.ZERO or running.player.velocity == Vector2.ZERO \
+			or Vector2(stopped.player.position - running.player.position).length() > 0.06 * unit \
 			or world.snapshot().player.position != stopped.player.position:
 		return "stop did not stop"
 	# An order given while paused waits for time to resume.
@@ -704,7 +724,9 @@ func _velocity() -> String:
 					if after.player.velocity != before.player.velocity:
 						return "velocity changed between ticks"
 					continue
-				if after.player.velocity != expected:
+				# Until they have come round to the way asked for they crawl more slowly.
+				var velocity: Vector2 = after.player.velocity
+				if velocity != expected and (after.tick > COMES_ROUND or velocity.length() > expected.length()):
 					return "crawl at %s tick %d: %s" % [scale, after.tick, after.player]
 				if after.player.position == before.player.position:
 					unchanged += 1
@@ -714,20 +736,33 @@ func _velocity() -> String:
 	if cases != 480:
 		return "checked %d crawl ticks" % cases
 	var slide := GocchaExplore.frontier(SEED)
-	slide.set_move(Vector2(0.0036, 1))
+	slide.set_move(Vector2(0.02, 1))
 	var sliding := 0
 	for step in 160:
 		slide.advance(tick)
-		# The bridge quantises this direction to (3, 999) thousandths.
-		if step < 85:
+		# The bridge quantises this direction to (19, 999) thousandths.
+		if step < 130:
 			continue
 		sliding += 1
-		if slide.snapshot().player.velocity != Vector2(0.0072, 0):
+		if slide.snapshot().player.velocity != Vector2(0.0456, 0):
 			return "wrong fence tangent at %d: %s" % [step, slide.snapshot().player]
-	if sliding != 75:
+	if sliding != 30:
 		return "checked %d sliding ticks" % sliding
 	print("velocity crawl ticks=%d slide ticks=%d" % [cases, sliding])
 	return ""
+
+
+## How fast one who stands with their back to the fence and sets out for it goes in each tick, a tick at a
+## time [m/s], or [] if they are not at full speed in time or do not stand at the fence in the end.
+func _paces_to_the_fence() -> Array[Vector2]:
+	var world := GocchaExplore.frontier(SEED)
+	var out: Array[Vector2] = [Vector2.ZERO]
+	world.set_move(Vector2.DOWN)
+	for i in 192:
+		world.advance(GocchaExplore.TICK_USEC)
+		out.append(world.snapshot().player.velocity)
+	var full := out.find(Vector2(0, 2.4))
+	return out if full >= 0 and full <= AT_FULL_SPEED and out[-1] == Vector2.ZERO else ([] as Array[Vector2])
 
 
 func _fence_pacing() -> String:
@@ -735,6 +770,9 @@ func _fence_pacing() -> String:
 	rng.seed = 2112
 	var cases := 0
 	var samples := 0
+	var paces := _paces_to_the_fence()
+	if paces.is_empty():
+		return "not at full speed within %d ticks, or not stopped by the fence" % AT_FULL_SPEED
 	for hz in [30, 35, 38, 67, 99, 0]:
 		var world := GocchaExplore.frontier(SEED)
 		var clock := FrameClock.new()
@@ -750,11 +788,8 @@ func _fence_pacing() -> String:
 			if view.tick != clock.sent / GocchaExplore.TICK_USEC:
 				return "unexpected tick at %d Hz frame %d" % [hz, frame]
 			var ticks: int = view.tick - start
-			# 3.1796875 m to the fence: 84 full ticks, then 1.9 m/s for one tick.
-			var expected := Vector2.ZERO
-			if frame >= idle and ticks > 0 and ticks <= 85:
-				expected = Vector2(0, 1.9 if ticks == 85 else 2.4)
-			if view.player.velocity != expected:
+			var expected := paces[ticks if frame >= idle else 0]
+			if not view.player.velocity.is_equal_approx(expected):
 				return "%d Hz seed 2112 frame %d tick %d: %s" % [hz, frame, ticks, view.player]
 			samples += 1
 			if ticks >= 128:
@@ -785,7 +820,7 @@ func _seeded_region() -> String:
 				if _keys(entity) != ENTITY_KEYS:
 					return "private details on silhouette"
 				landmark = true
-			if entity.get("site_role") == "building" and entity.has("building_role"):
+			if entity.visible and entity.get("site_role") == "building" and entity.has("building_role"):
 				building = true
 		if not building or not landmark:
 			return "missing town or landmark in radius %s" % radius

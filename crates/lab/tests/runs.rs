@@ -72,7 +72,7 @@ fn resumed<P: Policy>(
         appraisal: Some(&tables.appraisal),
         combat: Some(&tables.combat.table),
         vitals: Some(&tables.vitals),
-        layouts: Some(&tables.layouts),
+        dungeons: Some(tables.dungeons()),
     };
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("journey");
@@ -104,6 +104,47 @@ fn same(one: &Record, other: &Record) -> Result<(), String> {
     }
     let alike = one.outcome == other.outcome;
     alike.then_some(()).ok_or_else(|| "outcome".into())
+}
+
+/// What a run was told and did in each tick, apart from the numbers things have for the traveller,
+/// from the order of the rows and from what people wear, which follow the numbers.
+fn apart_from_numbers(run: &Record) -> Vec<Vec<String>> {
+    fn blank(told: &impl std::fmt::Debug) -> String {
+        let mut text = format!("{told:?}");
+        for mark in ["ObservedId(", "observed_id: ", "observed_id: Some("] {
+            let mut parts = text.split(mark);
+            let first = parts.next().unwrap().to_owned();
+            text = parts.fold(first, |text, part| {
+                text + mark + part.trim_start_matches(|c: char| c.is_ascii_digit())
+            });
+        }
+        text
+    }
+    let tick = |Tick {
+                    frame,
+                    vitals,
+                    land,
+                }: &Tick| {
+        let (o, did) = (
+            &frame.seen.objects,
+            (&frame.asked, &frame.sent, &frame.events),
+        );
+        let mut rows: Vec<_> = o.combatants.iter().map(blank).collect();
+        rows.extend(o.items.iter().map(blank));
+        rows.extend(o.residents.iter().map(|person| {
+            let mut person = person.clone();
+            person.look = None;
+            blank(&person)
+        }));
+        rows.extend(o.chests.iter().map(blank));
+        rows.extend(o.sacks.iter().map(blank));
+        rows.extend(o.carts.iter().map(blank));
+        rows.extend(o.bag.items.iter().map(blank));
+        rows.sort_unstable();
+        rows.push(blank(&(&frame.seen.character, vitals, land, did)));
+        rows
+    };
+    run.ticks.iter().map(tick).collect()
 }
 
 /// For two runs that start alike but for what the traveller cannot see. As long
@@ -155,13 +196,13 @@ fn armed(mut world: World, tables: &Tables) -> World {
 }
 
 /// The tables with an iron sword to depart with and a beetle of this armour and this health. The
-/// shipped one wears nothing over a shell that is as much harder.
+/// shipped one wears nothing over a shell that is as much thicker.
 fn tables(armor: &str, hp: u32) -> Tables {
     let beetle = |field, value| Edit::new(Kind::Enemy, Some("iron_beetle"), field, value);
     let gear = json!({"item": "scale_armor", "material": armor});
     let rows = Rows {
         items: vec![
-            beetle("/innate_protection_points", json!(26)),
+            beetle("/layers/0/depth_hundredths_mm", json!(63)),
             beetle("/gear", gear),
         ],
         ..Rows::default()
@@ -245,7 +286,8 @@ fn the_same_start_gives_the_same_run_and_a_difference_is_found() {
 
 /// The sweep starts from a shorter departure, whose floors the game's own save
 /// refuses in the regions 13, 14, 21, 23, 29, 43 and 52. A real journey starts
-/// by [`stage::expedition`], and is the same fight before and after the load.
+/// by [`stage::expedition`], which numbers things in another order. It is the same fight, and
+/// the same to the number before and after the load.
 #[test]
 fn a_fight_goes_on_as_measured_after_a_save_of_the_real_journey() {
     std::thread::scope(|scope| {
@@ -257,9 +299,15 @@ fn a_fight_goes_on_as_measured_after_a_save_of_the_real_journey() {
                 for (at, style) in Style::ALL.into_iter().enumerate() {
                     let fight = || fight(style, HANDS[1 + at]);
                     let measured = record(staged.clone(), fight());
-                    let cut = measured.ticks.len() * (1 + at) / 3;
+                    let real = record(game.clone(), fight());
+                    let [one, other] = [&measured, &real].map(apart_from_numbers);
+                    let parted = one.iter().zip(&other).position(|(one, other)| one != other);
+                    assert_eq!(parted, None, "region {region}, {style:?}");
+                    assert_eq!(one.len(), other.len());
+                    assert_eq!(measured.outcome, real.outcome);
+                    let cut = real.ticks.len() * (1 + at) / 3;
                     let again = resumed(game.clone(), fight(), cut, &tables, |world| world);
-                    let found = same(&measured, &again.unwrap());
+                    let found = same(&real, &again.unwrap());
                     assert_eq!(found, Ok(()), "region {region}, {style:?}, cut at {cut}");
                 }
             });
@@ -350,8 +398,9 @@ impl Policy for Cheater {
     }
 }
 
-/// Every policy there is, against enemies that differ in their health alone,
-/// their armour alone and both.
+/// Every policy there is, against enemies that differ in their health alone, their armour alone and
+/// both. How much of a blow came through is told of each one that lands, so the armour stays hidden
+/// up to the first of them, and the health until the weaker one falls.
 #[test]
 fn hidden_health_and_armour_never_reach_a_policy() {
     let enemies = [("iron", 28), ("iron", 60), ("mithril", 28), ("mithril", 60)];
@@ -362,14 +411,15 @@ fn hidden_health_and_armour_never_reach_a_policy() {
                 .clone()
                 .map(|world| record(world, fight(style, hands)));
             for (i, one) in runs.iter().enumerate() {
-                for other in &runs[i + 1..] {
+                for (j, other) in runs.iter().enumerate().skip(i + 1) {
                     let held = blind(one, other).unwrap();
-                    // Both had struck twice before anything told them apart.
+                    let alike = enemies[i].0 == enemies[j].0;
+                    // Both had struck before anything told them apart.
                     let struck = |tick: &&Tick| {
                         let mut sent = tick.frame.sent.iter().flatten();
                         sent.any(|order| matches!(order, Order::Command(Command::Attack(_))))
                     };
-                    assert!(one.ticks[..held].iter().filter(struck).count() >= 2);
+                    assert!(one.ticks[..held].iter().filter(struck).count() > usize::from(alike));
                 }
             }
             // The weaker one falls first, and only then may they part.

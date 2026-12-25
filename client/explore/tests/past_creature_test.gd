@@ -1,7 +1,7 @@
 extends SceneTree
-## The road from the start of a normal new game to the light, with the living beetle on it.
-## Holding on straight ahead is stopped by its body and struck; stepping aside gets past it.
-## A click up the road past it ends against its body, and the next clicks, aside and back, are
+## The way from the start of a normal new game past the living beetle beside the road.
+## Holding on straight at it is stopped by its body and struck; stepping aside gets past it.
+## A click on the ground past it ends against its body, and the next clicks, aside and back, are
 ## obeyed at once: no order is left over and nothing attacks by itself.
 ## The stairs journeys walk the same road with past_creature.gd.
 
@@ -15,7 +15,10 @@ const STEP := 0.04
 
 var drive: Driver
 var saves := DirAccess.create_temp("past_creature")
-var _light := Vector2.INF
+## On the line from the start through where the beetle waits, and how far past it, in metres.
+var _beyond := Vector2.INF
+const BEYOND := 2.0
+var _last := {}
 
 
 func _initialize() -> void:
@@ -41,27 +44,32 @@ func _finish() -> void:
 	await drive.dispose()
 
 
+## As last seen: a gatepost hides it for a moment on the way to it.
 func _beetle() -> Dictionary:
 	var rows: Array = drive.view.port.objects.combatants
-	return rows[1] if rows.size() == 2 else {}
+	if rows.size() == 2:
+		_last = rows[1]
+	return _last
 
 
 func _straight_on_is_stopped_and_struck() -> String:
 	var port: RefCounted = drive.view.port
 	var start := drive.here()
 	var hp: int = port.objects.combatants[0].hp
-	var marker: Vector3 = port.landmark_point()
-	if not marker.is_finite() or _beetle().is_empty():
-		return "expected the light and one living creature in view"
-	_light = Vector2(start.x, marker.z + 4.0)
+	if _beetle().is_empty():
+		return "expected one living creature in view"
+	var line := (Vector2(_beetle().position) / UNIT - start).normalized()
+	_beyond = Vector2(_beetle().position) / UNIT + line * BEYOND
 	var nearest := [INF]
-	var failed := drive.walk_to(_light, func() -> String:
+	var failed := drive.walk_to(_beyond, func() -> String:
 		nearest[0] = minf(nearest[0], drive.here().distance_to(Vector2(_beetle().position) / UNIT))
 		return "")
 	if not failed.begins_with("stuck"):
 		return "walked straight on past a living creature, ended at %s: %s" % [drive.here(), failed]
 	var foe := Vector2(_beetle().position) / UNIT
-	if not (start.y > drive.here().y and drive.here().y > foe.y and foe.y > _light.y):
+	var along := func(at: Vector2) -> float: return (at - start).dot(line)
+	if not (0.0 < along.call(drive.here()) and along.call(drive.here()) < along.call(foe) \
+			and along.call(foe) < along.call(_beyond)):
 		return "not stopped in front of the creature: at %s, it at %s" % [drive.here(), foe]
 	if nearest[0] < BODIES - STEP or nearest[0] > BODIES + STEP:
 		return "stopped %.3f m from the creature" % nearest[0]
@@ -74,8 +82,8 @@ func _straight_on_is_stopped_and_struck() -> String:
 ## From right before its body, where the case above was stopped.
 func _stepping_aside_still_gets_past() -> String:
 	var hp: int = drive.view.port.objects.combatants[0].hp
-	var failed := PastCreature.pass_by(drive, _beetle(), _light)
-	if failed != "" or drive.here().distance_to(_light) > Driver.ARRIVE:
+	var failed := PastCreature.pass_by(drive, _beetle(), _beyond)
+	if failed != "" or drive.here().distance_to(_beyond) > Driver.ARRIVE:
 		return "could not get past the creature: at %s %s" % [drive.here(), failed]
 	var now: int = drive.view.port.objects.combatants[0].hp
 	if now < hp:
@@ -83,10 +91,11 @@ func _stepping_aside_still_gets_past() -> String:
 	return ""
 
 
-## On a fresh game: one click on the road beyond the creature, then at once one aside and one
+## On a fresh game: one click on the ground beyond the creature, then at once one aside and one
 ## back towards the start.
 func _a_click_past_it_ends_and_the_next_clicks_are_obeyed() -> String:
 	await drive.dispose()
+	_last = {}
 	var view: Node3D = load(Driver.SCENE).instantiate()
 	root.add_child(view)
 	view.set_process(false)
@@ -96,18 +105,19 @@ func _a_click_past_it_ends_and_the_next_clicks_are_obeyed() -> String:
 	var start := drive.here()
 	var since: int = port.snapshot.tick
 	var foe := Vector2(_beetle().position) / UNIT
-	var failed := _order(Vector2(start.x, foe.y - 1.5), "unreachable")
+	var line := (foe - start).normalized()
+	var failed := _order(foe + line * BEYOND, "unreachable")
 	if failed != "":
 		return "past it: " + failed
 	foe = Vector2(_beetle().position) / UNIT
 	var apart := drive.here().distance_to(foe)
-	if not (drive.here().y > foe.y) or apart < BODIES - STEP or apart > BODIES + STEP:
+	if (foe - drive.here()).dot(line) <= 0.0 or apart < BODIES - STEP or apart > BODIES + STEP:
 		return "the click past it ended at %s, %.3f m from it at %s" % [drive.here(), apart, foe]
 	var stopped := drive.here()
 	# Back along the way it came, short of the supplies at the start: a click on those is an
 	# order to pick them up, not to walk.
 	var back := start + (stopped - start).normalized() * 1.5
-	for to: Vector2 in [stopped + Vector2.RIGHT * 1.5, back]:
+	for to: Vector2 in [stopped + line.orthogonal() * 1.5, back]:
 		failed = _order(to, "reached")
 		if failed != "":
 			return "after stopping before it, to %s: %s" % [to, failed]

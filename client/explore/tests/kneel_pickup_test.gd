@@ -614,14 +614,15 @@ func _pose() -> Array:
 	return pose
 
 
-## The frames of a windup and a blow taken, begun in the middle of a kneel or standing.
-func _fight(kneel: bool) -> Dictionary:
+## The frames of a windup and a blow taken, begun in the middle of a kneel or standing, or `after`
+## so many frames.
+func _fight(kneel: bool, after := 18) -> Dictionary:
 	await _open(func() -> void: field.things = {HERB: _thing("薬草", START + NEAR)})
 	var world := field as Brawl
 	var marker: Node3D = _objects().shown(HERB)
 	if kneel:
 		drive.tap(KEY_G)
-	for i in 18:
+	for i in after:
 		_step()
 	var told := {"carried": kneel and _kneeling() and _rising() == [marker] and marker.global_position.y > 0.2, "poses": [],
 		"marker": marker, "tick": world._tick, "before": _pose(), "carried_clip": _hero().observe().clip}
@@ -650,13 +651,7 @@ func _a_blow_owns_the_body() -> String:
 				knelt.get("stale", "no stale clip"), knelt.get("rising", false)]
 	if plain.clip == knelt.carried_clip or plain.clip != knelt.clip or plain.poses[0] == knelt.before:
 		return "no windup was shown: %s standing, %s from the kneel" % [plain.clip, knelt.clip]
-	var furthest := 0.0
-	for frame in plain.poses.size():
-		for bone in plain.poses[frame].size():
-			var a: Transform3D = plain.poses[frame][bone]
-			var b: Transform3D = knelt.poses[frame][bone]
-			furthest = maxf(furthest, maxf(a.origin.distance_to(b.origin), maxf(a.basis.x.distance_to(b.basis.x),
-					maxf(a.basis.y.distance_to(b.basis.y), a.basis.z.distance_to(b.basis.z)))))
+	var furthest := _furthest(plain.poses, knelt.poses)
 	print("a windup (%s) and a blow from the middle of a kneel: %d frames, %d bones, furthest from the body that never knelt %.6f" % [
 			knelt.clip, plain.poses.size(), plain.poses[0].size() - 1, furthest])
 	if furthest > 0.0001:
@@ -665,7 +660,34 @@ func _a_blow_owns_the_body() -> String:
 		_step()
 	if is_instance_valid(knelt.marker) or _sent("pick_up").size() != 1:
 		return "the thing never rose, or was taken again: %s" % [_sent("pick_up")]
-	return _over()
+	var failure := _over()
+	if failure != "":
+		return failure
+	# Nor does it as it goes down, as it gets up, and later, when it still faces the thing, which the
+	# world never had it do.
+	for after: int in [1, 4, 12, 30, 37, 38, 39, 40, 60]:
+		plain = await _fight(false, after)
+		knelt = await _fight(true, after)
+		var faced := absf(angle_difference(plain.before[0].basis.get_euler().y, knelt.before[0].basis.get_euler().y))
+		furthest = _furthest(plain.poses, knelt.poses)
+		print("%d frames after G, %.2f round to the thing: %.6f" % [after, faced, furthest])
+		if furthest > 0.0001 or knelt.has("stale"):
+			return "%d frames after G the kneel left its pose in the fight: %.5f, %s" % [after, furthest, knelt.get("stale", "no stale clip")]
+		if after == 60 and faced < 0.5:
+			return "it only turned by %.2f to the thing" % faced
+	return ""
+
+
+## How far any bone is in one of two rows of poses from where it is in the other.
+static func _furthest(these: Array, those: Array) -> float:
+	var furthest := 0.0
+	for frame in these.size():
+		for bone in these[frame].size():
+			var a: Transform3D = these[frame][bone]
+			var b: Transform3D = those[frame][bone]
+			furthest = maxf(furthest, maxf(a.origin.distance_to(b.origin), maxf(a.basis.x.distance_to(b.basis.x),
+					maxf(a.basis.y.distance_to(b.basis.y), a.basis.z.distance_to(b.basis.z)))))
+	return furthest
 
 
 ## Stairs taken while the thing is in the hand: the scene frees every rising body, this one

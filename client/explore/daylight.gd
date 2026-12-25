@@ -11,6 +11,7 @@ extends WorldEnvironment
 ## east, stands in the south and sets in the west, at v1's heights.
 
 const MIST := preload("res://explore/mist.gdshader")
+const FreeCamera := preload("res://explore/free_camera.gd")
 
 ## v1 presets: ambient, sun, lamp (v1 `player`), exposure and AgX white are its values. `sky` is
 ## the darker and the paler mist in linear light, `glow` the light low in the sky on the sun's
@@ -84,6 +85,8 @@ const PATH := [
 ]
 ## v1's dungeon light, fixed: it is no sun and follows no clock.
 const BELOW_FROM := [35.0, 56.0, 1.0]
+## The share of their reach over which shadows fade at the normal distance, as the engine has it.
+const FADE := 0.2
 const MINUTES_PER_DAY := 24 * 60
 ## Shown when the world publishes no valid time.
 const UNTIMED := 12 * 60
@@ -95,9 +98,11 @@ var sun := DirectionalLight3D.new()
 var lamp := OmniLight3D.new()
 var minute := -1
 var below := false
-## The tone of remembered things in this light, for whoever draws them.
-var memory := Color()
+## The look now shown, for whoever draws remembered things.
+var shown := {}
 var _sky := ShaderMaterial.new()
+var _eye: FreeCamera
+var _reach := 32.0
 
 
 func _init() -> void:
@@ -112,7 +117,9 @@ func _init() -> void:
 	environment.tonemap_agx_contrast = 1.3
 	environment.ssao_enabled = true
 	environment.ssao_radius = 0.46
-	environment.ssao_intensity = 1.65
+	# Measured on the birch of res://plants: at this no gap between its fine leaves turns fully black.
+	# This renderer looks at twelve points about a pixel and does not blur, and darkens by twice this.
+	environment.ssao_intensity = 1.0
 	environment.glow_enabled = true
 	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	environment.glow_hdr_threshold = 1.25
@@ -124,17 +131,41 @@ func _init() -> void:
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 1.4
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 32.0
+	sun.directional_shadow_max_distance = _reach
 
 	lamp.name = "Lamp"
 	lamp.position.y = LAMP_HEIGHT
 	lamp.omni_attenuation = 1.4
 
 
-## Takes the newest observation. Work is done only when the published minute or floor changes.
+## Draws shadows up to `reach` [m] from `eye` where it stands at its normal distance or nearer, or
+## none at 0. The sun counts as a light with shadows even then and only loses what casts them: this
+## renderer adds the light of such a sun to the picture in sRGB and that of any other in linear
+## light, which comes out darker, by another share at every pixel.
+func cast_shadows(reach: float, eye: FreeCamera) -> void:
+	_reach = reach
+	_eye = eye
+	sun.shadow_caster_mask = 0xffffffff if reach > 0.0 else 0
+	_follow_eye()
+
+
+## Pulled back farther, the eye takes its shadows along: they begin to fade as far behind what it
+## looks at as they do at the normal distance, and fade over the same few metres. Nearer they stay
+## as they are, so none gets coarser.
+func _follow_eye() -> void:
+	if _eye == null:
+		return
+	var reach := _reach + maxf(_eye.distance - FreeCamera.QUARTER_DISTANCE, 0.0)
+	sun.directional_shadow_max_distance = reach
+	sun.directional_shadow_fade_start = 1.0 - FADE * _reach / reach if reach > 0.0 else 1.0
+
+
+## Takes the newest observation. The shadows follow the view every time; the light is worked out only
+## when the published minute or floor changes.
 func refresh(port: RefCounted) -> void:
+	_follow_eye()
 	var now := minute_of(port.snapshot)
-	var under: bool = port.stairs.return_at != null
+	var under: bool = port.is_below()
 	if now == minute and under == below:
 		return
 	minute = now
@@ -159,19 +190,19 @@ static func minute_of(snapshot: Dictionary) -> int:
 static func look(at: int, under: bool) -> Dictionary:
 	if under:
 		return LOOKS.dungeon.merged({"from": BELOW_FROM})
-	var hours := _span(HOURS, at)
+	var hours := span(HOURS, at)
 	var before: Dictionary = LOOKS[hours[0][1]]
 	var after: Dictionary = LOOKS[hours[1][1]]
 	var mixed := {}
 	for key: String in before:
 		mixed[key] = _mix(before[key], after[key], hours[2])
-	var path := _span(PATH, at)
+	var path := span(PATH, at)
 	mixed.from = _mix(path[0].slice(1), path[1].slice(1), path[2])
 	return mixed
 
 
 ## The entries of `table` around a minute of the day, and how far it is between them.
-static func _span(table: Array, at: int) -> Array:
+static func span(table: Array, at: int) -> Array:
 	var time := posmod(at, MINUTES_PER_DAY)
 	var i := 1
 	while table[i][0] <= time:
@@ -185,7 +216,8 @@ static func _mix(a: Variant, b: Variant, weight: float) -> Variant:
 	return lerp(a, b, weight)
 
 
-func _apply(shown: Dictionary) -> void:
+func _apply(now: Dictionary) -> void:
+	shown = now
 	environment.background_mode = Environment.BG_COLOR if below else Environment.BG_SKY
 	environment.background_color = shown.haze
 	environment.ambient_light_color = shown.ambient
@@ -193,7 +225,6 @@ func _apply(shown: Dictionary) -> void:
 	environment.tonemap_exposure = shown.exposure
 	environment.tonemap_agx_white = shown.white
 	environment.fog_light_color = shown.haze
-	memory = shown.memory
 	sun.light_color = shown.sun
 	sun.light_energy = shown.sun_energy
 	sun.rotation_degrees = Vector3(-shown.from[1], shown.from[0], 0.0)

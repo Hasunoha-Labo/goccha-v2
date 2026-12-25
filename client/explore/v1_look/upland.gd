@@ -5,21 +5,18 @@ const CUT := [Vector2(0, 0.32), Vector2(0.29, 0), Vector2(0.87, 0), Vector2(1, 0
 	Vector2(1, 0.59), Vector2(0.63, 1), Vector2(0, 1)]
 
 
-## `low` keeps the foot of the rock and drops its height to v1's 0.29, for rock that stands
-## in front of what has to be seen.
-static func ridge(variant: int, low := false) -> ArrayMesh:
+static func ridge(variant: int) -> ArrayMesh:
 	var b := Blocks.new()
-	var rise := 0.29 if low else 1.0
 	var split := variant * 4 - 5
 	var peak := 29 + variant * 2
-	var rake := Vector2(0.17 + variant * 0.03, -0.32) * rise
+	var rake := Vector2(0.17 + variant * 0.03, -0.32)
 	var base := Color("696257").darkened(0.04 * variant)
-	shard(b, Rect2(-16, -16, 32, 32), 9 * rise, rake * 0.5, base.darkened(0.18))
-	shard(b, Rect2(-16, -12, 17 + split, 25), (peak - 5) * rise, rake, base)
-	shard(b, Rect2(-14, -11, 13 + split, 19), peak * rise, rake, base.lightened(0.04))
-	shard(b, Rect2(split, -13, 15 - split, 22), (24 - split) * rise, rake, base.darkened(0.08))
-	shard(b, Rect2(-9, 7, 21, 9), (16 + split) * rise, rake, base.darkened(0.12))
-	shard(b, Rect2(5, -15, 11, 8), 13 * rise, rake, base)
+	shard(b, Rect2(-16, -16, 32, 32), 9, rake * 0.5, base.darkened(0.18))
+	shard(b, Rect2(-16, -12, 17 + split, 25), peak - 5, rake, base)
+	shard(b, Rect2(-14, -11, 13 + split, 19), peak, rake, base.lightened(0.04))
+	shard(b, Rect2(split, -13, 15 - split, 22), 24 - split, rake, base.darkened(0.08))
+	shard(b, Rect2(-9, 7, 21, 9), 16 + split, rake, base.darkened(0.12))
+	shard(b, Rect2(5, -15, 11, 8), 13, rake, base)
 	return b.mesh()
 
 

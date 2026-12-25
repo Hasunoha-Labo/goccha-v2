@@ -1,5 +1,6 @@
 //! What a shop asks and pays, and what one begins with.
 use crate::departure::Good;
+use crate::material::Tier;
 use crate::{Bounded, Definition, Fault, Key, Permille, Version};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
@@ -19,7 +20,7 @@ pub type Funds = Bounded<0, 1_000_000_000>;
 pub struct Prices {
     #[serde(rename = "$schema")]
     pub schema: PricesLink,
-    pub version: Version<3>,
+    pub version: Version<5>,
     /// Of a piece's worth, what the shop asks for it. No less than it pays, or buying and
     /// selling back would earn money.
     pub shop_asks_permille: Permille,
@@ -34,12 +35,12 @@ pub struct Prices {
     pub unidentified_permille: Permille,
     /// Every item of `items.json`, once.
     pub items: Vec<ItemWorth>,
-    /// Every material in circulation, once. A tier for which the pricing rule of #124 has no
-    /// number, 4 and 5 so far, is left out on purpose: no shop deals in an identified piece of
-    /// it, and a trade of one is refused as `not_traded`.
-    pub materials: Vec<MaterialWorth>,
-    /// Every loose find the world makes without a record in `items.json`, once.
-    pub finds: Vec<FindWorth>,
+    /// What gear is compared with to say what it is good for.
+    pub measure: Measure,
+    /// Every tier in circulation, once. One that the pricing rule of #124 has no number for, 4 and 5
+    /// so far, is left out on purpose: no shop deals in an identified piece of it, and a trade of
+    /// one is refused as `not_traded`.
+    pub tiers: Vec<TierWorth>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,30 +55,31 @@ pub enum PricesLink {
 #[serde(deny_unknown_fields)]
 pub struct ItemWorth {
     pub item: Key,
-    /// Of one piece, and of iron if it is a weapon or armor: what an identified one is worth then
-    /// follows from `materials`. `null` for what no shop deals in.
+    /// Of one piece, and of the material of `measure` if it is a weapon or armor: what an identified
+    /// one of another is worth follows from what it is good for beside that one, how rare it is and
+    /// the `value` of its material. `null` for what no shop deals in.
     pub worth_money: Option<Money>,
 }
 
-/// What a weapon and an armor are worth for their material, in thousandths of the same piece of
-/// iron. Two numbers, as a material can be good for the one and poor for the other.
+/// How good a weapon is: how fast it hurts this creature and how much it hurts it before it breaks.
+/// How good an armor is: how much of this creature's blows it takes before it breaks.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
-pub struct MaterialWorth {
+pub struct Measure {
+    /// The material of a piece that is worth its `worth_money`.
     pub material: Key,
-    pub weapon_permille: Permille,
-    pub armor_permille: Permille,
+    pub enemy: Key,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
-pub struct FindWorth {
-    /// The key of its picture.
-    pub find: Key,
-    /// Of one piece, whatever it is made of. `null` for what no shop deals in.
-    pub worth_money: Option<Money>,
+pub struct TierWorth {
+    pub tier: Tier,
+    /// How many times what it is good for a piece is worth for being this rare. A piece less good
+    /// than the measure has a part of it that is as much smaller.
+    pub scarcity_permille: Permille,
 }
 
 /// The shop as a journey begins. The journey then carries what became of it.
@@ -122,13 +124,15 @@ impl Definition for Prices {
             return Err(Fault::new("worn_out_permille", reason));
         }
         once("items", "item", self.items.iter().map(|w| &w.item))?;
-        let materials = self.materials.iter().map(|w| &w.material);
-        once("materials", "material", materials)?;
-        once("finds", "find", self.finds.iter().map(|w| &w.find))
+        once("tiers", "tier", self.tiers.iter().map(|w| &w.tier))
     }
 }
 
-fn once<'a>(list: &str, field: &str, mut keys: impl Iterator<Item = &'a Key>) -> Result<(), Fault> {
+fn once<'a, T: Ord + 'a>(
+    list: &str,
+    field: &str,
+    mut keys: impl Iterator<Item = &'a T>,
+) -> Result<(), Fault> {
     let mut known = BTreeSet::new();
     match keys.position(|key| !known.insert(key)) {
         Some(i) => Err(Fault::new(format!("{list}[{i}].{field}"), "given twice")),
@@ -140,18 +144,16 @@ impl Prices {
     /// The values alone, in an order that does not depend on the file's.
     pub(crate) fn named(&self) -> impl Serialize + '_ {
         let mut items: Vec<_> = self.items.iter().collect();
-        let mut materials: Vec<_> = self.materials.iter().collect();
-        let mut finds: Vec<_> = self.finds.iter().collect();
+        let mut tiers: Vec<_> = self.tiers.iter().collect();
         items.sort_by_key(|w| &w.item);
-        materials.sort_by_key(|w| &w.material);
-        finds.sort_by_key(|w| &w.find);
+        tiers.sort_by_key(|w| w.tier);
         let ratios = (
             self.shop_asks_permille,
             self.shop_pays_permille,
             self.worn_out_permille,
             self.unidentified_permille,
         );
-        (ratios, items, materials, finds)
+        (ratios, items, &self.measure, tiers)
     }
 }
 

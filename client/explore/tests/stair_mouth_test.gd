@@ -1,6 +1,6 @@
 extends SceneTree
-## A stair mouth opens the drawn ground only while the land holds a perceived entrance there,
-## through every rebuild of the chunk, and feet stand on the steps drawn, on flat and sloping
+## A stair mouth or a shaft opens the drawn ground only while the land holds a perceived one there, or one
+## that dissolves in or out under a lid of that ground, through every rebuild of the chunk, and feet stand on the steps drawn, on flat and sloping
 ## cells. Read from the drawn meshes.
 
 const Kit := preload("res://explore/v1_look/kit.gd")
@@ -8,19 +8,24 @@ const TerrainView := preload("res://explore/terrain_view.gd")
 const LandView := preload("res://explore/land_view.gd")
 const StairView := preload("res://explore/stair_view.gd")
 const Landmarks := preload("res://explore/v1_look/landmarks.gd")
+const OwnLook := preload("res://explore/see_through/own_look.gd")
 const DrawnGround := preload("res://explore/tests/drawn_ground.gd")
 const Runner := preload("res://explore/tests/case_runner.gd")
 const STEP := 0.3
 const MOUTH := Vector2i(10, 12)
 ## North-west, north-east, south-west, south-east, in height steps: the east side is higher.
 const SLOPE := Vector4i(2, 4, 2, 4)
+## What leaves the ground of its cell open. Feet go down an entrance and into a cave, and stay on
+## a shaft's boards.
+const OPEN := ["entrance", "cave_mouth", "shaft"]
 
 
 ## Land 128 cells square, level at 2 steps except the mouth's east corners.
 class Land:
 	extends RefCounted
-	var stairs := {"available": false, "return_at": null}
+	var stairs := {"available": false, "return_at": null, "place": "", "ways": []}
 	var snapshot := {"entities": []}
+	var tree_at := Vector2i(-1, -1)
 
 	func area_size() -> Vector2i:
 		return Vector2i(128, 128)
@@ -43,9 +48,12 @@ class Land:
 		ground.resize(area.size.x * area.size.y)
 		var natural := PackedByteArray()
 		natural.resize(area.size.x * area.size.y)
+		if area.has_point(tree_at):
+			var local := tree_at - area.position
+			natural[local.y * area.size.x + local.x] = 1
 		return {"origin": area.position, "size": area.size, "heights": heights, "ground": ground,
 				"ground_names": PackedStringArray(["stone"]), "natural": natural,
-				"natural_names": PackedStringArray([""])}
+				"natural_names": PackedStringArray(["", "tree"])}
 
 
 var _land := Land.new()
@@ -59,7 +67,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	await process_frame
-	Runner.run(self, [_sloped_walls, _opens_and_closes, _survives_chunk_rebuild, _return_flight_feet],
+	Runner.run(self, [_sloped_walls, _opens_and_closes, _never_a_hole, _survives_chunk_rebuild, _return_flight_feet, _lid_keeps_fine_plant_look],
 			_finish, func(n: int) -> String: return "stair mouth: %d cases" % n)
 
 
@@ -96,8 +104,9 @@ static func _entry(feature: String) -> Dictionary:
 	return {"feature": feature, "corners": SLOPE, "visible": true, "ground": "stone"}
 
 
+## In the middle of `cell`: a cave leaves some of it at the borders.
 func _ground_drawn(cell: Vector2i) -> bool:
-	return not DrawnGround.triangles(_terrain, cell).is_empty()
+	return DrawnGround.height(_terrain, _centre(cell)) != INF
 
 
 ## On the sloping cell the frame lies on the lowest corner; walls of the flight's dark stone
@@ -149,36 +158,83 @@ func _opens_and_closes() -> String:
 	var drawn := _carried(DrawnGround.upward_faces(node), feet)
 	if absf(drawn - feet.y) > 0.002 or feet.y > 2 * STEP - 0.1:
 		return "in the mouth the feet are at %.3f, the flight drawn at %.3f" % [feet.y, drawn]
-	land.apply({MOUTH: _entry("house")})
-	if not _ground_drawn(MOUTH):
-		return "the ground stayed open once a house was reported there"
-	if not is_equal_approx(land.on_ground(_centre(MOUTH), Vector3.INF).y, _terrain.height(_centre(MOUTH))):
-		return "feet still go down a flight that is gone"
-	# Seen afresh, the entrance dissolves in over the drawn ground, which opens only once it is
-	# fully drawn: never a hole through the land.
-	land.apply({MOUTH: _entry("entrance")})
-	land.advance(LandView.REVEAL * 0.5)
-	if not _ground_drawn(MOUTH):
-		return "the ground opened while the entrance was still dissolving in"
-	if not is_equal_approx(land.on_ground(_centre(MOUTH), Vector3.INF).y, _terrain.height(_centre(MOUTH))):
-		return "feet go down a flight not yet drawn"
-	land.advance(LandView.REVEAL * 0.6)
-	if _ground_drawn(MOUTH):
-		return "the ground stayed shut once the entrance was fully drawn"
-	land.apply({MOUTH: _entry("")})
-	if not _ground_drawn(MOUTH):
-		return "the ground stayed open once the entrance was reported gone"
-	# Reported gone while still dissolving in, it never opens the ground.
-	land.advance(LandView.REVEAL * 2)
-	land.apply({MOUTH: _entry("entrance")})
-	land.advance(LandView.REVEAL * 0.5)
-	land.apply({MOUTH: _entry("")})
-	land.advance(LandView.REVEAL * 2)
-	if not _ground_drawn(MOUTH):
-		return "an entrance reported gone while dissolving in opened the ground"
+	# Another thing there, or nothing, and the entrance again: each dissolves, and the ground with it.
+	for feature: String in ["house", "entrance", "", "shaft", "house", "cave_mouth", "", "entrance"]:
+		var opens := feature in OPEN
+		land.apply({MOUTH: _entry(feature)})
+		land.advance(LandView.REVEAL * 0.5)
+		var failed := _closed_over()
+		if failed != "":
+			return "halfway to \"%s\" %s" % [feature, failed]
+		if _lid() == null:
+			return "the ground did not dissolve halfway to \"%s\"" % feature
+		if not is_equal_approx(land.on_ground(_centre(MOUTH), Vector3.INF).y, _terrain.height(_centre(MOUTH))):
+			return "feet go down a flight that is not whole, halfway to \"%s\"" % feature
+		land.advance(LandView.REVEAL * 0.6)
+		if _ground_drawn(MOUTH) == opens or _lid() != null:
+			return "the ground is not settled once \"%s\" is fully drawn" % feature
+		if (land.on_ground(_centre(MOUTH), Vector3.INF).y < _terrain.height(_centre(MOUTH)) - 0.1) != (feature in ["entrance", "cave_mouth"]):
+			return "feet do not stand on what is drawn for \"%s\"" % feature
+	return ""
+
+
+## Whatever is reported there and whenever, in every frame the ground is drawn or its lid and
+## what opens it share out the cell, and once nothing changes only an entrance or a shaft leaves it open.
+func _never_a_hole() -> String:
+	var land := _land_view()
+	var random := RandomNumberGenerator.new()
+	random.seed = 60
+	var lids := 0
+	for run in 200:
+		var told := []
+		for change in 4:
+			var entry := _entry(["entrance", "cave_mouth", "shaft", "house", "tower", ""][random.randi() % 6])
+			entry.visible = random.randf() < 0.7
+			told.append(entry.feature)
+			land.apply({MOUTH: entry})
+			for i in random.randi_range(1, 4):
+				land.advance(LandView.REVEAL * random.randf_range(0.02, 0.4))
+				var failed := _closed_over()
+				if failed != "":
+					return "after %s %s" % [told, failed]
+				lids += int(_lid() != null)
+		land.advance(LandView.REVEAL * 3)
+		if _ground_drawn(MOUTH) == (told.back() in OPEN) or _lid() != null:
+			return "after %s the ground is not settled" % [told]
+	if lids < 200:
+		return "only %d frames had a lid" % lids
 	land.apply({MOUTH: _entry("entrance")})
 	land.advance(LandView.REVEAL * 1.1)
 	return ""
+
+
+func _lid() -> Node3D:
+	return _terrain.get_node_or_null("Lid_%d_%d" % [MOUTH.x, MOUTH.y])
+
+
+## Whether nothing behind the land shows at the mouth, or what is wrong.
+func _closed_over() -> String:
+	var lid := _lid()
+	if _ground_drawn(MOUTH):
+		return "" if lid == null else "a lid lies on ground that is drawn"
+	var node := _land_view().get_node_or_null("Cell_%d_%d" % [MOUTH.x, MOUTH.y]) as MeshInstance3D
+	if node == null:
+		return "the ground is open and nothing stands there"
+	var mouths := OPEN.map(func(feature: String) -> AABB: return Kit.feature_mesh(_entry(feature), LandView.variant(MOUTH), STEP).get_aabb())
+	var covers := []
+	for part: MeshInstance3D in [node] + node.find_children("*", "MeshInstance3D", false, false):
+		if part.mesh == null or part.mesh.get_aabb() not in mouths:
+			continue
+		covers.append(part.get_surface_override_material(0))
+	if lid != null:
+		covers.append(lid.get_node("Ground").material_override)
+	# At the same threshold one keeps the pixels that the other leaves.
+	for cover: ShaderMaterial in covers:
+		if cover == null or covers.any(func(other: ShaderMaterial) -> bool:
+				return other != null and other.get_shader_parameter("coverage") == cover.get_shader_parameter("coverage") \
+						and other.get_shader_parameter("retiring") != cover.get_shader_parameter("retiring")):
+			return ""
+	return "the ground is open where nothing fills it"
 
 
 ## A chunk let go far away and drawn again keeps the mouth open.
@@ -204,7 +260,7 @@ func _survives_chunk_rebuild() -> String:
 func _return_flight_feet() -> String:
 	var cell := Vector2i(40, 40)
 	var at := Vector2i(cell) * GocchaExplore.UNITS_PER_TILE + Vector2i.ONE * (GocchaExplore.UNITS_PER_TILE / 2)
-	_land.stairs.return_at = at
+	_land.stairs.ways = [{"at": at, "leads": "up", "outside": true}]
 	var land := _land_view()
 	land.refresh_sites(_land)
 	var stair := StairView.create(_land.point(at, 0))
@@ -228,12 +284,54 @@ func _return_flight_feet() -> String:
 	var beside: Vector3 = land.on_ground(centre + Vector3(0.8, 0.0, 0.0), Vector3.INF)
 	if not is_equal_approx(beside.y, _terrain.height(beside)):
 		return "beside the return flight the feet are at %.3f" % beside.y
-	_land.stairs.return_at = null
+	_land.stairs.ways = []
 	land.refresh_sites(_land)
 	if not is_equal_approx(land.on_ground(centre, Vector3.INF).y, _terrain.height(centre)):
 		return "feet still climb a return flight that is gone"
 	stair.free()
 	return ""
+
+
+## A dissolving lid over a cell that holds a fine plant keeps its bark, wind and two-sided sheets.
+func _lid_keeps_fine_plant_look() -> String:
+	var cell := Vector2i(14, 14)
+	_land.tree_at = cell
+	_terrain._data.clear()
+	_terrain.lay_lid(cell, 0.5, true)
+	var lid := _terrain.get_node_or_null("Lid_%d_%d" % [cell.x, cell.y]) as Node3D
+	var failure := ""
+	var checked := 0
+	if lid == null:
+		failure = "no lid built for a cell with a fine plant"
+	else:
+		for part: GeometryInstance3D in lid.get_children():
+			if part.name == &"Ground":
+				continue
+			var mesh: Mesh = part.multimesh.mesh if part is MultiMeshInstance3D and part.multimesh != null \
+					else part.mesh if part is MeshInstance3D else null
+			var source := OwnLook.of(mesh)
+			if source == null:
+				continue
+			checked += 1
+			var over := part.material_override as ShaderMaterial
+			if over == null or over.shader != OwnLook.REVEAL_SHEETS:
+				failure = "fine plant lid part does not use the dissolve shader"
+				break
+			if over.get_shader_parameter("own_look") != true:
+				failure = "fine plant lid lost own_look"
+				break
+			for uniform: String in ["bark", "even", "wind", "toward"]:
+				if over.get_shader_parameter(uniform) != source.get_shader_parameter(uniform):
+					failure = "fine plant lid has %s=%s instead of %s" % [uniform, over.get_shader_parameter(uniform), source.get_shader_parameter(uniform)]
+					break
+			if failure != "":
+				break
+	_terrain.lift_lid(cell)
+	_land.tree_at = Vector2i(-1, -1)
+	_terrain._data.clear()
+	if failure == "" and checked == 0:
+		return "no fine plant part was found on the lid"
+	return failure
 
 
 static func _carried(faces: PackedVector3Array, feet: Vector3) -> float:

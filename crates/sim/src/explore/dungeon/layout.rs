@@ -29,7 +29,7 @@ impl Draw {
     }
 
     /// Inclusive.
-    fn range(&mut self, low: i32, high: i32) -> i32 {
+    pub(super) fn range(&mut self, low: i32, high: i32) -> i32 {
         low + self.below((high - low + 1) as usize) as i32
     }
 }

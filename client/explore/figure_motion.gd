@@ -42,13 +42,6 @@ func clock() -> float:
 	return _clock
 
 
-## Velocity over the observed ticks around the display clock, in metres per tick.
-func velocity_per_tick() -> Vector3:
-	var span := _bracket()
-	var ticks := maxi(int(span[1][0]) - int(span[0][0]), 1)
-	return ((span[1][1] as Vector3) - span[0][1]) / ticks
-
-
 func point() -> Vector3:
 	var span := _bracket()
 	return (span[0][1] as Vector3).lerp(span[1][1], span[2])

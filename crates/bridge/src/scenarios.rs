@@ -4,18 +4,22 @@ use godot::classes::{FileAccess, file_access::ModeFlags};
 use godot::prelude::*;
 
 pub(super) fn open(name: &str) -> Option<Gd<GocchaExplore>> {
-    let scenario::Scenario { world, inputs } =
-        scenario::load(name, Some(shipped()?.shopkeeper()), |file| {
-            let path = format!("res://scenarios/{file}");
-            let mut data = FileAccess::open(&path, ModeFlags::READ)?;
-            let size = data.get_length();
-            Some(data.get_buffer(size as i64).to_vec())
-        })
-        .ok()?;
+    let content = shipped()?;
+    let scenario::Scenario { world, inputs } = scenario::load(name, Some(&content), |file| {
+        let path = format!("res://scenarios/{file}");
+        let mut data = FileAccess::open(&path, ModeFlags::READ)?;
+        let size = data.get_length();
+        Some(data.get_buffer(size as i64).to_vec())
+    })
+    .ok()?;
     Some(Gd::from_object(GocchaExplore {
-        world,
+        world: world.into(),
+        told: Default::default(),
         inputs,
-        definitions: Default::default(),
+        definitions: super::Texts {
+            content: Some(content.into_rules()),
+            ..Default::default()
+        },
     }))
 }
 

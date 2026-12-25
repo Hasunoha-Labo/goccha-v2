@@ -22,6 +22,8 @@ static func create_sounds(figure: Node3D) -> Node:
 	return sounds
 
 
-## Dresses the figure in what the observer's current public rows say it wears.
+## Dresses the figure in what the observer's current public rows say it wears, and has it keep as
+## low as it goes.
 static func dress(figure: Node3D, port: RefCounted) -> void:
 	figure.wear(WornLook.observed(port.objects))
+	figure.set("crouched", port.snapshot.player.crouched)

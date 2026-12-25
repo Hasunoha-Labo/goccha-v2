@@ -19,10 +19,10 @@ const STRAY_LINE := 0.25
 const SEPARATORS := ["　", " · "]
 
 ## 比較の差一つの見出し・単位・向き。時間と重さは小さいほど有利。順は v1 item_compare.gd と同じく
-## 威力・速さ・守り・重さ。
+## 威力・速さ・重さ。防具は厚さと硬さで、剣と防具の硬さは同じ物差し。
 const DELTAS := [
-	["attack", "攻撃", true], ["reach", "間合い", true], ["windup_ticks", "予備", false],
-	["recovery_ticks", "硬直", false], ["protection", "防御", true],
+	["force", "勢い", true], ["thickness", "厚さ", true], ["hardness", "硬さ", true], ["reach", "間合い", true],
+	["windup_ticks", "予備", false], ["recovery_ticks", "硬直", false],
 ]
 const GAUGE_HEIGHT := 14
 const GAUGE_TEXT := 12
@@ -280,6 +280,8 @@ static func _add_delta(chips: Array, label: String, change: int, field: String, 
 	match field:
 		"reach":
 			text = Items.metres(amount)
+		"thickness":
+			text = Items.millimetres(amount)
 		"windup_ticks", "recovery_ticks":
 			text = Items.seconds(amount)
 		"weight_g":

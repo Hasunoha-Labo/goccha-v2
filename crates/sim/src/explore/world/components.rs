@@ -108,6 +108,7 @@ fn absent_and_undiscovered_are_indistinguishable_even_during_movement() {
     ] {
         empty = world("", &[]);
         assert_ne!(empty, hidden);
+        (empty, hidden) = (empty.near_sighted(), hidden.near_sighted());
         for w in [&mut empty, &mut hidden] {
             w.apply(Command::MoveTo(Cell::new(8, 34).center())).unwrap();
             w.advance(TICK_MICROS - 1);
@@ -143,6 +144,7 @@ fn remember(w: &mut World, visible: bool, in_reach: bool) -> PersistentId {
         position: Cell::new(4, 34).center(),
         velocity: Velocity { x: 22, y: 23 },
         visible,
+        moves: false,
         last_seen_tick: 0,
         in_reach,
     };
@@ -175,10 +177,10 @@ fn remember(w: &mut World, visible: bool, in_reach: bool) -> PersistentId {
 #[test]
 fn a_memory_does_not_follow_live_movement_ownership_or_removal() {
     let far_resident = far(42000);
-    let mut a = world(&A.replace("4608", "41000"), &far_resident);
+    let mut a = world(&A.replace("4608", "41000"), &far_resident).near_sighted();
     let item = remember(&mut a, false, true);
     let resident = a.individuals.residents()[0];
-    let mut moved = world(&A.replace("4608", "40000"), &far_resident);
+    let mut moved = world(&A.replace("4608", "40000"), &far_resident).near_sighted();
     remember(&mut moved, false, false);
     let mut b = a.clone();
     b.individuals.forget_entity(item);

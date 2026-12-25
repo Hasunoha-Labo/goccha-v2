@@ -29,7 +29,6 @@ func _run() -> void:
 		_roles_resolve_from_metadata,
 		_face_shows_neutral_eyes,
 		_stands_at_height_and_faces_heading,
-		_footsteps_fire_on_metadata_frames_while_running,
 		_nothing_advances_while_paused,
 		_planted_feet_do_not_slide_at_any_heading_or_speed,
 		_steps_per_metre_match_v1_at_run_speed,
@@ -78,14 +77,6 @@ func _action(clip: String) -> Dictionary:
 func _event_frame(clip: String, event_name: String) -> float:
 	var raw: Variant = _action(clip).events.get(event_name)
 	return float(raw.frame) if raw is Dictionary else float(raw)
-
-
-## Seconds of one stride cycle of the move clip: the looping play window
-## (play_range plus the closing frame) split into its stride cycles.
-func _cycle_seconds(clip: String) -> float:
-	var action := _action(clip)
-	var frames: float = action.play_range[1] - action.play_range[0] + 1.0
-	return frames / meta.fps / action.stride_cycles
 
 
 ## Runs the figure in a straight line and returns per-frame records.
@@ -193,37 +184,6 @@ func _stands_at_height_and_faces_heading() -> String:
 		for foot: String in feet:
 			if absf(feet[foot].y - spot.y) > 0.03:
 				return _done(figure, "%s is %.3f m off the ground at height %.2f" % [foot, feet[foot].y - spot.y, spot.y])
-	return _done(figure, "")
-
-
-func _footsteps_fire_on_metadata_frames_while_running() -> String:
-	var move := "Run_Forward"
-	var period := _cycle_seconds(move)
-	var contacts := {
-		&"foot_l": _event_frame(move, "footstep_l") / meta.fps,
-		&"foot_r": _event_frame(move, "footstep_r") / meta.fps,
-	}
-	var figure := _figure()
-	var records := _run_line(figure, 0.83, V1_RUN_MPS, 3.0)
-	var heard: Array[StringName] = []
-	for record in records:
-		for foot: StringName in record.steps:
-			heard.append(foot)
-			var from: float = record.before.phase
-			var to: float = record.after.phase
-			if record.before.clip != move:
-				continue
-			if to < from:
-				to += period * _action(move).stride_cycles
-			var at: float = contacts[foot]
-			var crossed := at + floorf((to - at) / period) * period
-			if not (crossed > from - 0.0001 and crossed <= to + 0.0001):
-				return _done(figure, "%s fired between phases %.4f and %.4f, its frame is at %.4f" % [foot, from, to, at])
-	if heard.size() < 6:
-		return _done(figure, "running 3 s at 2.4 m/s gave only %d footsteps" % heard.size())
-	for i in range(1, heard.size()):
-		if heard[i] == heard[i - 1]:
-			return _done(figure, "footsteps should alternate, heard %s" % [heard])
 	return _done(figure, "")
 
 

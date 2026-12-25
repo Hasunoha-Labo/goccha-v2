@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Things",
+  "description": "Read as something is put down, which then carries what is said here as state. So a save neither\nnames this file nor changes when a thing is drawn anew.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/things.schema.json"
+      ]
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Thing"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 1,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "records"
+  ],
+  "$defs": {
+    "Body": {
+      "type": "object",
+      "properties": {
+        "material": {
+          "description": "One of `content/materials`.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "size_mm": {
+          "$ref": "#/$defs/Size"
+        },
+        "weight_grams": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "material",
+        "weight_grams",
+        "size_mm"
+      ]
+    },
+    "Size": {
+      "description": "As it stands, seen from its front.",
+      "type": "object",
+      "properties": {
+        "depth": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height",
+        "depth"
+      ]
+    },
+    "Step": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer",
+          "format": "int8",
+          "maximum": 127,
+          "minimum": -128
+        },
+        "y": {
+          "type": "integer",
+          "format": "int8",
+          "maximum": 127,
+          "minimum": -128
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y"
+      ]
+    },
+    "Thing": {
+      "type": "object",
+      "properties": {
+        "blocks": {
+          "description": "Whether nobody can walk over those.",
+          "type": "boolean"
+        },
+        "body": {
+          "description": "What it is by itself, for one that a person can carry off, or `null`. No rule asks for it yet.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Body"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cells": {
+          "description": "The cells it takes as steps from its own, which is one of them, while its front looks\nalong +y. For one on a wall, or in it, the cell before the wall.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        },
+        "id": {
+          "description": "The piece of `client/furniture` it is drawn as.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "opens": {
+          "description": "Whether its lid may come loose, for somebody to take it off and look in.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "cells",
+        "blocks",
+        "opens",
+        "body"
+      ]
+    }
+  }
+}

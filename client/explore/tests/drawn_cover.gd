@@ -4,6 +4,16 @@ extends RefCounted
 ## wins. Shapes are world triangles, three points each, so a posed skinned body is measured
 ## by the triangles it is drawn with. Needs no renderer, so it reads the same headless.
 
+## The protagonist's drawn height and the width of its trunk and legs [m].
+const FIGURE := Vector3(0.36, 0.84, 0.3)
+
+
+## A block the size of the figure's trunk and legs, standing at `feet`.
+static func figure(feet: Vector3) -> PackedVector3Array:
+	var block := BoxMesh.new()
+	block.size = FIGURE
+	return Transform3D(Basis.IDENTITY, feet + Vector3.UP * FIGURE.y * 0.5) * block.get_faces()
+
 
 ## The world triangles of every mesh shown under `node`, itself included. Mesh data holds
 ## only the rest pose of a skinned mesh: pass the posed triangles of those as `posed`

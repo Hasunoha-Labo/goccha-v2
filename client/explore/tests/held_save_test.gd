@@ -38,7 +38,7 @@ func _sidestep() -> String:
 	return ""
 
 
-## The key of the save is up at the load: the walk ends on the spot. Another key is down
+## The key of the save is up at the load: the traveller comes to rest. Another key is down
 ## instead: it walks where the saved view says.
 func _released() -> String:
 	await _open("released")
@@ -48,6 +48,7 @@ func _released() -> String:
 	var failure := _save()
 	var at: Vector2i = drive.view.port.snapshot.player.position
 	var view: Dictionary = drive.view.camera.state()
+	var rests: float = drive.view.port.coast() * GocchaExplore.UNITS_PER_TILE + 1.0
 	drive.hold(KEY_RIGHT, false)
 	if failure == "":
 		failure = await _load()
@@ -56,7 +57,7 @@ func _released() -> String:
 	if drive.view.port.snapshot.player.move != Vector2.ZERO:
 		return "a released key still walks"
 	_play(10)
-	if drive.view.port.snapshot.player.position != at or drive.view.camera.state() != view:
+	if Vector2(drive.view.port.snapshot.player.position - at).length() > rests or drive.view.camera.state() != view:
 		return "the traveller or the view moved by itself"
 	drive.hold(KEY_DOWN, true)
 	failure = await _load()

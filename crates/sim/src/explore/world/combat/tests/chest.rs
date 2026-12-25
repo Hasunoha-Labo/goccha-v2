@@ -1,10 +1,11 @@
 //! A chest among bodies and loose goods, and in the way: what it lets a hand do, and how people
 //! walk round it.
 use super::drops::{GRASS, ground, place};
-use super::loot::{NEAR, carried, cell, gear, limit, row, stock, supply};
+use super::loot::{NEAR, carried, cell, gear, goes_in, limit, row, stock, supply};
 use super::*;
 use crate::explore::chest::{Chest, Inside};
 use crate::explore::ecs::Components;
+use crate::explore::items::shipped::{every_shape, holds_only};
 use crate::explore::spatial::Plane;
 use crate::explore::{ChestView, Feature, Ground, LootAction, LootItem, LootRefusal, LootVerb};
 use goccha_items::Item;
@@ -25,6 +26,7 @@ fn put(w: &mut World, at: Cell, goods: impl IntoIterator<Item = Item>) -> Persis
         chest: Some(Chest {
             opened: false,
             facing: (0, 1),
+            blocks: true,
         }),
         ..Components::default()
     });
@@ -64,6 +66,20 @@ fn untouched(w: &mut World, id: ObservedId, open: Rejected, loot: LootRefusal) {
     assert_eq!(w.query_loot(id), Err(loot));
     assert_eq!(w.loot_action(id, LootAction::TakeAll), Err(loot));
     assert_eq!(*w, before);
+}
+
+#[test]
+fn whatever_an_empty_bag_holds_goes_into_it_out_of_a_chest() {
+    for (item, cells) in every_shape() {
+        let mut w = meadow(|_| GRASS);
+        put(&mut w, Cell::new(20, 19), [item.clone()]);
+        let id = seen(&w).observed_id;
+        w.apply(Command::Open(id)).unwrap();
+        let piece = row(&w, id, "spear");
+        goes_in(&w, id, piece, &item, cells);
+        w.loot_action(id, LootAction::TakeAll).unwrap();
+        holds_only(&w, piece, &item, cells, None);
+    }
 }
 
 #[test]
@@ -200,7 +216,7 @@ fn every_way_to_break_what_is_in_a_chest_is_found() {
 fn a_chest_a_body_and_loose_goods_side_by_side_never_mix() {
     let mut w = super::drops::clad_arena(|_| GRASS);
     let me = w.objects().combatants[0].position;
-    let foe = w.individuals.fighters()[1];
+    let foe = w.individuals.creatures()[0];
     let body = Pos {
         x: me.x,
         y: me.y - NEAR,
@@ -262,7 +278,7 @@ fn swords_everywhere(made_of: [&str; 2], labelled: bool) -> [Told; 3] {
         w.apply(Command::PickUp(sword.observed_id)).unwrap();
     }
     lay(&mut w);
-    let foe = w.individuals.fighters()[1];
+    let foe = w.individuals.creatures()[0];
     for (x, sword) in [0, 3].into_iter().zip(swords()) {
         stock(&mut w, foe, sword, cell(x));
     }
@@ -349,7 +365,7 @@ fn a_known_piece_carries_its_material_wherever_it_is_shown() {
 fn armor_never_lands_in_a_chest() {
     for near in [(21, 20), (21, 19), (20, 19), (19, 20), (20, 21)] {
         let mut w = super::drops::clad_arena(|_| GRASS);
-        let foe = w.individuals.fighters()[1];
+        let foe = w.individuals.creatures()[0];
         stand(&mut w, Cell::new(20, 24).center());
         place(&mut w, foe, Cell::new(20, 20).center(), (1000, 0));
         put(&mut w, Cell::new(near.0, near.1), []);
@@ -529,7 +545,7 @@ fn a_walk_round_a_chest_goes_on_the_same_through_a_record() {
 #[test]
 fn a_creature_stops_at_a_chest() {
     let mut w = super::drops::arena(|_| GRASS);
-    let foe = w.individuals.fighters()[1];
+    let foe = w.individuals.creatures()[0];
     let home = w.individuals.read_character(foe, |p, _, _| p).cell();
     let chest = Cell::new(home.x, home.y + 1);
     stand(&mut w, Cell::new(home.x, home.y + 3).center());

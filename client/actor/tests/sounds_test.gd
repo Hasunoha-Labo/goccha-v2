@@ -21,6 +21,13 @@ const V1_FIRST_SEC := Vector2(2.5, 7.0)
 const V1_ANSWER_SEC := Vector2(0.9, 2.4)
 const V1_DISTANT_DB := Vector2(-7.0, 0.0)
 const BED_FADE_SEC := 4.0
+## How finely a recorded step is looked at, how soon it has to strike and for how long that lasts,
+## how much louder than all after it, and how much the variants may differ.
+const WINDOW_MS := 10
+const AT_ONCE_MS := 20
+const ONE_STRIKE_MS := 45
+const STANDS_OUT_DB := 10.0
+const ALIKE_DB := 5.0
 const NOON := 12
 const MIDNIGHT := 0
 
@@ -65,7 +72,10 @@ func _checks() -> Array[Callable]:
 	return [
 		_footsteps_vary_the_v1_way.bind("grass", "step_grass"),
 		_footsteps_vary_the_v1_way.bind("dirt", "step_dirt"),
+		_a_step_strikes_once_and_at_once,
+		_a_strike_dies_away_as_it_sounds,
 		_each_ground_has_its_step,
+		_a_louder_step_is_louder,
 		_footsteps_follow_the_figure_and_stop_while_paused,
 		_ambience_and_music_loop_at_their_levels.bind(false, NOON, "amb_day", "wilderness"),
 		_ambience_and_music_loop_at_their_levels.bind(false, MIDNIGHT, "amb_night", "wilderness"),
@@ -105,7 +115,7 @@ func _footsteps_vary_the_v1_way(ground: String, key: String) -> String:
 		if not cue.gains.has(last):
 			sounds.free()
 			return "unexpected footstep stream %s" % last
-		var base: float = cue.volume_db + cue.gains[last] + V1_WALK_TRIM_DB[key]
+		var base: float = cue.volume_db + cue.gains[last] + V1_WALK_TRIM_DB[key] + _strike(key, last)[1]
 		if absf(heard.volume_db - base) > V1_WALK_SWAY_DB + 0.0001:
 			sounds.free()
 			return "step at %.2f dB, outside %.1f ± %.1f dB" % [heard.volume_db, base, V1_WALK_SWAY_DB]
@@ -122,12 +132,68 @@ func _footsteps_vary_the_v1_way(ground: String, key: String) -> String:
 	return ""
 
 
+## From where and by how much louder the variant at `path` is played.
+func _strike(key: String, path: String) -> Array:
+	var number := path.get_basename().right(2).to_int()
+	return Sounds.STEP_STRIKES[key][number - 1] if Sounds.STEP_STRIKES.has(key) else [0.0, 0.0]
+
+
+## One foot is one strike, at once: whatever variant is played, its loudest is as it begins, and
+## nothing that another foot could be taken for comes after it. All are about as loud.
+func _a_step_strikes_once_and_at_once() -> String:
+	for key: String in V1_WALK_TRIM_DB:
+		var peaks := []
+		for path: String in cues[key].gains:
+			var strike := _strike(key, path)
+			var bytes := FileAccess.get_file_as_bytes(path)
+			var data := bytes.slice(bytes.find(0x64, 36) + 8)
+			var levels := PackedFloat32Array()
+			for at in range(roundi(float(strike[0]) * 1000.0), data.size() / 2 * 1000 / 44100 - WINDOW_MS):
+				var sum := 0.0
+				for i in range(at * 44100 / 1000, (at + WINDOW_MS) * 44100 / 1000, 4):
+					sum += pow(data.decode_s16(i * 2) / 32768.0, 2.0)
+				var after := at / 1000.0 - float(strike[0])
+				levels.append(sum * db_to_linear(2.0 * Sounds.dying_db(after) if Sounds.STEP_STRIKES.has(key) else 0.0))
+			var loudest := 0
+			for i in levels.size():
+				loudest = i if levels[i] > levels[loudest] else loudest
+			var later := 0.0
+			for i in range(loudest + ONE_STRIKE_MS, levels.size()):
+				later = maxf(later, levels[i])
+			var down := 10.0 * log(levels[loudest] / maxf(later, 1e-9)) / log(10.0)
+			if loudest > AT_ONCE_MS or down < STANDS_OUT_DB:
+				return "%s is loudest %d ms on, and %.1f dB less later" % [path, loudest, down]
+			peaks.append(10.0 * log(levels[loudest]) / log(10.0) + float(strike[1]) + float(cues[key].gains[path]))
+		print("  %s: strikes from %.1f to %.1f dB" % [key, peaks.min(), peaks.max()])
+		if peaks.max() - peaks.min() > ALIKE_DB:
+			return "variants of %s differ by %.1f dB: %s" % [key, peaks.max() - peaks.min(), peaks]
+	return ""
+
+
+## The voice that plays a step goes down as reckoned above, also where it was cut short before.
+func _a_strike_dies_away_as_it_sounds() -> String:
+	var sounds := _sounds()
+	sounds.advance(0.0, false, "stone", NOON)
+	for i in 2 * Sounds.STEP_VOICES:
+		sounds.step()
+	var loud: float = sounds.observe().last_step.volume_db
+	var last: AudioStreamPlayer = sounds._voices[(sounds._next_voice + Sounds.STEP_VOICES - 1) % Sounds.STEP_VOICES]
+	var began := last.volume_db
+	var until := Time.get_ticks_msec() + 300
+	while Time.get_ticks_msec() < until:
+		await process_frame
+	var ended := last.volume_db
+	sounds.free()
+	return "" if absf(began - loud) < 0.01 and absf(ended - loud - Sounds.DIED_DB) < 0.01 else \
+			"a step of %.1f dB begins at %.1f and ends at %.1f" % [loud, began, ended]
+
+
 ## Stone and road take an admitted stand-in for v1's step_stone, never grass. Ground that is
 ## not known makes no sound, as in v1, rather than a guess.
 func _each_ground_has_its_step() -> String:
 	var sounds := _sounds()
 	var heard := {}
-	for ground: String in ["grass", "dirt", "road", "stone", "water", "rock", ""]:
+	for ground: String in ["grass", "dirt", "road", "stone", "cartway", "footway", "water", "rock", ""]:
 		sounds.advance(0.0, true, ground, NOON)
 		var before: int = sounds.observe().steps
 		sounds.step(&"foot_l")
@@ -135,8 +201,33 @@ func _each_ground_has_its_step() -> String:
 		heard[ground] = seen.last_step.cue if seen.steps > before else "silent"
 	sounds.free()
 	var expected := {"grass": "step_grass", "dirt": "step_dirt", "road": "step_dirt",
-			"stone": "step_dirt", "water": "step_dirt", "rock": "silent", "": "silent"}
+			"stone": "step_dirt", "cartway": "step_dirt", "footway": "step_dirt", "water": "step_dirt", "rock": "silent", "": "silent"}
 	return "" if heard == expected else "footsteps by ground: %s" % heard
+
+
+## A plain walk is at its cue's level, whatever is further heard is louder and never drowns the
+## rest, and the last foot of a walk comes down as loud as the one before it.
+func _a_louder_step_is_louder() -> String:
+	var levels := []
+	for permille: int in [0, 1, 300, 650, 1000, 1300, 2000, 5000, 15000, 25000, 0]:
+		var sounds := _sounds()
+		if permille == 0 and not levels.is_empty():
+			sounds.advance(0.0, false, "grass", NOON, 25000)
+		sounds.advance(0.0, false, "grass", NOON, permille)
+		sounds.step(&"foot_l")
+		levels.append(sounds.observe().last_step.volume_db)
+		sounds.free()
+	# The same seed each time, so only the loudness differs.
+	var plain: float = levels.pop_front()
+	var after: float = levels.pop_back()
+	if levels[3] != plain or after != levels[-1]:
+		return "a plain walk or a last step is off its level: %s" % [levels]
+	for i in range(1, levels.size()):
+		if levels[i] <= levels[i - 1]:
+			return "no louder for being heard further: %s" % [levels]
+	if levels[-1] > plain + 14.0 or levels[0] < plain - 14.0:
+		return "out of the mix: %s" % [levels]
+	return ""
 
 
 func _footsteps_follow_the_figure_and_stop_while_paused() -> String:
@@ -334,6 +425,8 @@ func _listen_below(sounds: Node, song: Dictionary) -> String:
 			if i + 1 >= fade:
 				return "a bird still sings below"
 			level = heard.volume_db
+		elif heard.cue == "" and count == song.count and sounds.get_node("Distant").playing:
+			return "the bird is gone and still sounds"
 		if heard.count == count:
 			continue
 		if heard.count != count + 1 or heard.cue != "amb_drip" or not cues.amb_drip.gains.has(heard.stream):

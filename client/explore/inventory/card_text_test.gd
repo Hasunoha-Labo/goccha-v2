@@ -22,8 +22,8 @@ func _cases() -> Array:
 func _rows() -> Array:
 	var spear := ContractTest.good_row(19)
 	spear.merge({"name": "アダマンタイト製の鎧通しの槍", "weight_g": 7560, "identified": true,
-			"description": "攻撃 +18　間合い 2.25 m　予備 0.31 秒 / 硬直 0.38 秒", "appearance": "spear",
-			"gear_stats": {"attack": 18, "reach": 2304, "windup_ticks": 20, "recovery_ticks": 24},
+			"description": "勢い 31　硬さ 100　間合い 2.25 m　予備 0.31 秒 / 硬直 0.38 秒", "appearance": "spear",
+			"gear_stats": {"force": 31, "hardness": 100, "reach": 2304, "windup_ticks": 20, "recovery_ticks": 24},
 			"actions": ["equip", "move"], "x": 2, "y": 0, "width": 1, "height": 3}, true)
 	return super() + [spear]
 
@@ -78,7 +78,7 @@ func _design_window() -> String:
 		if ui.card.custom_minimum_size.x != 264.0:
 			return "v1's width changed: %s" % ui.card.custom_minimum_size
 		ui.card.hide_card()
-	if not str(_design[19]).contains("攻撃 +6") or not str(_design[19]).contains("重さ +4.0s"):
+	if not str(_design[19]).contains("硬さ +40") or not str(_design[19]).contains("重さ +4.0s"):
 		return "the longest card lacks its differences: %s" % [_design[19]]
 	return ""
 

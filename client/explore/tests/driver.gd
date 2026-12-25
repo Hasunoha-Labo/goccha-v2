@@ -2,6 +2,8 @@ extends RefCounted
 ## Plays the exploration scene the way a person does: raw key and mouse events only.
 ## Held keys go through Input (polled by the view); clicks, wheel and drags go to the viewport.
 
+const PersonView := preload("res://explore/person_view.gd")
+const SoundClock := preload("res://explore/tests/sound_clock.gd")
 const SCENE := "res://explore/explore.tscn"
 const FIXTURE_SEED := 7
 const DT := 1.0 / 30.0
@@ -19,6 +21,7 @@ const TAKE_WITHIN := INF
 
 var tree: SceneTree
 var view: Node3D
+var _sounds: SoundClock
 
 
 ## The window the game opens in. A headless run starts with 64x64 pixels, which the game fits
@@ -33,9 +36,12 @@ static func game_window() -> Vector2i:
 ## real one. `running` is a game already started, on whatever world it chose itself.
 func _init(scene_tree: SceneTree, world: Object = null, figure: Node3D = null, running: Node3D = null) -> void:
 	tree = scene_tree
+	# Scripts run many frames of the game in one of the engine's and count on whom they see.
+	PersonView.at_once = true
 	# Attach to an already running game without changing its processing or dependencies.
 	if running != null:
 		view = running
+		_sounds = SoundClock.of(view)
 		_take_from_afar()
 		return
 	view = load(SCENE).instantiate()
@@ -43,6 +49,7 @@ func _init(scene_tree: SceneTree, world: Object = null, figure: Node3D = null, r
 	view.player = figure
 	tree.root.add_child(view)
 	view.set_process(false)
+	_sounds = SoundClock.of(view)
 	_take_from_afar()
 
 
@@ -53,8 +60,10 @@ func _take_from_afar() -> void:
 		view.orders.take_within = TAKE_WITHIN
 
 
+## One frame of the game, and then the sounds it leaves under way go on for as long as it lasts.
 func frame(dt := DT) -> void:
 	view.tick(dt)
+	_sounds.run(dt)
 
 
 ## Takes what is offered, one G a step, until `left` things lie in sight. Each G has to take the
@@ -149,9 +158,23 @@ func drag(button: MouseButton, relative: Vector2) -> void:
 	_mouse(release)
 
 
+## The way below ground in sight that is nearest to the player, or {}: from afar more than one is seen.
+static func nearest_gate(port: RefCounted) -> Dictionary:
+	var gates: Array = port.snapshot.entities.filter(func(e: Dictionary) -> bool: return e.visible and e.kind == "dungeon_entrance")
+	var away := func(e: Dictionary) -> float: return Vector2(e.position - port.snapshot.player.position).length()
+	gates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return away.call(a) < away.call(b))
+	return gates[0] if not gates.is_empty() else {}
+
+
 ## Where the view drew the player, on the ground plane.
 func here() -> Vector2:
 	return Vector2(view.player.position.x, view.player.position.z)
+
+
+## Lets the player come to a stand.
+func rest() -> void:
+	while view.port.coast() > 0.0:
+		frame()
 
 
 ## Right-drags the camera until its forward points along `direction` on the ground.
@@ -162,17 +185,23 @@ func face(direction: Vector2) -> void:
 		drag(MOUSE_BUTTON_RIGHT, Vector2(-error / DEGREES_PER_PIXEL, 0.0))
 
 
-## Holds Up, steering with the camera, until the player stands at `target`.
+## Holds Up, steering with the camera, until the player stands at `target`. The key is let go as
+## far before it as the player then still goes.
 ## Calls `each_frame` after every frame; it returns "" or a failure.
 func walk_to(target: Vector2, each_frame: Callable) -> String:
 	var best := INF
 	var since_best := 0
-	hold(KEY_UP, true)
 	var failure := ""
 	while failure == "":
 		var offset := target - here()
-		if offset.length() <= ARRIVE:
-			break
+		var runs_on: float = view.port.coast()
+		if offset.length() <= ARRIVE + runs_on:
+			hold(KEY_UP, false)
+			if runs_on == 0.0:
+				break
+			frame()
+			failure = each_frame.call()
+			continue
 		if offset.length() < best - 0.01:
 			best = offset.length()
 			since_best = 0
@@ -182,6 +211,7 @@ func walk_to(target: Vector2, each_frame: Callable) -> String:
 				failure = "stuck at %s on the way to %s" % [here(), target]
 				break
 		face(offset)
+		hold(KEY_UP, true)
 		frame()
 		failure = each_frame.call()
 	hold(KEY_UP, false)

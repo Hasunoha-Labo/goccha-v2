@@ -1,6 +1,7 @@
 extends SceneTree
 ## The loot window against a stand-in world, played with raw mouse and key events. What lies under
 ## the window must never see an event the window is meant for.
+const PressOrder := preload("res://explore/ui/press_order.gd")
 const Panel_ := preload("loot_panel.gd")
 const Bodies := preload("loot_bodies.gd")
 const Taking := preload("taking.gd")
@@ -33,6 +34,7 @@ func _initialize() -> void:
 func _run() -> void:
 	root.size = Vector2i(1360, 800)
 	root.add_child(below)
+	root.add_child(PressOrder.new(func() -> Array: return [ui.menu, ui], [] as Array[Callable]))
 	await Runner.run(self, [_shows, _takes_one, _menu, _follow_ups, _refusals, _all, _partly, _mixed, _none_fit,
 			_never_mixed, _empty, _lost, _stale, _broken, _unknown_piece, _compared, _details,
 			_real_size, _scrolls, _data, _shrinks, _drags_nowhere, _ground, _ground_alone, _escape, _claims, _drags, _front, _rests],
@@ -42,8 +44,8 @@ func _run() -> void:
 
 func _armor(id: int, changes := {}) -> Dictionary:
 	var row := RowsTest.good_row(id, {"name": "鉄製の鱗鎧", "weight_g": 6200, "slot": "body", "identified": true,
-			"description": "防御 12", "appearance": "scale_armor", "gear_stats": {"protection": 12},
-			"width": 2, "height": 2})
+			"description": "厚さ 2.19 mm　硬さ 60", "appearance": "scale_armor", "gear_stats": {"thickness": 219, "hardness": 60},
+			"width": 3, "height": 2})
 	row.merge(changes, true)
 	return row
 
@@ -183,6 +185,8 @@ func _menu() -> String:
 	_key(KEY_R)
 	if not world.sent.is_empty():
 		return "R took everything behind the menu"
+	# It moved the view, which the menu leaves alone.
+	below.seen.clear()
 	# A click beside the menu only closes it, also over the open ground.
 	_click(MOUSE_BUTTON_LEFT, Vector2(40, 700))
 	return "" if not ui.menu.visible and ui.visible and world.sent.is_empty() and below.seen.is_empty() \
@@ -360,7 +364,7 @@ func _broken() -> String:
 func _unknown_piece() -> String:
 	await _open()
 	var card := _card(_at(23))
-	if not card.contains("未鑑定の槍") or not card.contains("未鑑定 ·") or card.contains("比較") or card.contains("攻撃"):
+	if not card.contains("未鑑定の槍") or not card.contains("未鑑定 ·") or card.contains("比較") or card.contains("勢い"):
 		return "the card tells %s" % card
 	if ui._overlay.entries[2].appearance != "" or ui._overlay.entries[0].appearance != "scale_armor":
 		return "drawn as %s" % [ui._overlay.entries]
@@ -371,19 +375,19 @@ func _compared() -> String:
 	await _open()
 	var worn := BagTest.good_row(41)
 	worn.merge({"name": "革の胴着", "slot": "body", "equipped": true, "identified": true, "appearance": "vest", "weight_g": 2200,
-			"actions": ["unequip"], "gear_stats": {"protection": 4}, "x": -1, "y": -1}, true)
+			"actions": ["unequip"], "gear_stats": {"thickness": 60, "hardness": 20}, "x": -1, "y": -1}, true)
 	world.objects.bag = BagTest.good_bag([worn])
 	ui.refresh()
 	var card := _card(_at(21))
-	for part: String in ["鉄製の鱗鎧", "2×2 マス", "比較（装備中の革の胴着）", "防御 +8", "重さ +4.0s"]:
+	for part: String in ["鉄製の鱗鎧", "3×2 マス", "比較（装備中の革の胴着）", "厚さ +1.59 mm", "硬さ +40", "重さ +4.0s"]:
 		if not card.contains(part):
 			return "no %s in %s" % [part, card]
-	# Over a broken vest all of the armour's protection is gained.
+	# Over a broken vest all of the armour is gained.
 	var broken := {"points": 0, "max": 35, "condition": "broken"}
-	world.objects.bag = BagTest.good_bag([worn.merged({"gear_stats": {"protection": 0}, "durability": broken}, true)])
+	world.objects.bag = BagTest.good_bag([worn.merged({"gear_stats": {"thickness": 0, "hardness": 0}, "durability": broken}, true)])
 	ui.refresh()
 	card = _card(_at(21))
-	if not card.contains("比較（装備中の革の胴着・破損）") or not card.contains("防御 +12"):
+	if not card.contains("比較（装備中の革の胴着・破損）") or not card.contains("厚さ +2.19 mm"):
 		return "over a broken vest: %s" % card
 	return ""
 
@@ -410,7 +414,7 @@ func _real_size() -> String:
 		for hit: Control in ui._hits.get_children():
 			found[int(hit.name.trim_prefix("Loot"))] = Rect2(hit.position / ui.CELL, hit.size / ui.CELL)
 		return found
-	var full := {23: Rect2(0, 0, 1, 4), 21: Rect2(1, 0, 2, 2), 22: Rect2(3, 0, 1, 1)}
+	var full := {21: Rect2(0, 0, 3, 2), 23: Rect2(3, 0, 1, 4), 22: Rect2(4, 0, 1, 1)}
 	if cells.call() != full or ui._scroll.size != Vector2(8 * ui.CELL + 8, 8 * ui.CELL):
 		return "8×8 cells hold %s in %s" % [cells.call(), ui._scroll.size]
 	_click(MOUSE_BUTTON_LEFT, _at(21))
@@ -423,7 +427,7 @@ func _scrolls() -> String:
 	await _open()
 	var many: Array = []
 	for i in 17:
-		many.append(_armor(100 + i))
+		many.append(_armor(100 + i, {"width": 2}))
 	world.add(BEETLE, "鉄甲虫", many)
 	ui.refresh()
 	await _frame()
@@ -439,7 +443,7 @@ func _scrolls() -> String:
 	if world.sent != [[BEETLE, 116, "take"]] or not below.seen.is_empty():
 		return "scrolled down, sent %s, below %s" % [world.sent, below.seen]
 	# The wheel alone brings another thing under a still pointer: that one is meant from then on.
-	world.add(BEETLE, "鉄甲虫", many + [_armor(200), _armor(201)])
+	world.add(BEETLE, "鉄甲虫", many + [_armor(200, {"width": 2}), _armor(201, {"width": 2})])
 	ui.open_for(BEETLE)
 	await _frame()
 	_move(_at(100))
@@ -483,18 +487,18 @@ func _write(text: String) -> void:
 ## Beside the folio the window has as many columns as fit, and packs anew only then.
 func _shrinks() -> String:
 	await _open()
-	_click(MOUSE_BUTTON_LEFT, _at(23))
+	_click(MOUSE_BUTTON_LEFT, _at(21))
 	var chrome := ui._chrome
-	for expected: Array in [[8, 8.0, Vector2i(1, 0)], [8, 8.9, Vector2i(1, 0)], [5, 5.5, Vector2i(0, 0)], [4, 4.0, Vector2i(0, 0)],
+	for expected: Array in [[8, 8.0, Vector2i(3, 0)], [8, 8.9, Vector2i(3, 0)], [5, 5.5, Vector2i(0, 0)], [4, 4.0, Vector2i(0, 0)],
 			# Narrower than the narrowest, the window lies over the folio in full width.
 			[8, 3.9, Vector2i(0, 0)]]:
 		var width: float = expected[1] * ui.CELL + chrome
 		ui.room = Rect2(ui.size.x - 8 - width, 8, width, 700)
 		ui._rebuild()
 		await _frame()
-		if ui._grid.columns != expected[0] or ui._grid.cells[21] != expected[2] or ui.window.get_global_rect().end.x > ui.size.x - 8:
-			return "%s cells beside the folio: %d columns, the armour on %s, %s" % [expected[1], ui._grid.columns,
-					ui._grid.cells[21], ui.window.get_global_rect()]
+		if ui._grid.columns != expected[0] or ui._grid.cells[23] != expected[2] or ui.window.get_global_rect().end.x > ui.size.x - 8:
+			return "%s cells beside the folio: %d columns, the spear on %s, %s" % [expected[1], ui._grid.columns,
+					ui._grid.cells[23], ui.window.get_global_rect()]
 	return ""
 
 

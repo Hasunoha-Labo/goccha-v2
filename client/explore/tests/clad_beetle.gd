@@ -1,17 +1,29 @@
 extends RefCounted
-## The shipped definitions with the iron beetle in a scale armour over a softer shell, as hard
-## together as the shipped one, and with nothing in its body. Nobody in the game wears anything
+## The shipped definitions with the iron beetle in a scale armour over a thinner shell, as hard
+## to get through together as the shipped one, and with nothing in its body. Nobody in the game wears anything
 ## yet (#120): this stands in for whoever will, so that a drop beside the body stays played.
 
 const EditedContent := preload("res://explore/tests/edited_content.gd")
-const BARE := """"innate_protection_points": 38,
+const BARE := """"depth_hundredths_mm": 282
+        },
+        {
+          "of": "flesh",
+          "depth_hundredths_mm": 300
+        }
+      ],
       "gear": null,
       "remains": {
         "item": "chitin_scrap",
         "least_count": 1,
         "most_count": 2
       },"""
-const CLAD := """"innate_protection_points": 26,
+const CLAD := """"depth_hundredths_mm": 63
+        },
+        {
+          "of": "flesh",
+          "depth_hundredths_mm": 300
+        }
+      ],
       "gear": {
         "item": "scale_armor",
         "material": "iron"

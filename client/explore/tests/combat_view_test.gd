@@ -33,6 +33,8 @@ class Encounter extends World:
 	var floor_id := 1
 	var legacy := false
 	var items: Array[Dictionary] = []
+	## How much of a blow comes through what takes only part of it, in hundredths.
+	var through := 70
 	## Whom the player's blows went to.
 	var struck: Array[int] = []
 
@@ -44,6 +46,9 @@ class Encounter extends World:
 		return ""
 
 	func snapshot() -> Dictionary:
+		# The figure faces where the fighter does, as in the rules.
+		if rows.has(0):
+			_facing = rows[0].heading
 		var state := super.snapshot()
 		state.observer_id = observer
 		state.floor = floor_id
@@ -82,6 +87,10 @@ class Encounter extends World:
 			rows[id] = EnemyRecord.told(row, row.kind)
 		for cue: String in events:
 			cues.append({"kind": "combat", "tick": tick, "observed_id": id, "cue": cue})
+			if cue == "swing":
+				cues[-1].weapon = row.weapon
+			elif cue == "block":
+				cues[-1].through = through if "hurt" in events else 0
 
 
 var world: Encounter
@@ -99,9 +108,9 @@ func _run() -> void:
 	_reset_rows()
 	drive = Driver.new(self, world)
 	view = drive.view
-	await Cases.run(self, [_anticipation, _sidestep, _contact, _edge_of_reach, _recoil_sides, _recoil_unknown,
-			_recoil_pause_and_return, _deflect, _partial, _sways_and_strikes, _once, _change_gear,
-			_unknown_gear, _collapse, _second_body, _felled_beside_another, _nearest_of_several, _default_zoom, _malformed, _flash_reset, _legacy, _boundaries],
+	await Cases.run(self, [_anticipation, _sidestep, _contact, _edge_of_reach, _recoil_sides, _recoil_unknown, _crouch_in_combat,
+			_recoil_pause_and_return, _deflect, _partial, _shares, _breaks, _sways_and_strikes, _once, _change_gear,
+			_unknown_gear, _collapse, _second_body, _felled_beside_another, _nearest_of_several, _from_afar, _default_zoom, _malformed, _flash_reset, _legacy, _boundaries],
 			drive.dispose, func(count: int) -> String:
 				print("GOCCHA_COMBAT_VIEW_TEST_OK")
 				return "combat presentation: %d cases" % count)
@@ -145,7 +154,7 @@ func _played(cue: String) -> bool:
 	return false
 
 
-## The headless mixer never finishes a voice, so stop earlier cues before an exchange.
+## A cue of the exchange before may still sound, so stop those before the next.
 func _hush() -> void:
 	for voice: AudioStreamPlayer in view.sounds._combat_voices:
 		voice.stop()
@@ -225,11 +234,15 @@ func _anticipation() -> String:
 		return failure
 	var pose := Probe.bones(enemy.skeleton)
 	drive.tap(KEY_SPACE)
+	# In no time at all, in which the growl cannot have ended by itself.
+	drive.frame(0)
+	if not _silent():
+		return "pause left sound running"
 	drive.frame(0.5)
 	drive.tap(KEY_SPACE)
 	drive.frame(0)
 	if Probe.bones(enemy.skeleton) != pose or not _silent():
-		return "pause advanced the pose or left sound running"
+		return "pause advanced the pose or its end brought the sound back"
 	if not await _still("01-windup"):
 		return "windup capture failed"
 	# The rush keeps the committed heading even as the beetle closes in.
@@ -310,6 +323,8 @@ func _contact() -> String:
 	if recoil.angle_to(view.player.skeleton().get_bone_pose_rotation(chest)) < 0.25:
 		return "player did not recoil and settle"
 	_settle()
+	if not _silent():
+		return "the blow is still heard long after it"
 	if view.combat.effects.flash_strength(0) > 0 or not _sparks().is_empty():
 		return "hit effects persisted"
 	return ""
@@ -515,6 +530,38 @@ func _recoil_pause_and_return() -> String:
 	return ""
 
 
+## Pressing V while hurt or recovering moves the body smoothly over real frames through the scene,
+## neither leaping in one frame nor freezing until combat ends.
+func _crouch_in_combat() -> String:
+	var head_y := func() -> float:
+		var sk: Skeleton3D = view.player.skeleton()
+		return sk.get_bone_global_pose(sk.find_bone("head")).origin.y
+	var upright_y: float = head_y.call()
+	drive.tap(KEY_V)
+	for i in 30:
+		drive.frame(DT)
+	var low_y: float = head_y.call()
+	if upright_y - low_y < 0.08:
+		return "did not crouch before hurt: %.3f to %.3f" % [upright_y, low_y]
+	world.pose(0, "hurt", 20)
+	drive.frame(DT)
+	var before: float = head_y.call()
+	drive.tap(KEY_V)
+	var worst := 0.0
+	for i in 12:
+		drive.frame(DT)
+		var now: float = head_y.call()
+		worst = maxf(worst, absf(now - before))
+		before = now
+	var mid_y: float = head_y.call()
+	_settle()
+	if worst > 0.03:
+		return "toggling V in hurt leaped the head %.1f cm in one frame" % (worst * 100.0)
+	if mid_y - low_y < (upright_y - low_y) * 0.3:
+		return "V in hurt did not advance posture: %.3f -> %.3f (upright %.3f)" % [low_y, mid_y, upright_y]
+	return ""
+
+
 ## Armour turns the whole blow: cold steel sparks and a clank, no sway, no stop.
 func _deflect() -> String:
 	_hush()
@@ -531,6 +578,26 @@ func _deflect() -> String:
 	if not await _still("05-deflect"):
 		return "deflect capture failed"
 	_settle()
+	return ""
+
+
+## The more of a blow comes through, the more the body flashes and sways, up to a clean hit.
+func _shares() -> String:
+	var enemy: Node3D = view.combat.creatures[7]
+	var last := {"flash": 0.0, "lean": 0.0, "share": 0}
+	for share in [30, 55, 80, 100]:
+		world.through = share
+		world.pose(0, "strike", 6, ["swing", "hit"])
+		world.pose(7, "hurt", 10, ["hurt"] if share == 100 else ["block", "hurt"])
+		drive.frame(DT)
+		var flash: float = view.combat.effects._flashes[7].color.a
+		drive.frame(DT * 3)
+		var lean := _deepest_lean(enemy)
+		if flash <= last.flash or lean <= last.lean:
+			return "%d of 100 through flashes %.2f and leans %.3f, but %s" % [share, flash, lean, last]
+		last = {"flash": flash, "lean": lean, "share": share}
+		_settle()
+	world.through = 70
 	return ""
 
 
@@ -572,6 +639,30 @@ func _partial() -> String:
 	var full := _deepest_lean(enemy)
 	if partial <= 0.0 or partial >= full or flash >= clean:
 		return "partial defence looked like a clean hit"
+	_settle()
+	return ""
+
+
+## The blow that breaks a weapon still sounds and drives as that weapon, though the hand is empty by
+## the time it shows. The next is the bare hand's.
+func _breaks() -> String:
+	var drove: Array[Dictionary] = []
+	for with: Array in [["spear", "spear"], ["spear", ""], ["", ""]]:
+		world.rows[0].weapon = with[0]
+		_settle()
+		_hush()
+		world.pose(0, "strike", 6, ["swing", "hit"])
+		world.pose(7, "hurt", 10, ["hurt"])
+		world.rows[0].weapon = with[1]
+		drive.frame(DT)
+		var sounds := ["thrust", "hit_pierce"] if with[0] == "spear" else ["swing_light", "hit"]
+		if not _played(sounds[0]) or not _played(sounds[1]):
+			return "a blow with '%s' that leaves '%s' in the hand misses its sounds" % with
+		var blow: RefCounted = view.combat._struck[7]._blows[-1].blow
+		drove.append({"at": blow.at, "motion": blow.motion, "force": blow.force})
+	if drove[0] != drove[1] or drove[1] == drove[2]:
+		return "a whole spear, a breaking one and a bare hand drive the body by %s" % [drove]
+	_reset_rows()
 	_settle()
 	return ""
 
@@ -867,6 +958,43 @@ func _nearest_of_several() -> String:
 	return "" if struck == [9, 10, 8] else "the attack key went to %s" % [struck]
 
 
+## An opponent further off than what is near is seen and heard, the fainter the further, but the
+## attack key does not go to it.
+func _from_afar() -> String:
+	var here: Vector2i = view.port.snapshot.player.position
+	world.near = 3.0
+	world.struck.clear()
+	var levels: Array[float] = []
+	for metres: float in [1.0, 2.9, 5.0, 8.0]:
+		_hush()
+		world.rows[8] = {"observed_id": 8, "kind": "cave_bat", "position": here - Vector2i(roundi(metres * UNIT), 0),
+			"heading": 0.0, "phase": "idle", "phase_start_tick": 0, "phase_end_tick": 0, "weapon": "", "armor": ""}
+		world.rows[7].phase = "fallen"
+		world.pose(8, "windup", 48, ["windup"])
+		drive.frame(DT)
+		if not view.combat.creatures.has(8) or not _played("monster_growl"):
+			return "a bat %.1f m off is not both seen and heard" % metres
+		for voice: AudioStreamPlayer in view.sounds._combat_voices:
+			if voice.playing:
+				levels.append(voice.volume_db)
+		drive.tap(KEY_J)
+		if world.struck.is_empty() != (metres > world.near):
+			return "the attack key went to %s with a bat %.1f m off" % [world.struck, metres]
+		world.struck.clear()
+	_hush()
+	var beyond: float = view.combat.SILENT + 1.0
+	view.combat._points[8] = view.combat._points[0] + Vector3(beyond, 0.0, 0.0)
+	view.combat._sound(view.sounds, 8, "monster_growl")
+	world.near = 1000.0
+	world.rows.erase(8)
+	_reset_rows()
+	if not _silent():
+		return "a bat %.1f m off is heard" % beyond
+	_settle()
+	return "" if levels.size() == 4 and is_equal_approx(levels[0], levels[1]) and levels[1] > levels[2] and levels[2] > levels[3] \
+			else "near, near, further and further yet it sounds at %s dB" % [levels]
+
+
 ## At the default camera the winding-up beetle is on screen, with no warning drawn beside it.
 func _default_zoom() -> String:
 	drive.tap(KEY_C)
@@ -911,7 +1039,8 @@ func _malformed() -> String:
 			return "accepted malformed row %s" % patch
 		world.rows[patch.observed_id] = row
 	var starts: int = view.sounds._next_combat
-	world.cues.append({"kind": "combat", "tick": world._tick + 1, "observed_id": 7, "cue": "explode"})
+	for wrong: Dictionary in [{"cue": "explode"}, {"cue": "block"}, {"cue": "block", "through": 101}]:
+		world.cues.append(wrong.merged({"kind": "combat", "tick": world._tick + 1, "observed_id": 7}))
 	drive.frame(FRAME)
 	if view.combat.creatures.size() != 1 or not view.combat.creatures.has(7) or view.sounds._next_combat != starts:
 		return "presented a malformed combatant or event"
@@ -960,6 +1089,8 @@ func _boundaries() -> String:
 		world.pose(0, "strike", 4, ["swing", "hit"])
 		world.pose(7, "hurt", 6, ["hurt"])
 		drive.frame(DT)
+		if not _played("hit"):
+			return "no sound to take away before " + change
 		var prior: Node3D = view.combat.creatures[7]
 		var starts: int = view.sounds._next_combat
 		world.rows[0].weapon = "undisclosed"

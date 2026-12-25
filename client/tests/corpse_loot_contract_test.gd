@@ -262,15 +262,11 @@ func _equip_after_resume() -> String:
 	return ""
 
 
-## Cells of the departure goods, laid so that no 2x2 square stays free: [type, x, y, rotated].
-## Twelve cells are left and the creature's armor needs four.
-const LAYOUT := [
-	["scale_armor", 0, 2, false], ["vest", 2, 2, false], ["sword", 4, 2, true], ["salve", 7, 2, false],
-	["sword", 0, 1, true], ["spear", 3, 1, true], ["whetstone", 7, 1, false]]
+## Goods of the departure that leave cells for the creature's armor, but not the weight.
+const CARRIED := ["spear", "scale_armor", "vest", "sword", "salve", "sword", "whetstone"]
 
 
-## The same creature, with everything packed before the fight: cells are free, but not in the
-## armor's shape. Repacking makes room, and then the weight refuses, as announced.
+## The same creature, with everything packed before the fight: the weight refuses, as announced.
 func _crowded() -> String:
 	var shipped := WorldPort.content_root
 	var failure := HeavyCache.put(_path.get_base_dir())
@@ -283,41 +279,28 @@ func _crowded() -> String:
 func _crowded_with_gold() -> String:
 	var port := WorldPort.new()
 	port.observe()
-	for piece: Array in LAYOUT:
+	for piece: String in CARRIED:
 		var found: Array = port.objects.items.filter(func(item: Dictionary) -> bool:
-			return item.appearance == piece[0] and port.query_pick_up(item.observed_id) == "")
+			return item.appearance == piece and port.query_pick_up(item.observed_id) == "")
 		if found.is_empty():
-			return "no %s at the start" % piece[0]
+			return "no %s at the start" % piece
 		var id: int = found[0].observed_id
 		if port.pick_up(id) != "":
-			return "could not pack %s" % piece[0]
+			return "could not pack %s" % piece
 		port.observe()
-		var row := _carried(port, id)
-		if row.rotated != piece[3] and port.bag_action(id, "rotate") != "":
-			return "could not turn %s: %s" % [piece[0], row]
-		row = _carried(port, id)
-		if Vector2i(row.x, row.y) != Vector2i(piece[1], piece[2]) \
-				and port.bag_action(id, "move", piece[1], piece[2]) != "":
-			return "could not lay %s from %s" % [piece, row]
 	port = _beat(port)
 	if port == null:
 		return "the laden traveller did not beat the creature"
 	var body := _body(port)
+	# One of the two swords is of gold: not appraised, it still shows what it weighs, so the excess
+	# is seen and told before trying.
+	var bag: Dictionary = port.objects.bag
 	var before := _state(port)
 	var offer: Dictionary = port.query_loot(body)
-	if offer.reason != "" or offer.items.size() != 1 or offer.take_all_blocked != "no_space":
-		return "expected a body blocked by the shape of the free cells: %s" % [offer]
-	if port.objects.bag.max_slots - port.objects.bag.used_slots < 4:
+	if offer.reason != "" or offer.items.size() != 1:
+		return "expected one armor on the body: %s" % [offer]
+	if bag.max_slots - bag.used_slots < offer.items[0].width * offer.items[0].height:
 		return "too few cells were free to show it"
-	if port.loot_action(body, 0, "take_all") != "no_space" or _state(port) != before:
-		return "take_all did not refuse as announced"
-	if port.bag_action(0, "pack") != "":
-		return "could not repack"
-	# Now the cells allow it, and the weight does not. One of the two swords is of gold: not
-	# appraised, it still shows what it weighs, so the excess is seen and told before trying.
-	var bag: Dictionary = port.objects.bag
-	before = _state(port)
-	offer = port.query_loot(body)
 	if bag.weight_g + offer.items[0].weight_g <= bag.max_weight_g or offer.take_all_blocked != "too_heavy":
 		return "the shown weights should refuse it: %s of %s, %s" % [bag.weight_g, bag.max_weight_g, offer]
 	if port.loot_action(body, 0, "take_all") != "too_heavy" or _state(port) != before:
@@ -345,10 +328,11 @@ func _stop() -> String:
 	port.stop()
 	port.observe()
 	var at: Vector2i = port.snapshot.player.position
+	var rests: float = port.coast() * GocchaExplore.UNITS_PER_TILE + 1.0
 	for i in 20:
 		port.advance(dt)
 	port.observe()
-	if at == from or port.snapshot.player.position != at or port.destination_point().is_finite():
+	if at == from or Vector2(port.snapshot.player.position - at).length() > rests or port.destination_point().is_finite():
 		return "the order went on from %s to %s" % [at, port.snapshot.player]
 	return ""
 

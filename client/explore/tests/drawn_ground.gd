@@ -64,9 +64,9 @@ static func standing(view: Node3D, point: Vector3, reach := REACH) -> float:
 	return inside
 
 
-## True where the terrain draws no ground over `cell` although the land is there.
+## True where the terrain draws no ground over the middle of `cell` although the land is there.
 static func open(view: Node3D, cell: Vector2i) -> bool:
-	return chunk_over(view.terrain, cell) != null and triangles(view.terrain, cell).is_empty()
+	return chunk_over(view.terrain, cell) != null and height(view.terrain, Vector3(cell.x + 0.5, 0.0, cell.y + 0.5)) == INF
 
 
 ## World-space corners of the upward faces a perceived thing's node draws.

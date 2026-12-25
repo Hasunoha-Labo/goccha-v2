@@ -30,8 +30,9 @@ var _rig: Node3D
 var _row: Dictionary
 ## The legs of a body with many (creature_legs.gd), or null.
 var _many: RefCounted
-## Upper, lower and end bone of each leg of any other.
+## Upper, lower and end bone of each leg of any other, and every bone hanging from each foot end (toes, spurs).
 var _legs: Array[PackedInt32Array] = []
+var _foot_trees: Array[PackedInt32Array] = []
 var _carrier := -1
 ## How far its weight has the body go now, in the rig's frame.
 var _gone := Vector3.ZERO
@@ -41,6 +42,12 @@ var _ends: Dictionary
 var _rest: Dictionary
 ## Of those, what is no leg.
 var _trunk := {}
+## The bones of all its legs.
+var limbs: PackedInt32Array
+## The way a knee that is all but straight points, in the rig's frame.
+var _knees := Vector3.FORWARD
+## How far before the leg a knee must be (LegReach.bend).
+var _ahead_of := -INF
 
 
 func _init(kind: String, row: Dictionary, rig: Node3D, skeleton: Skeleton3D, pose: RefCounted, many: RefCounted) -> void:
@@ -49,24 +56,47 @@ func _init(kind: String, row: Dictionary, rig: Node3D, skeleton: Skeleton3D, pos
 	_skeleton = skeleton
 	_pose = pose
 	_many = many
+	if _row.get("knees", "back") == "ahead":
+		_knees = Vector3.BACK
+		_ahead_of = 0.0
 	if _row.has("carrier"):
 		_carrier = skeleton.find_bone(_row.carrier)
 	var ends := PackedInt32Array()
 	for leg: Array in _row.get("legs", []):
 		_legs.append(PackedInt32Array(leg.map(skeleton.find_bone)))
-		ends.append(_legs[-1][2])
+		var tree := _descendants(skeleton, _legs[-1][2])
+		_foot_trees.append(tree)
+		ends.append_array(tree)
 	for femur: String in row.planted:
 		ends.append(skeleton.get_bone_children(skeleton.find_bone(femur))[0])
 	if not _known.has(kind):
 		_known[kind] = _corners(ends)
 	_ends = _known[kind][0]
 	_rest = _known[kind][1]
-	var limbs := PackedInt32Array(row.planted.map(skeleton.find_bone))
+	limbs = PackedInt32Array(row.planted.map(skeleton.find_bone))
 	for leg in _legs:
 		limbs.append_array(leg)
 	for bone: int in _rest:
 		if not bone in limbs:
 			_trunk[bone] = _rest[bone]
+
+
+static func _descendants(skeleton: Skeleton3D, root_bone: int) -> PackedInt32Array:
+	var out := PackedInt32Array([root_bone])
+	var i := 0
+	while i < out.size():
+		for child in skeleton.get_bone_children(out[i]):
+			out.append(child)
+		i += 1
+	return out
+
+
+func _foot_corners(leg_index: int) -> Dictionary:
+	var out := {}
+	for bone in _foot_trees[leg_index]:
+		if _ends.has(bone):
+			out[bone] = _ends[bone]
+	return out
 
 
 func _corners(ends: PackedInt32Array) -> Array[Dictionary]:
@@ -87,6 +117,19 @@ func _corners(ends: PackedInt32Array) -> Array[Dictionary]:
 					if bone < 0:
 						bone = _skeleton.find_bone(mesh.skin.get_bind_name(bind))
 					var at := mesh.skin.get_bind_pose(bind) * vertices[i]
+					boxes[bone] = (boxes[bone] as AABB).expand(at) if boxes.has(bone) else AABB(at, Vector3.ZERO)
+	for hook: BoneAttachment3D in _skeleton.find_children("*", "BoneAttachment3D", false, false):
+		if hook.get_meta("held", false):
+			continue
+		var bone := _skeleton.find_bone(hook.bone_name)
+		if bone < 0:
+			continue
+		for mesh: MeshInstance3D in hook.find_children("*", "MeshInstance3D", true, false):
+			var to_bone := RigPose.transform_under(mesh, hook)
+			for surface in mesh.mesh.get_surface_count():
+				var vertices: PackedVector3Array = mesh.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
+				for v in vertices:
+					var at := to_bone * v
 					boxes[bone] = (boxes[bone] as AABB).expand(at) if boxes.has(bone) else AABB(at, Vector3.ZERO)
 	var out: Array[Dictionary] = [{}, {}]
 	for bone: int in boxes:
@@ -119,6 +162,15 @@ func _lowest(corners: Dictionary, upright: Basis) -> float:
 	return low
 
 
+## How high the lowest of the end of each leg is, as posed.
+func heights() -> Array[float]:
+	var upright := _to_skeleton().inverse()
+	var out: Array[float] = []
+	for i in _legs.size():
+		out.append(_lowest(_foot_corners(i), upright))
+	return out
+
+
 func _shift(bone: int, by: Vector3) -> void:
 	var parent := _skeleton.get_bone_parent(bone)
 	var under := _skeleton.get_bone_global_pose(parent).basis.inverse() if parent >= 0 else Basis.IDENTITY
@@ -133,12 +185,12 @@ func keep_up() -> void:
 	var deep := _sunk(_rest, into.inverse())
 	if deep > 0.0:
 		_shift(_carrier if _carrier >= 0 else _skeleton.get_parentless_bones()[0], into * (Vector3.UP * deep))
-	for leg in _legs:
-		deep = _sunk({leg[2]: _ends[leg[2]]}, into.inverse())
+	for i in _legs.size():
+		deep = _sunk(_foot_corners(i), into.inverse())
 		if deep > 0.0:
-			var foot := _skeleton.get_bone_global_pose(leg[2])
+			var foot := _skeleton.get_bone_global_pose(_legs[i][2])
 			foot.origin += into * (Vector3.UP * deep)
-			_reach(leg, foot, into)
+			_reach(_legs[i], foot, into)
 	if _many != null:
 		_many.keep_up(into * Vector3.UP)
 
@@ -188,10 +240,9 @@ func give_way(struck: Dictionary, off: Vector3) -> Transform3D:
 	var into := _to_skeleton()
 	var up := into * Vector3.UP
 	var feet: Array[Transform3D] = []
-	var highs := PackedFloat32Array()
+	var highs := heights()
 	for leg in _legs:
 		feet.append(_skeleton.get_bone_global_pose(leg[2]))
-		highs.append(_lowest({leg[2]: _ends[leg[2]]}, into.inverse()))
 	var knees := LegReach.knees(_skeleton, _legs, up)
 	var soles: Array[Vector3] = _many.feet() if _many != null else ([] as Array[Vector3])
 	_shift(_carrier, into * by)
@@ -208,11 +259,12 @@ func give_way(struck: Dictionary, off: Vector3) -> Transform3D:
 	if not feet.is_empty():
 		_shift(_carrier, -up * LegReach.stretch(_skeleton, _legs, feet, up))
 		_shift(_carrier, up * maxf(_sunk(_trunk, into.inverse()) - SLACK, 0.0))
-		LegReach.stand(_pose, _skeleton, _legs, feet, into * Vector3.FORWARD, up, knees, KNEE_CLEAR, func(more: Vector3) -> void: _shift(_carrier, more))
+		LegReach.stand(_pose, _skeleton, _legs, feet, into * _knees, up, knees, KNEE_CLEAR, func(more: Vector3) -> void: _shift(_carrier, more), _ahead_of)
 	if _many != null:
 		var carried: Array[Vector3] = _many.feet()
 		for i in soles.size():
-			soles[i] = carried[i].lerp(soles[i], LegReach.planted(soles[i].y))
+			# Feet that step by many_legs.gd go where they were going.
+			soles[i] = soles[i] if _many.any_way else carried[i].lerp(soles[i], LegReach.planted(soles[i].y))
 		_many.place(soles)
 		# The hips of a body that tips come down too.
 		deep = _sunk(_rest, into.inverse())
@@ -230,7 +282,47 @@ func _turn_by(turns: Dictionary, share: float) -> void:
 	_pose.rotate_model_space(by, PackedStringArray())
 
 
-## Bends one leg so that its end is as `foot` has it, or as near as it reaches. Those of every
-## such body bend backward, as a hock does.
+## Carries the body so far, in the rig's frame, but nothing of it into the ground; its legs are placed after.
+func carry(by: Vector3) -> void:
+	var into := _to_skeleton()
+	_shift(_carrier, into * by)
+	_shift(_carrier, into * (Vector3.UP * _sunk(_trunk, into.inverse())))
+
+
+## Has the end of each leg stand so far, in the rig's frame, from where the pose has it. The body comes
+## down for one out of reach.
+func step(by: Array[Vector3]) -> void:
+	var sized := RigPose.transform_under(_skeleton, _rig).basis.inverse()
+	var feet: Array[Transform3D] = []
+	for i in _legs.size():
+		feet.append(_skeleton.get_bone_global_pose(_legs[i][2]).translated(sized * by[i]))
+	_step(feet)
+
+
+## The same with each of them as `feet` has it, in the frame of the rig.
+func step_to(feet: Array[Transform3D]) -> void:
+	var sized := RigPose.transform_under(_skeleton, _rig).affine_inverse()
+	var out: Array[Transform3D] = []
+	for i in _legs.size():
+		out.append(sized * feet[i])
+	_step(out)
+
+
+func _step(feet: Array[Transform3D]) -> void:
+	var into := _to_skeleton()
+	var up := into * Vector3.UP
+	_shift(_carrier, -up * LegReach.stretch(_skeleton, _legs, feet, up))
+	for i in _legs.size():
+		LegReach.swing(_pose, _skeleton, _legs[i], feet[i].origin)
+		_reach(_legs[i], feet[i], into)
+		if _foot_trees[i].size() > 1:
+			var deep := _sunk(_foot_corners(i), into.inverse())
+			if deep > 0.0:
+				var raised := feet[i]
+				raised.origin += up * deep
+				_reach(_legs[i], raised, into)
+
+
+## Bends one leg so that its end is as `foot` has it, or as near as it reaches.
 func _reach(leg: PackedInt32Array, foot: Transform3D, into: Basis) -> void:
-	LegReach.bend(_pose, _skeleton, leg, foot, into * Vector3.FORWARD)
+	LegReach.bend(_pose, _skeleton, leg, foot, into * _knees, _ahead_of)

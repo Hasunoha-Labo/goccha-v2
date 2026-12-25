@@ -12,6 +12,9 @@ const LootPanel := preload("res://explore/loot/loot_panel.gd")
 
 var drive: Driver
 var blows := 0
+var _last := {}
+## Where the road runs, eastward.
+var _road := 0.0
 ## What was taken from the body, and how.
 var searched := ""
 
@@ -50,20 +53,33 @@ func _kit() -> String:
 	return "" if _row(port, SWORD).equipped else "the sword is not worn"
 
 
-## One order, one blow: the beetle is clicked again for each, and never struck unasked.
-func _fight() -> String:
-	var port: RefCounted = drive.view.port
-	var beetle: int = port.objects.combatants[1].observed_id
-	# Walk towards it until it is in plain view, as a player would before pointing at it.
+## The beetle as last seen.
+func _beetle() -> Dictionary:
+	var rows: Array = drive.view.port.objects.combatants
+	if rows.size() > 1:
+		_last = rows[1]
+	return _last
+
+
+## Walks towards it until it is in plain view, as a player would before pointing at it.
+func _into_view(beetle: int) -> void:
 	for i in 40:
 		if _pixel(Pointer.FOE, beetle).is_finite():
 			break
-		drive.face(Vector2(port.objects.combatants[1].position - port.objects.combatants[0].position))
+		drive.face(Vector2(_beetle().position - drive.view.port.objects.combatants[0].position))
 		drive.hold(KEY_UP, true)
 		for step in 6:
 			drive.frame()
 		drive.hold(KEY_UP, false)
 		drive.frame()
+
+
+## One order, one blow: the beetle is clicked again for each, and never struck unasked.
+func _fight() -> String:
+	var port: RefCounted = drive.view.port
+	_road = drive.here().x
+	var beetle: int = _beetle().observed_id
+	_into_view(beetle)
 	var failure := await _order_on(Pointer.FOE, beetle, "攻撃する")
 	if failure != "":
 		return failure
@@ -79,9 +95,12 @@ func _fight() -> String:
 		blows = _sent("attack").size()
 		if port.objects.combatants[0].phase == "fallen":
 			return "the traveller fell after %d blows" % blows
-		if port.objects.combatants[1].phase == "fallen":
+		if _beetle().phase == "fallen":
 			return "" if _sent("attack").all(func(id: int) -> bool: return id == beetle) else "struck another"
 		var at := _pixel(Pointer.FOE, beetle)
+		if not at.is_finite():
+			_into_view(beetle)
+			at = _pixel(Pointer.FOE, beetle)
 		if not at.is_finite():
 			return "the beetle is not on screen"
 		drive.click(MOUSE_BUTTON_LEFT, at)
@@ -93,7 +112,7 @@ func _spoils() -> String:
 	var port: RefCounted = drive.view.port
 	for i in 40:
 		drive.frame(STEP)
-	var body: int = port.objects.combatants[1].observed_id
+	var body: int = _beetle().observed_id
 	var asked := _sent("attack").size()
 	var failure := await _search(body)
 	if failure != "":
@@ -151,7 +170,10 @@ func _search(body: int) -> String:
 func _stairs() -> String:
 	var port: RefCounted = drive.view.port
 	var marker: Vector3 = port.landmark_point()
-	var failure := drive.walk_to(Vector2(drive.here().x, marker.z + 4.0), func() -> String: return "")
+	# Back to the road first, off which the beetle waits.
+	var failure := drive.walk_to(Vector2(_road, drive.here().y), func() -> String: return "")
+	if failure == "":
+		failure = drive.walk_to(Vector2(_road, marker.z + 4.0), func() -> String: return "")
 	if failure != "":
 		return failure
 	var surface: Vector2i = port.area_size()
@@ -164,9 +186,7 @@ func _stairs() -> String:
 		return "the order or the menu came down the stairs"
 	var landing := drive.here()
 	# Walk a few steps off by the ground, then back up by the stair itself.
-	failure = drive.walk_to(landing + Vector2(0, -2.5), func() -> String: return "")
-	if failure != "":
-		failure = drive.walk_to(landing + Vector2(2.5, 0), func() -> String: return "")
+	failure = drive.walk_to(landing - 2.5 * Vector2(port.stairs.ways[0].towards), func() -> String: return "")
 	if failure != "":
 		return failure
 	failure = await _order_on(Pointer.STAIRS, 0, "地上へ戻る")
@@ -213,9 +233,9 @@ func _pixel(kind: String, id: int) -> Vector2:
 		if row.observed_id == id and id != 0:
 			place = port.point(row.position, 0)
 	if kind == Pointer.STAIRS:
-		for entity: Dictionary in port.snapshot.entities:
-			if entity.kind == "dungeon_entrance":
-				place = port.point(entity.position, 0)
+		var gate := Driver.nearest_gate(port)
+		if not gate.is_empty():
+			place = port.point(gate.position, 0)
 		if port.stairs.return_at != null:
 			place = port.point(port.stairs.return_at, 0)
 	if not place.is_finite():

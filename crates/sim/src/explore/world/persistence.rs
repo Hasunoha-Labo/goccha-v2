@@ -1,13 +1,13 @@
-//! A checkpoint at a completed simulation boundary. V19 fixes the field
-//! and variant order of the postcard records, including the domain adapters.
-//! A change to that layout requires a new version before accepting old files.
-//! Definitions travel in the header. Generated floors are fingerprinted, so a
-//! later layout change refuses an old file instead of moving its contents.
+//! A checkpoint at a completed simulation boundary. It opens only in a build of the same rules,
+//! which [`STAMP`] tells: the bytes do not say what they are, so nothing else may read them.
+//! Definitions are read when the game runs and may change under one build. They travel in the
+//! header, and the floors dug by them are fingerprinted.
+use super::combat::data::Bestiary;
+use super::first_visit::Unvisited;
 use super::{World, combat::Laws as FighterLaws, state::WorldState};
 use crate::explore::appraisal::AppraisalRules;
 use crate::explore::catalog;
-use crate::explore::dungeon::FloorLaws;
-use crate::explore::trade::{Prices, caravan::Caravan};
+use crate::explore::dungeon::{Dungeons, EntryLaws, FloorLaws};
 use goccha_definitions::content::Rules;
 use goccha_vitals::Laws;
 use std::fs::File;
@@ -19,29 +19,17 @@ mod view;
 pub use view::{CameraView, JourneyView, QuickSlot, QuickSlots, Shortcut};
 
 const MAGIC: &[u8] = b"GOCCHA";
-/// The checkpoint format this build reads and writes.
-/// 7 named the view and quick slots (#98) and 8 the links of a fallen body
-/// to what it held (#120); 9 is a trial of creature lore on 8 (#109). 10 is
-/// 7 and 8 together, 11 adds the time of day the journey began at (#115),
-/// 12 names the kind of each creature and leaves what the kind decides to
-/// its definition (#120), 13 adds purses and what a shop has for sale
-/// (#120), 14 the chests and what lies in them (#120), 15 the sacks the
-/// fallen leave behind, and names the rescue among its definitions (#120),
-/// 16 the house the caravan comes from, since when each piece is on the
-/// shelf and what the shop opened with, and names the caravan (#124),
-/// 17 the one who is thanked for a rescue, with what they were paid (#120),
-/// 19 is not in use, 20 keeps a routine as the places someone goes to in turn
-/// (#115), and 21 the carts and who pulls each (#115). 18 is kept for the crypt.
-pub const SAVE_VERSION: u16 = 21;
+/// What the rules of this build were built from. See build.rs.
+const STAMP: &str = env!("SAVE_STAMP");
 const LIMIT: u64 = 128 * 1024 * 1024;
 
 #[derive(Debug)]
 pub enum SaveError {
     Io(io::Error),
-    /// Another format. Carries the version found in the file.
-    UnsupportedVersion(u16),
-    /// Same format, but other item, appraisal, combat or vitals definitions,
-    /// or floors this build would generate differently.
+    /// Written by a build of other rules.
+    UnsupportedVersion,
+    /// The same rules, but other item, appraisal, combat or vitals definitions,
+    /// or floors dug by other ones.
     IncompatibleDefinitions,
     /// The running game depends on definitions other than
     /// the ones passed, so it cannot be written. Says nothing about the slot.
@@ -63,7 +51,7 @@ impl From<io::Error> for SaveError {
 /// table never strands a plain journey.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Definitions<'a> {
-    /// What any equipment and creature was made from, and what a shop and its caravan trade by.
+    /// What any equipment, creature and ability was made from, and what a shop and its caravan trade by.
     /// Compared by value, as [`Rules::text`] gives it.
     pub content: Option<&'a Rules>,
     /// The appraisal TSV applied with `with_appraisal`. Compared by value.
@@ -72,11 +60,11 @@ pub struct Definitions<'a> {
     pub combat: Option<&'a str>,
     /// The vitals TSV applied with `with_vitals`. Compared exactly.
     pub vitals: Option<&'a str>,
-    /// The layouts TSV the floors were dug by. Never recorded: the floors it
-    /// gives are compared instead, so an edit that leaves this journey's
-    /// floors alone keeps it. None stands for the built-in layouts, which no
-    /// journey with an encounter uses.
-    pub layouts: Option<&'a str>,
+    /// What the floors were dug by. Never recorded: the floors it gives are
+    /// compared instead, so an edit that leaves this journey's floors alone
+    /// keeps it. None stands for the built-in ones, which no journey with an
+    /// encounter uses.
+    pub dungeons: Option<Dungeons<'a>>,
 }
 
 struct Expected<'a> {
@@ -86,7 +74,7 @@ struct Expected<'a> {
     appraisal: Result<Option<AppraisalRules>, ()>,
     combat: Option<&'a str>,
     vitals: Option<&'a str>,
-    layouts: Option<&'a str>,
+    dungeons: Option<Dungeons<'a>>,
 }
 
 impl<'a> Expected<'a> {
@@ -100,7 +88,7 @@ impl<'a> Expected<'a> {
                 .map_err(drop),
             combat: d.combat,
             vitals: d.vitals,
-            layouts: d.layouts,
+            dungeons: d.dungeons,
         }
     }
 
@@ -234,8 +222,6 @@ impl World {
         if laws.is_some() != state.population.needs_vitals() {
             return Err(invalid());
         }
-        let prices = content.map(|content| Arc::new(Prices::new(content)));
-        let caravan = content.map(|content| Arc::new(Caravan::new(content)));
         if fighters.is_some() != state.population.needs_combat() {
             return Err(invalid());
         }
@@ -243,14 +229,23 @@ impl World {
             .population
             .resolve(
                 catalog.as_ref(),
+                content,
                 rules.as_ref(),
                 laws.as_ref(),
                 fighters.as_ref(),
-                prices.as_ref(),
-                caravan.as_ref(),
             )
             .ok_or_else(invalid)?;
-        let world = state.rebuild().ok_or_else(invalid)?;
+        let unvisited = match (state.unvisited.take(), fighters, content) {
+            (None, ..) => None,
+            (Some(laws), Some(fighters), Some(content)) => {
+                let beasts = Bestiary::new(fighters, self::catalog(content), content);
+                let own = Unvisited::resumed(laws, beasts.into()).ok_or_else(invalid)?;
+                Some(own.into())
+            }
+            (Some(_), ..) => return Err(invalid()),
+        };
+        let mut world = state.rebuild().ok_or_else(invalid)?;
+        world.unvisited = unvisited;
         if view
             .as_ref()
             .is_some_and(|v| !v.fits(&world, catalog.as_ref()))
@@ -298,7 +293,7 @@ fn encode(
     view: Option<&JourneyView>,
 ) -> Result<Vec<u8>, SaveError> {
     let mut bytes = MAGIC.to_vec();
-    bytes.extend(SAVE_VERSION.to_le_bytes());
+    bytes.extend(STAMP.as_bytes());
     let appraisal = appraisal.map(AppraisalRules::to_tsv);
     let mut bytes = postcard::to_extend(&(items, appraisal, combat, vitals, state, view), bytes)
         .map_err(|_| SaveError::Invalid)?;
@@ -319,10 +314,9 @@ fn read_slot(path: &Path) -> Result<Vec<u8>, SaveError> {
 fn check<'a>(bytes: &'a [u8], expected: &Expected<'a>) -> Result<Checked<'a>, SaveError> {
     let invalid = || SaveError::Invalid;
     let rest = bytes.strip_prefix(MAGIC).ok_or_else(invalid)?;
-    let (version, rest) = rest.split_first_chunk::<2>().ok_or_else(invalid)?;
-    let version = u16::from_le_bytes(*version);
-    if version != SAVE_VERSION {
-        return Err(SaveError::UnsupportedVersion(version));
+    let (stamp, rest) = rest.split_at_checked(STAMP.len()).ok_or_else(invalid)?;
+    if stamp != STAMP.as_bytes() {
+        return Err(SaveError::UnsupportedVersion);
     }
     if bytes.len() as u64 > LIMIT {
         return Err(invalid());
@@ -333,8 +327,7 @@ fn check<'a>(bytes: &'a [u8], expected: &Expected<'a>) -> Result<Checked<'a>, Sa
     }
     let (items, data) =
         postcard::take_from_bytes::<Option<&str>>(payload).map_err(|_| invalid())?;
-    // Before anything they shape is decoded. A build that wrote its item table here as TSV
-    // is told apart by the same comparison.
+    // Before anything they shape is decoded.
     if items.is_some() && items != expected.content_text() {
         return Err(SaveError::IncompatibleDefinitions);
     }
@@ -343,8 +336,7 @@ fn check<'a>(bytes: &'a [u8], expected: &Expected<'a>) -> Result<Checked<'a>, Sa
         .map(|&(content, _)| content);
     let (appraisal, data) =
         postcard::take_from_bytes::<Option<&str>>(data).map_err(|_| invalid())?;
-    // Past the checksum, an unreadable definition comes from another build
-    // (a newer schema), not from damage. Never treat it as overwritable.
+    // Past the checksum it is no damage, which a save may write over.
     let appraisal = appraisal
         .map(AppraisalRules::parse)
         .transpose()
@@ -377,11 +369,16 @@ fn check<'a>(bytes: &'a [u8], expected: &Expected<'a>) -> Result<Checked<'a>, Sa
         (Some(_), None) => return Err(invalid()),
     };
     let guard = fighters.as_ref().map(|laws| laws.guard);
-    let laws = match expected.layouts {
-        Some(text) => FloorLaws::new(text, guard),
+    let laws = match expected.dungeons {
+        Some(own) => FloorLaws::new(own, guard).ok(),
         None => guard.is_none().then(FloorLaws::built_in),
     };
-    if !state.same_floors(laws.as_ref()) {
+    // Dug by, before anything else is asked of them.
+    let sound = |kept: &EntryLaws| guard.is_some_and(|guard| kept.sound(guard));
+    if !state.unvisited.as_ref().is_none_or(sound) {
+        return Err(invalid());
+    }
+    if !state.same_floors(laws, guard) {
         return Err(SaveError::IncompatibleDefinitions);
     }
     Ok(Checked {

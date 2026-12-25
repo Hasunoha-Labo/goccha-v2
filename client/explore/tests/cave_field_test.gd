@@ -7,6 +7,7 @@ extends SceneTree
 const Field := preload("res://explore/cave/cave_field.gd")
 const Look := preload("res://explore/cave/cave_look.gd")
 const Walls := preload("res://explore/cave/cave_walls.gd")
+const Cracks := preload("res://explore/cave/cave_cracks.gd")
 const Cases := preload("res://explore/tests/case_runner.gd")
 const LAYOUTS := "../content/dungeons/layouts.tsv"
 const SIZE := Vector2i(16, 16)
@@ -31,7 +32,8 @@ func _run() -> void:
 	await Cases.run(self, [_low_walls_by_the_view, _a_view_held_near_the_change_does_not_flicker,
 			_walls_go_as_a_body_nears, _no_wall_jumps_on_the_way, _a_wall_moves_gently, _a_wall_first_seen_is_as_it_will_be,
 			_a_body_at_rest_costs_nothing, _sight_dims, _enclosed_rock_is_told, _uploads_only_changes,
-			_every_place_has_its_walls, _rock_shows_no_cells, _land_coming_into_view_moves_no_rock],
+			_every_place_has_its_walls, _cracks_run_on_over_what_was_seen, _no_crack_goes_on_past_a_gap, _cracks_are_few_and_unlike,
+			_a_crack_once_drawn_stays, _walls_meet_without_a_gap, _masonry_tops_have_no_needless_sliver],
 			func() -> void: pass, func(count: int) -> String: return "cave field: %d cases" % count)
 
 
@@ -344,67 +346,196 @@ func _every_place_has_its_walls() -> String:
 	return ""
 
 
-## The top of rock in the first cells of each row, straight and with a corner of a room, has its
-## points as far apart over a joint as within a cell: no point is a hub, none stands beside another.
-func _rock_shows_no_cells() -> String:
-	var field := _field(_land([Rect2i(2, 4, 9, 3), Rect2i(11, 6, 3, 6)]))
-	var walls := Walls.new(field, Look.walls("abandoned_mine"))
-	var corners: Dictionary[Vector2i, bool] = {}
-	var cells := 0
-	for y in range(1, SIZE.y - 1):
-		for x in range(1, SIZE.x - 1):
-			var cell := Vector2i(x, y)
-			if not field.is_wall(cell):
-				continue
-			cells += 1
-			var shape := walls._shape(cell)
-			for t in range(0, shape.order.size(), 3):
-				if shape.normals[shape.order[t]] != Vector3.UP:
-					continue
-				for i in 3:
-					var a := _flat(shape.points[shape.order[t + i]])
-					var length := a.distance_to(_flat(shape.points[shape.order[t + (i + 1) % 3]]))
-					if length < 0.3 or length > 0.5:
-						return "an edge of %.2f m on the top of %s" % [length, cell]
-					corners[Vector2i(((a + Vector2(cell) + Vector2(0.5, 0.5)) * 3.0).round())] = true
-	if cells < 100 or corners.size() < cells * 3:
-		return "only %d points on %d cells" % [corners.size(), cells]
+## Cracks start in a wall seen to be about to give way, run on over the walls beside it, and lie on
+## none that was not seen. What stands where nobody saw changes nothing that is drawn.
+func _cracks_run_on_over_what_was_seen() -> String:
+	var weak := Vector2i(8, 5)
+	var land := _land([Rect2i(1, 6, 14, 3)])
+	if not _cracked(Walls.new(_field(land), Look.walls("crypt"))).is_empty():
+		return "sound walls are cracked"
+	land[weak].cracked = true
+	var field := _field(land)
+	var walls := Walls.new(field, Look.walls("crypt"))
+	var over := _cracked(walls)
+	if not over.has(weak) or over.size() < 3 or over.any(func(cell: Vector2i) -> bool: return cell.y != weak.y):
+		return "cracks from %s are over %s" % [weak, over]
+	var gone := field.learn({weak: {"ground": "stone", "visible": true}})
+	gone.merge(walls.cracks.learn(gone))
+	if not _cracked(walls).is_empty() or not over.all(func(cell: Vector2i) -> bool: return gone.has(cell)):
+		return "a wall that is gone is still cracked, told to build only %s again" % [gone.keys()]
+	# The same wall, with all from the next cell to the right on not seen, whatever it is.
+	var drawn: Array[Array] = []
+	for hidden: String in ["rock", "stone"]:
+		var seen := {}
+		for cell: Vector2i in land:
+			if cell.x <= weak.x:
+				seen[cell] = land[cell]
+			elif hidden == "stone":
+				land[cell] = {"ground": "stone", "visible": false}
+		drawn.append(_cracked(Walls.new(_field(seen), Look.walls("crypt"))))
+		if not drawn[-1].has(weak) or drawn[-1].any(func(cell: Vector2i) -> bool: return cell.x > weak.x):
+			return "cracks at the end of what was seen are over %s" % [drawn[-1]]
+	return "" if drawn[0] == drawn[1] else "what was not seen tells: %s" % [drawn]
+
+
+## A wall seen past a cell that was not keeps no far end of a crack once that cell turns out open.
+func _no_crack_goes_on_past_a_gap() -> String:
+	for weak in range(4, 12):
+		for way: int in [-1, 1]:
+			var land := _land([Rect2i(1, 6, 14, 3)])
+			var gap := Vector2i(weak + way, 5)
+			land[Vector2i(weak, 5)].cracked = true
+			land.erase(gap)
+			var field := _field(land)
+			var walls := Walls.new(field, Look.walls("crypt"))
+			walls.cracks.learn(field.learn({gap: {"ground": "stone", "visible": true}}))
+			var past := _cracked(walls).filter(func(cell: Vector2i) -> bool: return (cell.x - gap.x) * way > 0)
+			if not past.is_empty():
+				return "the crack from %d goes on past the gap at %s over %s" % [weak, gap, past]
 	return ""
 
 
-## Of a wall in sight, what comes into view beside it moves nothing where it is another wall,
-## and only the third of a cell beside it where it is open. Room corners are cut as they are seen.
-func _land_coming_into_view_moves_no_rock() -> String:
-	var walls := Walls.new(_field(_land([])), Look.walls("abandoned_mine"))
-	for side: Array in [[1, Vector2(0, -1), 0, 2], [3, Vector2(-1, 0), 0, 5], [4, Vector2(1, 0), 2, 7], [6, Vector2(0, 1), 5, 7]]:
-		# Every fifth of the ways the other seven cells can be.
-		for code in range(0, 2187, 5):
-			var about := PackedInt32Array()
-			var rest: int = code
-			for i in 8:
-				about.append(Field.UNSEEN if i == side[0] else rest % 3)
-				rest = rest if i == side[0] else rest / 3
-			var was := _tops(walls, about, side[1], 0.0)
-			var kept := _tops(walls, about, side[1], 1.0 / 3.0)
-			about[side[0]] = Field.ROCK
-			if about[side[2]] != Field.OPEN and about[side[3]] != Field.OPEN and _tops(walls, about, side[1], 0.0) != was:
-				return "a wall seen to the %s moves the top of %s" % [side[1], about]
-			about[side[0]] = Field.OPEN
-			if _tops(walls, about, side[1], 1.0 / 3.0) != kept:
-				return "open land seen to the %s moves the far top of %s" % [side[1], about]
+## About rooms of weak walls, seen at once: each stretch has a crack, they start further apart than
+## one reaches, each stays on the straight wall it starts in, and no two near each other are alike.
+func _cracks_are_few_and_unlike() -> String:
+	var count := 0
+	for shift in 12:
+		var land := _land([Rect2i(2 + shift % 3, 3 + shift / 3, 9, 6), Rect2i(6, 12, 2, 2)])
+		for cell: Vector2i in land:
+			land[cell].cracked = land[cell].ground == "rock"
+		var field := _field(land)
+		var cracks := Cracks.new(field)
+		var starts := cracks._starts
+		count += starts.size()
+		for at: Vector3i in cracks._drawn:
+			var first := at
+			while cracks._drawn.has(Cracks._beside(first, -1)):
+				first = Cracks._beside(first, -1)
+			if not range(16).any(func(off: int) -> bool: return starts.has(Cracks._beside(first, off))):
+				return "no crack starts along the wall of %s" % at
+		for at: Vector3i in starts:
+			var crack := starts[at]
+			for off in range(-crack.left, crack.right + 1):
+				if not cracks._drawn.has(Cracks._beside(at, off)):
+					return "the crack from %s runs past the end of its wall" % at
+			for off in range(1, Look.CRACK_REACH + 1):
+				if starts.has(Cracks._beside(at, off)):
+					return "cracks start at %s and %d cells on" % [at, off]
+			for other: Vector3i in starts:
+				var its := starts[other]
+				if at != other and crack.row == its.row and crack.mirrored == its.mirrored and crack.column == its.column \
+						and Vector2(at.x - other.x, at.y - other.y).length() < 4.0:
+					return "the cracks from %s and %s are alike" % [at, other]
+	return "" if count > 60 else "only %d cracks" % count
+
+
+## Along weak walls that come into sight cell by cell, from either end and round a corner, nothing
+## moves on a side that was drawn, and cracks still run over several cells of every stretch.
+func _a_crack_once_drawn_stays() -> String:
+	var land := _land([Rect2i(1, 2, 13, 2), Rect2i(12, 2, 2, 13)])
+	for cell: Vector2i in land:
+		land[cell].cracked = land[cell].ground == "rock"
+	for end: Vector2i in [Vector2i(1, 2), Vector2i(13, 14)]:
+		var way := land.keys()
+		way.sort_custom(func(one: Vector2i, other: Vector2i) -> bool:
+			return (one - end).length_squared() < (other - end).length_squared())
+		var field := Field.new(SIZE)
+		var cracks := Cracks.new(field)
+		var laid: Dictionary[Vector3i, Array] = {}
+		for cell: Vector2i in way:
+			var bared := cracks.learn(field.learn({cell: land[cell]}))
+			if not bared.is_empty():
+				return "seeing %s takes cracks off %s" % [cell, bared.keys()]
+			for at: Vector3i in cracks._drawn:
+				var over := Array(cracks.over(Vector2i(at.x, at.y))).filter(func(code: float) -> bool:
+					return code > 0.0 and (int(code) - 1) >> 8 & 3 == at.z)
+				if laid.get_or_add(at, over) != over:
+					return "seeing %s changes the cracks of %s from %s to %s" % [cell, at, laid[at], over]
+		var bare := laid.values().filter(func(over: Array) -> bool: return over.is_empty()).size()
+		var longest: int = cracks._starts.values().map(func(crack: Dictionary) -> int: return crack.left + crack.right).max()
+		if bare * 2 > laid.size() or longest < 2 or cracks._starts.size() * 3 > laid.size():
+			return "%d cracks up to %d long leave %d of %d sides bare" % [cracks._starts.size(), longest, bare, laid.size()]
 	return ""
 
 
-## Where the points of a wall's top lie that are at least `far` from its `side` [mm].
-func _tops(walls: Walls, about: PackedInt32Array, side: Vector2, far: float) -> Dictionary[Vector2i, bool]:
+## The cells of the walls whose mesh says that a crack lies over them.
+func _cracked(walls: Walls) -> Array[Vector2i]:
+	var chunk := Node3D.new()
+	walls.build(chunk, Rect2i(Vector2i.ZERO, SIZE), func(_cell: Vector2i) -> float: return 0.0)
+	var arrays: Array = (chunk.get_child(0) as MeshInstance3D).mesh.surface_get_arrays(0)
+	chunk.free()
 	var found: Dictionary[Vector2i, bool] = {}
-	var shape := walls._made(about, 1)
-	for i in shape.points.size():
-		var at := _flat(shape.points[i])
-		if shape.normals[i] == Vector3.UP and 0.5 - at.dot(side) > far - 0.001:
-			found[Vector2i((at * 1000.0).round())] = true
-	return found
+	for i: int in arrays[Mesh.ARRAY_TEX_UV].size():
+		if arrays[Mesh.ARRAY_CUSTOM0][i * 4] > 0.0:
+			found[Vector2i(arrays[Mesh.ARRAY_TEX_UV][i])] = true
+	return found.keys()
 
 
-static func _flat(at: Vector3) -> Vector2:
-	return Vector2(at.x, at.z)
+## Two walls of masonry beside each other end in the same points where they meet, at every height and
+## whatever is known around them: from one that lacks a point the other strays, and what is
+## behind shows through the gap. crates/rock holds the same for rock.
+func _walls_meet_without_a_gap() -> String:
+	var walls := Walls.new(_field(_land([])), Look.walls("crypt"))
+	# The ten cells about two walls, the second to the right of the first.
+	for code in range(0, 59049, 7):
+		var about := {Vector2i(0, 0): Field.ROCK, Vector2i(1, 0): Field.ROCK}
+		var rest := code
+		for y in range(-1, 2):
+			for x in range(-1, 3):
+				if not about.has(Vector2i(x, y)):
+					about[Vector2i(x, y)] = rest % 3
+					rest /= 3
+		for i in Look.INSET.size():
+			var joints: Array[Dictionary] = []
+			for cell: Vector2i in [Vector2i(0, 0), Vector2i(1, 0)]:
+				var beside := PackedInt32Array()
+				for side in Field.AROUND:
+					beside.append(about[cell + side])
+				var joint := {}
+				for point: Array in walls._ring(beside, Look.INSET[i], 0.0):
+					# A corner past an open side's edge, there beside what is not seen, meets nothing.
+					if absf(point[0].x + cell.x - 0.5) < 0.0001:
+						joint[roundi(point[0].z * 1000.0)] = true
+				joints.append(joint)
+			var end := roundi(500.0 - Look.INSET[i] * 1000.0)
+			for z: int in joints[0].merged(joints[1]):
+				if absi(z) <= end and not (joints[0].has(z) and joints[1].has(z)):
+					return "%s meets %s at height %d of %s" % [joints[0].keys(), joints[1].keys(), i, about]
+	return ""
+
+
+## Whatever stands around it, the top of a wall of masonry is filled whole, and no corner of it lies
+## within the circle through a triangle's three. Their corners stray, so any other cut breaks the
+## light along other lines.
+func _masonry_tops_have_no_needless_sliver() -> String:
+	var walls := Walls.new(_field(_land([])), Look.walls("crypt"))
+	for code in 6561:
+		var about := PackedInt32Array()
+		var rest := code
+		for i in 8:
+			about.append(rest % 3)
+			rest /= 3
+		var shape := walls._made(about)
+		var ring := PackedVector2Array()
+		for i in shape.points.size():
+			if shape.normals[i] == Vector3.UP:
+				ring.append(Vector2(shape.points[i].x, shape.points[i].z))
+		var first := shape.points.size() - ring.size()
+		var filled := 0.0
+		for t in range(0, shape.order.size(), 3):
+			if shape.order[t] < first:
+				continue
+			var a := ring[shape.order[t] - first]
+			var b := ring[shape.order[t + 1] - first] - a
+			var c := ring[shape.order[t + 2] - first] - a
+			filled += absf(b.cross(c)) * 0.5
+			var middle := (c * b.length_squared() - b * c.length_squared()).orthogonal() / (b.cross(c) * 2.0)
+			for point in ring:
+				if point.distance_to(a + middle) < middle.length() - 0.0005:
+					return "within the circle through %s lies the corner %s of the top of %s" % [[a, a + b, a + c], point, about]
+		var whole := 0.0
+		for i in ring.size():
+			whole += ring[i].cross(ring[(i + 1) % ring.size()]) * 0.5
+		if absf(filled - absf(whole)) > 0.0005:
+			return "%.4f m2 of the top of %s are filled, of %.4f" % [filled, about, absf(whole)]
+	return ""

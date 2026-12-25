@@ -8,8 +8,9 @@ extends PanelContainer
 ## - Food: the food emblem, v1's 72x8 gauge painted by the hunger tier, and the tier's name,
 ##   rose at a quarter or less. A character that needs no food shows 食事不要 and no gauge.
 ## - Load: v1's weight pill, the burden tier's icon and colours with the bag's weight and limit.
-## - Gear: a piece in use that is nearly worn out or broken, beside the food. v1 showed this only
-##   in the bag; its part's silhouette and the gauge's words stand for it here.
+## - Marks: beside the food, a picture for each thing that is wrong with the character. A piece in
+##   use that is nearly worn out shows its part's silhouette in ochre, a broken one in red and in two.
+##   v1 showed gear only in the bag, and its ailments as words. What is left of a piece, the bag tells.
 ## - Money: beside the load, as shop/money.gd shows every sum. v1 had it beside the name.
 ##
 ## Each row shows only while the world publishes its part (SelfVitals); the panel hides when
@@ -19,6 +20,7 @@ extends PanelContainer
 
 const UiStyle := preload("res://explore/ui/ui_style.gd")
 const VoxelGauge := preload("res://explore/ui/ui_voxel_gauge.gd")
+const MarkRow := preload("res://explore/ui/mark_row.gd")
 const Widgets := preload("res://explore/ui/wave2_widgets.gd")
 const EncumbranceView := preload("res://explore/ui/encumbrance_view.gd")
 const SelfVitals := preload("res://explore/ui/self_vitals.gd")
@@ -31,9 +33,9 @@ const Money := preload("res://explore/shop/money.gd")
 ## set them at text scale 1.
 const EMBLEM_SIZE := Vector2(14, 14)
 const INLINE_ICON_SIZE := Vector2(13, 13)
-const GEAR_ICON_SIZE := Vector2(15, 15)
-## The silhouettes are drawn dark, for an empty socket.
-const GEAR_TINT := Color(1.9, 1.9, 1.9)
+## The silhouettes are drawn dark and let the ground through, for an empty socket. This lifts both,
+## and makes the wheat of the letters ochre.
+const GEAR_TINT := Color(1.9, 1.9, 1.9, 1.3)
 const PANEL_WIDTH := 286.0
 const READOUT_WIDTH := 58.0
 const HP_TITLE := "HP　体力"
@@ -46,9 +48,6 @@ const LOAD_TITLE := "積載重量（%s）"
 const LOAD_TEXT := "重い荷を背負って歩くと、満腹度が多く減る。"
 const LOAD_TEXT_NO_FOOD := "背負っている荷の重さと、背負える上限。"
 const GEAR_ICONS := {"hand": "sil_rhand", "body": "sil_body"}
-const GEAR_WORN := "傷んでいる。0になると壊れ、直すまで効果がなくなる。"
-const GEAR_BROKEN := "壊れている。直すまで何の効果もない。"
-const GEAR_MENDS := {"hand": "砥石か修理キットで直せる。", "body": "修理キットで直せる。"}
 const MONEY_TITLE := "所持金"
 const MONEY_TEXT := "品を売ると増え、買うと減る。倒れて街へ運ばれると、一部を礼拝堂に納める。"
 ## v1's names for the hunger tiers (ActorRules.HUNGER_LABELS) and for a body without hunger.
@@ -65,14 +64,12 @@ var weight_pill: PanelContainer
 var weight_value: Label
 var money_pill: PanelContainer
 var money_line := Money.new()
-## The mark of each part in GEAR_ICONS: [pill, label].
-var gear_marks: Dictionary[String, Array] = {}
+var marks := MarkRow.new()
 ## The bag the marks were read from.
 var _bag: Variant
 var _hp_row: HBoxContainer
 var _sp_row: HBoxContainer
 var _food_row: HBoxContainer
-var _marks: HBoxContainer
 var _pills: HFlowContainer
 var _weight_icon: TextureRect
 var _card: InspectionCard
@@ -95,8 +92,8 @@ func _init(card: InspectionCard) -> void:
 	# What is worn shares the food's line, which is short: one of its own would push the bag down.
 	var shared := UiStyle.hbox(column, 4)
 	_food_row = _gauge_row(shared, "emblem_food", hunger_value)
-	_food_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_marks = UiStyle.hbox(shared, 2)
+	marks.name = "Marks"
+	shared.add_child(marks)
 	_pills = HFlowContainer.new()
 	_pills.name = "Pills"
 	_pills.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -104,8 +101,6 @@ func _init(card: InspectionCard) -> void:
 	_pills.add_theme_constant_override("v_separation", 3)
 	column.add_child(_pills)
 	_build_weight_pill()
-	for slot: String in GEAR_ICONS:
-		_build_gear_mark(slot)
 	money_pill = _pill("MoneyPill", money_line)
 	_card.watch_text(money_pill, MONEY_TITLE, MONEY_TEXT)
 	_hp_row.visible = false
@@ -134,7 +129,7 @@ func refresh(port: WorldPort) -> void:
 	if money_pill.visible:
 		money_line.put(reading.money)
 	visible = _hp_row.visible or _sp_row.visible or _food_row.visible or weight_pill.visible or money_pill.visible \
-			or gear_marks.values().any(func(mark: Array) -> bool: return mark[0].visible)
+			or marks.get_child_count() > 0
 
 
 func _show_health(health: SelfVitals.Health) -> void:
@@ -193,30 +188,14 @@ func _show_load(carried: SelfVitals.Carried, needs: SelfVitals.Needs) -> void:
 
 ## Nothing shows while what is worn is in fair shape.
 func _show_gear(bag: BagRows.Bag) -> void:
-	for slot: String in gear_marks:
+	for slot: String in GEAR_ICONS:
 		var row := bag.worn(slot)
-		var pill: PanelContainer = gear_marks[slot][0]
-		pill.visible = Durability.failing(row)
-		if not pill.visible:
+		if not Durability.failing(row):
+			marks.take(slot)
 			continue
 		var broken: bool = row.durability.condition == "broken"
-		var readout: Label = gear_marks[slot][1]
-		readout.text = Durability.WORDS.broken if broken else "%d/%d" % [row.durability.points, row.durability.max]
-		var colour := UiStyle.ROSE if broken else UiStyle.WHEAT
-		readout.add_theme_color_override("font_color", colour)
-		pill.get_child(0).get_child(0).modulate = GEAR_TINT * colour
-		_card.watch_text(pill, "%s　%s" % [row.name, Durability.caption(row.durability)], (GEAR_BROKEN if broken else GEAR_WORN) + GEAR_MENDS[slot])
-
-
-func _build_gear_mark(slot: String) -> void:
-	var readout := UiStyle.label("", UiStyle.WHEAT, 12, true)
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation", 3)
-	row.add_child(UiStyle.voxel_icon(GEAR_ICONS[slot], GEAR_ICON_SIZE))
-	row.add_child(readout)
-	gear_marks[slot] = [_pill("GearMark_" + slot, row, _marks), readout]
-	gear_marks[slot][0].visible = false
+		marks.put(slot, MarkRow.piece(UiStyle.voxel_texture(GEAR_ICONS[slot]), broken),
+				GEAR_TINT * (UiStyle.ROSE if broken else UiStyle.WHEAT))
 
 
 func _build_weight_pill() -> void:
@@ -231,7 +210,7 @@ func _build_weight_pill() -> void:
 	weight_pill = _pill("WeightPill", row)
 
 
-func _pill(title: String, row: Control, line: Container = _pills) -> PanelContainer:
+func _pill(title: String, row: Control) -> PanelContainer:
 	var pill := PanelContainer.new()
 	pill.name = title
 	pill.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -242,7 +221,7 @@ func _pill(title: String, row: Control, line: Container = _pills) -> PanelContai
 	empty.content_margin_bottom = 1
 	pill.add_theme_stylebox_override("panel", empty)
 	pill.add_child(row)
-	line.add_child(pill)
+	_pills.add_child(pill)
 	return pill
 
 

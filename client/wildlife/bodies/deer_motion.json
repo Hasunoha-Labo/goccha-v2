@@ -1,0 +1,279 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "deer",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    611
+   ],
+   "duration_sec": 20.4,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.050654,
+     "share": 0.292484
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.374183,
+     "share": 0.645425
+    }
+   ]
+  },
+  "start": {
+   "play_range": [
+    0,
+    27
+   ],
+   "duration_sec": 0.9,
+   "loop": false,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 0.409956
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.743777,
+     "share": 0.256123
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 0.585652
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.919473,
+     "share": 0.080427
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 0.849195
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 0.146413
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.480234,
+     "share": 0.519666
+    }
+   ]
+  },
+  "halt": {
+   "play_range": [
+    0,
+    27
+   ],
+   "duration_sec": 0.9,
+   "loop": false,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 0.553571
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.892857,
+     "share": 0.107043
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.178571,
+     "share": 0.821329
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 0.107143
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.446429,
+     "share": 0.553471
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 0.285714
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.625,
+     "share": 0.3749
+    }
+   ]
+  },
+  "move": {
+   "play_range": [
+    0,
+    23
+   ],
+   "duration_sec": 0.8,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.2,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.5,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.7,
+     "share": 0.62
+    }
+   ],
+   "stride_cycles": 1,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.4
+    ]
+   }
+  },
+  "run": {
+   "play_range": [
+    0,
+    87
+   ],
+   "duration_sec": 2.933333,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.636364,
+     "share": 0.090909
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.522727,
+     "share": 0.090909
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.045455,
+     "share": 0.090909
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.159091,
+     "share": 0.090909
+    }
+   ],
+   "stride_cycles": 2,
+   "locomotion": {
+    "cycle_distances_m": [
+     2.7,
+     2.7
+    ]
+   }
+  },
+  "feeding": {
+   "play_range": [
+    0,
+    257
+   ],
+   "duration_sec": 8.6,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "looking": {
+   "play_range": [
+    0,
+    257
+   ],
+   "duration_sec": 8.6,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  }
+ }
+}

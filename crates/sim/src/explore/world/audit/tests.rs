@@ -1,5 +1,6 @@
 //! Each way to break a population is found, and all ordinary play passes.
 use super::*;
+use crate::explore::Dungeons;
 use crate::explore::ecs::{CarriedBy, Components, audit::Spoil};
 use crate::explore::items::{inventory::Placement, shipped::CLAD};
 use crate::explore::{
@@ -9,12 +10,21 @@ use crate::explore::{
 const APPRAISAL: &str = include_str!("../../../../../../content/knowledge/appraisal.tsv");
 const COMBAT: &str = include_str!("../../../../../../client/combat.tsv");
 const VITALS: &str = include_str!("../../../../../../content/vitals/metabolism.tsv");
-const LAYOUTS: &str = include_str!("../../../../../../content/dungeons/layouts.tsv");
 
 /// Against creatures that wear an armor, so that there is one to break and to shed.
 fn journey() -> World {
     let region = RegionInput::from_seed(7, SurfaceTuning::for_radius(64));
-    World::expedition(7, &region, &CLAD, APPRAISAL, COMBAT, VITALS, LAYOUTS).unwrap()
+    World::expedition(
+        7,
+        &region,
+        &CLAD,
+        APPRAISAL,
+        COMBAT,
+        VITALS,
+        Dungeons::built_in(),
+    )
+    .unwrap()
+    .with_foe_ahead()
 }
 
 /// The traveller, a world and its audit: every order and tick is checked.
@@ -369,6 +379,44 @@ fn ordinary_play_passes_and_only_a_permitted_piece_may_be_used_up() {
         trip.audit.check(&trip.world).unwrap_err().flaw,
         Flaw::Unchecked
     );
+}
+
+/// Taken and used in one go: one piece like it goes, from the cart or from the bag, and no other.
+#[test]
+fn a_piece_used_from_a_cart_goes_with_a_permit_of_its_own() {
+    use crate::explore::{LootAction, LootVerb};
+    let catalog = crate::explore::catalog(&CLAD);
+    let goods = ["salve", "salve", "whetstone"];
+    let goods = goods.map(|kind| catalog.supply(kind).unwrap().with_label(true));
+    let mut world = journey().with_cart(goods.into());
+    let me = world.control.0;
+    world.injure(me, 5, &mut Vec::new());
+    let audit = world.audit().unwrap();
+    let cart = world.objects().carts[0].observed_id;
+    let row = |world: &World, look: &str| {
+        let mut rows = world.query_loot(cart).unwrap().items.into_iter();
+        let row = rows.find(|row| row.item.appearance == look);
+        row.unwrap().item.observed_id
+    };
+    let salve = row(&world, "salve");
+    let whetstone = row(&world, "whetstone");
+    let spent = |permit: Option<ObservedId>| {
+        let (mut world, mut audit) = (world.clone(), audit.clone());
+        let permit = permit.map(|row| world.permit(Lifecycle::ConsumeFound(row)).unwrap());
+        let used = LootAction::Row(salve, LootVerb::TakeUse);
+        world.loot_action(cart, used).unwrap();
+        let checked = match permit {
+            Some(permit) => audit.check_permitted(&world, permit, true),
+            None => audit.check(&world),
+        };
+        checked.map_err(|breach| breach.flaw)
+    };
+    assert_eq!(spent(Some(salve)), Ok(()));
+    assert_eq!(spent(None), Err(Flaw::Missing));
+    assert_eq!(spent(Some(whetstone)), Err(Flaw::Unspent));
+    // What lies about is not held by anything.
+    let lying = world.objects().items[0].observed_id;
+    assert!(world.permit(Lifecycle::ConsumeFound(lying)).is_none());
 }
 
 /// Another floor and a save keep everyone who they are.

@@ -36,6 +36,7 @@ func _run() -> void:
 		_right_hand_swings_only_when_empty,
 		_equip_while_paused_shows_at_once,
 		_what_it_is_made_of_shows_only_once_known,
+		_the_blow_that_broke_it_was_a_whole_one,
 		_what_breaks_stays_on_and_looks_broken,
 		_combat_poses_with_the_worn_weapon,
 	]
@@ -227,6 +228,31 @@ func _equip_while_paused_shows_at_once() -> String:
 	if figure.weapon() != null:
 		return _done(figure, "unequipping while paused leaves the sword")
 	return _done(figure, "")
+
+
+## A broken weapon lands where what is left of it ends, but the blow that broke it landed as a whole
+## one's, which is asked for once the hand shows it broken.
+func _the_blow_that_broke_it_was_a_whole_one() -> String:
+	for weapon: String in ["sword", "spear"]:
+		var held := {"hand": weapon, "body": ""}
+		var broken := held.merged({"hand_broken": true})
+		var figure := _figure(broken)
+		var left: Mesh = figure.weapon().mesh
+		var last: Dictionary = figure.own_blow(weapon)
+		var after: Dictionary = figure.own_blow()
+		if figure.weapon().mesh != left:
+			return _done(figure, "the broken %s looks whole after its blow is read" % weapon)
+		figure.wear(held)
+		figure.advance(DT)
+		if last != figure.own_blow() or last == after:
+			return _done(figure, "the %s that breaks lands %s, broken %s, whole %s" % [weapon, last, after, figure.own_blow()])
+		# One that falls in the tick its weapon breaks is not dressed again before it lies.
+		figure.wear(broken)
+		figure.own_blow(weapon)
+		if figure.weapon().mesh != left:
+			return _done(figure, "the %s that broke still looks whole" % weapon)
+		figure.free()
+	return ""
 
 
 ## A piece that breaks stays where it is as what is left of it, in the colours of a broken one, and is

@@ -38,7 +38,7 @@ impl Plan {
                 (mix(draw) % self.side as u64) as i32,
             );
             if c.distance_squared(self.town)
-                > i64::from(self.t.far_sight_radius.min(self.t.radius_m / 2)).pow(2)
+                > i64::from(self.t.planned_sight_radius.min(self.t.radius_m / 2)).pow(2)
                 && !self.floodplain_at(c)
             {
                 // Extend one flank without raising a second full summit.
@@ -121,7 +121,7 @@ impl Plan {
                 self.paint(bend[i], Ground::Water, None);
             }
         }
-        Some(offset(ford, self.axis, -T::LOT_PITCH, 0))
+        Some(offset(ford, self.axis, -T::BANK_GAP, 0))
     }
 
     // Break up long detours on each straight reach independently. This
@@ -157,7 +157,10 @@ impl Plan {
                 [offset(c, d, 1, 0), offset(c, d, 1, 1)]
                     .into_iter()
                     .all(|n| {
-                        !matches!(self.tile(n).ground, Ground::Road | Ground::Water)
+                        let tile = self.tile(n);
+                        !tile.ground.is_road()
+                            && tile.ground != Ground::Water
+                            && tile.feature != Some(Feature::House)
                             && !self.sites.contains_key(&n)
                     })
             })

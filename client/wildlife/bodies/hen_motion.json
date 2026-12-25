@@ -1,0 +1,57 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "hen",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    476
+   ],
+   "duration_sec": 15.9,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "move": {
+   "play_range": [
+    0,
+    19
+   ],
+   "duration_sec": 0.666667,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_l",
+     "start": 0.0,
+     "share": 0.6
+    },
+    {
+     "joint": "foot_r",
+     "start": 0.5,
+     "share": 0.6
+    }
+   ],
+   "stride_cycles": 1,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.2
+    ]
+   }
+  }
+ }
+}

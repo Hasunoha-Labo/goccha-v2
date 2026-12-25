@@ -1,0 +1,373 @@
+{
+  "schema": 3,
+  "asset_id": "crypt_guardian",
+  "glb_file": "crypt_guardian_anim.glb",
+  "drawn_by": [
+    "tools/art/creatures/guardian.py",
+    "tools/art/creatures/guardian_moves.py",
+    "tools/art/creatures/biped.py"
+  ],
+  "axes": "godot: +x left, +y up, +z ahead",
+  "fps": 30,
+  "bone_count": 24,
+  "bones": {
+    "root": {
+      "parent": null,
+      "godot_head_m": [
+        0.0,
+        0.84375,
+        0.0
+      ]
+    },
+    "spine": {
+      "parent": "root",
+      "godot_head_m": [
+        0.0,
+        0.90625,
+        -0.03125
+      ]
+    },
+    "chest": {
+      "parent": "spine",
+      "godot_head_m": [
+        0.0,
+        1.03125,
+        -0.0375
+      ]
+    },
+    "neck": {
+      "parent": "chest",
+      "godot_head_m": [
+        0.0,
+        1.3125,
+        -0.03125
+      ]
+    },
+    "head": {
+      "parent": "neck",
+      "godot_head_m": [
+        0.0,
+        1.4375,
+        0.01562
+      ]
+    },
+    "jaw": {
+      "parent": "head",
+      "godot_head_m": [
+        0.0,
+        1.45312,
+        -0.01562
+      ]
+    },
+    "cape_a": {
+      "parent": "chest",
+      "godot_head_m": [
+        0.0,
+        1.28125,
+        -0.10938
+      ]
+    },
+    "cape_b": {
+      "parent": "cape_a",
+      "godot_head_m": [
+        0.0,
+        0.96875,
+        -0.15625
+      ]
+    },
+    "cape_c": {
+      "parent": "cape_b",
+      "godot_head_m": [
+        0.0,
+        0.59375,
+        -0.1875
+      ]
+    },
+    "hem_a": {
+      "parent": "root",
+      "godot_head_m": [
+        0.0,
+        0.875,
+        0.10938
+      ]
+    },
+    "hem_b": {
+      "parent": "hem_a",
+      "godot_head_m": [
+        0.0,
+        0.625,
+        0.11875
+      ]
+    },
+    "arm_up_l": {
+      "parent": "chest",
+      "godot_head_m": [
+        0.28125,
+        1.28125,
+        -0.01562
+      ]
+    },
+    "arm_lo_l": {
+      "parent": "arm_up_l",
+      "godot_head_m": [
+        0.35938,
+        0.9375,
+        -0.03125
+      ]
+    },
+    "hand_l": {
+      "parent": "arm_lo_l",
+      "godot_head_m": [
+        0.39062,
+        0.59375,
+        0.0625
+      ]
+    },
+    "thigh_l": {
+      "parent": "root",
+      "godot_head_m": [
+        0.11563,
+        0.78125,
+        0.0
+      ]
+    },
+    "shin_l": {
+      "parent": "thigh_l",
+      "godot_head_m": [
+        0.125,
+        0.4375,
+        0.0375
+      ]
+    },
+    "foot_l": {
+      "parent": "shin_l",
+      "godot_head_m": [
+        0.125,
+        0.0625,
+        0.0
+      ]
+    },
+    "arm_up_r": {
+      "parent": "chest",
+      "godot_head_m": [
+        -0.28125,
+        1.28125,
+        -0.01562
+      ]
+    },
+    "arm_lo_r": {
+      "parent": "arm_up_r",
+      "godot_head_m": [
+        -0.375,
+        0.96875,
+        0.0
+      ]
+    },
+    "hand_r": {
+      "parent": "arm_lo_r",
+      "godot_head_m": [
+        -0.34375,
+        0.8125,
+        0.21875
+      ]
+    },
+    "thigh_r": {
+      "parent": "root",
+      "godot_head_m": [
+        -0.11563,
+        0.78125,
+        0.0
+      ]
+    },
+    "shin_r": {
+      "parent": "thigh_r",
+      "godot_head_m": [
+        -0.125,
+        0.4375,
+        0.0375
+      ]
+    },
+    "foot_r": {
+      "parent": "shin_r",
+      "godot_head_m": [
+        -0.125,
+        0.0625,
+        0.0
+      ]
+    },
+    "ko_eyes": {
+      "parent": "head",
+      "godot_head_m": [
+        0.0,
+        1.54688,
+        0.01562
+      ]
+    }
+  },
+  "runtime_sockets": {
+    "weapon": {
+      "bone": "hand_r",
+      "godot_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "godot_quat_xyzw": [
+        0.98281,
+        -0.013819,
+        0.082529,
+        0.164565
+      ]
+    },
+    "breast": {
+      "bone": "chest",
+      "godot_position": [
+        0.0,
+        0.10938,
+        0.1625
+      ],
+      "godot_quat_xyzw": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  },
+  "vfx_sockets": {},
+  "actions": {
+    "Wait_Still": {
+      "frames": 30,
+      "duration_sec": 1.0,
+      "grounded": true,
+      "loop": true,
+      "play_range": [
+        0,
+        29
+      ],
+      "elevation_mode": "ground",
+      "events": {}
+    },
+    "Wait_Settles": {
+      "frames": 360,
+      "duration_sec": 12.0,
+      "grounded": true,
+      "loop": true,
+      "play_range": [
+        0,
+        359
+      ],
+      "elevation_mode": "ground",
+      "events": {}
+    },
+    "Walk_Dragging": {
+      "frames": 104,
+      "duration_sec": 3.466667,
+      "grounded": true,
+      "loop": true,
+      "play_range": [
+        0,
+        103
+      ],
+      "elevation_mode": "ground",
+      "events": {},
+      "stride_cycles": 2,
+      "locomotion": {
+        "per_limb_peak_cm": {
+          "foot_l": 8.05,
+          "foot_r": 4.54
+        },
+        "cycle_distances_m": [
+          0.86,
+          0.86
+        ]
+      }
+    },
+    "Sweep_From_Right": {
+      "frames": 134,
+      "duration_sec": 4.466667,
+      "grounded": true,
+      "loop": false,
+      "play_range": [
+        0,
+        134
+      ],
+      "elevation_mode": "ground",
+      "events": {
+        "telegraph_hold": {
+          "frame": 36
+        },
+        "emit_start": {
+          "frame": 48
+        },
+        "contact": {
+          "frame": 48
+        },
+        "emit_stop": {
+          "frame": 72
+        }
+      },
+      "sweep": {
+        "from_deg": -60.0,
+        "to_deg": 60.0,
+        "reach_m": 1.75,
+        "spent_frame": 86
+      }
+    },
+    "Sweep_From_Left": {
+      "frames": 134,
+      "duration_sec": 4.466667,
+      "grounded": true,
+      "loop": false,
+      "play_range": [
+        0,
+        134
+      ],
+      "elevation_mode": "ground",
+      "events": {
+        "telegraph_hold": {
+          "frame": 36
+        },
+        "emit_start": {
+          "frame": 48
+        },
+        "contact": {
+          "frame": 48
+        },
+        "emit_stop": {
+          "frame": 72
+        }
+      },
+      "sweep": {
+        "from_deg": 60.0,
+        "to_deg": -60.0,
+        "reach_m": 1.75,
+        "spent_frame": 86
+      }
+    },
+    "Pulled_Back_Right": {
+      "frames": 44,
+      "duration_sec": 1.466667,
+      "grounded": true,
+      "loop": false,
+      "play_range": [
+        0,
+        44
+      ],
+      "elevation_mode": "ground",
+      "events": {}
+    },
+    "Pulled_Back_Left": {
+      "frames": 44,
+      "duration_sec": 1.466667,
+      "grounded": true,
+      "loop": false,
+      "play_range": [
+        0,
+        44
+      ],
+      "elevation_mode": "ground",
+      "events": {}
+    }
+  }
+}

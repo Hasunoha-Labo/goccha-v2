@@ -4,9 +4,12 @@ extends RefCounted
 ## material slots, including per-instance overrides.
 
 const DrawnGround := preload("res://explore/tests/drawn_ground.gd")
+const PersonView := preload("res://explore/person_view.gd")
 const GROUND := preload("res://explore/v1_look/ground.gdshader")
+const SHORE := preload("res://explore/water/shore.gdshader")
 const MODEL := preload("res://assets/v1/actors/actor_player_wanderer_anim.glb")
-## The one area of v1's HUD that reaches into the play area: the status panel's corner and
+const CompassClock := preload("res://explore/ui/compass_clock.gd")
+## One of two areas of v1's HUD that reach into the play area: the status panel's corner and
 ## width, and the top of the bag, which keeps BAG_GAP below the panel. In the HUD's logical units.
 const STATUS_AT := Vector2(12, 12)
 const STATUS_WIDTH := 286.0
@@ -31,8 +34,8 @@ static func renders(node: Node, camera: Camera3D) -> bool:
 		return false
 	for surface in mesh.get_surface_count():
 		var active := geometry.get_active_material(surface)
-		# The terrain's ground is drawn opaque by the look kit's own shader.
-		if active is ShaderMaterial and active.shader == GROUND and geometry.get_parent().has_meta("bounds"):
+		# The terrain's ground is drawn opaque by the look kit's own shader, beside water by its own.
+		if active is ShaderMaterial and active.shader in [GROUND, SHORE] and geometry.get_parent().has_meta("bounds"):
 			if mesh.surface_get_array_len(surface) < 3:
 				return false
 			continue
@@ -81,8 +84,8 @@ static func framing(view: Node3D) -> String:
 ## Compare the actual skinned surfaces to the imported protagonist: its face overlay and the
 ## worn body drawn in place of its hidden baked body. A sword, facial details or a second copy
 ## parented under the same figure cannot stand in for them. The bodies of the creatures the
-## combat view lists, which drawn_combatants.gd accounts for, are no protagonist; a copy of the
-## protagonist hung on one of them still is.
+## combat view lists, which drawn_combatants.gd accounts for, and of the people in sight, which
+## drawn_objects.gd does, are no protagonist; a copy of the protagonist hung on one of them still is.
 static func body(view: Node3D) -> String:
 	var model := MODEL.instantiate()
 	var expected := [view.player.body_mesh().mesh]
@@ -92,8 +95,11 @@ static func body(view: Node3D) -> String:
 			(hidden if part.mesh.get_aabb().size.y > 0.5 else expected).append(part.mesh)
 	model.free()
 	var creatures: Array = view.combat.creatures.values().map(func(creature: Node3D) -> Skeleton3D: return creature.skeleton)
+	var people: Array = view.objects.get_children().filter(
+		func(marker: Node) -> bool: return marker is PersonView and marker.figure != null).map(
+		func(person: PersonView) -> Skeleton3D: return person.figure.skeleton())
 	var skeletons := view.find_children("*", "Skeleton3D", true, false).filter(
-		func(found: Skeleton3D) -> bool: return found not in creatures)
+		func(found: Skeleton3D) -> bool: return found not in creatures and found not in people)
 	if hidden.size() != 1 or skeletons.size() != 1 or skeletons[0] != view.player.skeleton():
 		return "expected one protagonist skeleton, found %d" % skeletons.size()
 	var feet: Vector3 = view.player.global_position
@@ -101,6 +107,9 @@ static func body(view: Node3D) -> String:
 	var found := []
 	for node: MeshInstance3D in view.find_children("*", "MeshInstance3D", true, false):
 		if node.mesh in hidden and not node.visible and skeletons[0].is_ancestor_of(node):
+			continue
+		# Their rig is the protagonist's, with its hidden body and its face, in clothes of their own.
+		if node.get_parent() in people and node.mesh != expected[0]:
 			continue
 		if node.mesh not in expected and (node.skin == null or node.get_parent() in creatures):
 			continue
@@ -134,7 +143,8 @@ static func lighting(view: Node3D) -> String:
 			or sun.light_color.get_luminance() * sun.light_energy < 0.1:
 		return "no daylight reaches the ground"
 	for node: MeshInstance3D in view.find_children("*", "MeshInstance3D", true, false):
-		if sun.light_cull_mask & node.layers == 0:
+		# What stands see-through draws its whole on no layer; renders() asks for the parts.
+		if node.layers != 0 and sun.light_cull_mask & node.layers == 0:
 			return "sun excludes %s" % node.get_path()
 	return ""
 
@@ -147,11 +157,19 @@ static func hud(view: Node3D) -> String:
 	if misplaced != "":
 		return misplaced
 	var screen := view.get_viewport().get_visible_rect()
+	# The other, in the corner across: no larger than the clock, the compass and the line below them.
+	var compass: Control = view.compass
+	var corner := Rect2(screen.end.x - CompassClock.MARGIN - CompassClock.LINE.end.x, CompassClock.MARGIN,
+			CompassClock.LINE.end.x, CompassClock.LINE.end.y)
+	if compass.visible and not corner.grow(LAYOUT_TOLERANCE).encloses(_drawn(compass)):
+		return "compass and clock out of their place: %s" % _drawn(compass)
 	var play := screen.grow_individual(-120, -100, -120, -110)
 	for item: CanvasItem in view.find_children("*", "CanvasItem", true, false):
 		if not item.is_visible_in_tree() or item.modulate.a * item.self_modulate.a == 0:
 			continue
-		if item == panel or panel.is_ancestor_of(item):
+		if item == panel or panel.is_ancestor_of(item) or item == compass:
+			continue
+		if compass.is_ancestor_of(item) and corner.grow(LAYOUT_TOLERANCE).encloses(_drawn(item)):
 			continue
 		var bounds: Rect2
 		if item is Control:

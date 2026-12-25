@@ -5,24 +5,28 @@ use std::collections::BTreeMap;
 use super::ecs::{Components, Individuals};
 use super::identity::PersistentId;
 use super::knowledge::Knowledge;
+use super::spatial::Plane;
 use super::world::Motion;
 use super::{
-    Area, MoveIntent, Objects, ObservedId, PickupRefusal, Pos, SurfaceTuning, cart, chest, items,
-    residents, sack,
+    Area, MoveIntent, Objects, ObservedId, PickupRefusal, Pos, SackView, SurfaceTuning, cart,
+    chest, items, residents, sack,
 };
 use goccha_definitions::{Definition, Fault, resident::Placement};
 use goccha_items::{Item, Pickup, Transfer};
 
 pub(super) use super::knowledge::objects::{Known, Seen, Sighting, Sightings};
 
-pub(super) fn observe(people: &Individuals, observer: PersistentId, tick: u64) -> Objects {
+/// `seed` is the world's.
+pub(super) fn observe(
+    people: &Individuals,
+    observer: PersistentId,
+    tick: u64,
+    seed: u64,
+) -> Objects {
     let plane = people.plane(observer);
-    people.read_observer(observer, |seen, bag| {
+    people.read_observer(observer, |seen, _| {
         let mut objects = Objects {
-            bag: items::bag_view(
-                bag.unwrap_or(&Default::default()),
-                people.bag_rows(observer, seen, tick),
-            ),
+            bag: items::bag_view(&people.bag(observer), people.bag_rows(observer, seen, tick)),
             ..Objects::default()
         };
         for (&id, known) in seen.into_iter().flat_map(|s| &s.records) {
@@ -37,10 +41,16 @@ pub(super) fn observe(people: &Individuals, observer: PersistentId, tick: u64) -
                     continue;
                 }
                 Seen::Item(s) => {
-                    let gear = people.gear_shown(observer, known.target);
-                    objects.items.push(items::view(id, s, gear));
+                    // A piece too far off for its name keeps its material to itself too.
+                    let named = !s.name.is_empty();
+                    let gear = named.then(|| people.gear_shown(observer, known.target));
+                    objects.items.push(items::view(id, s, gear.flatten()));
                 }
-                Seen::Resident(s) => objects.residents.push(residents::view(id, s)),
+                Seen::Resident(s) => {
+                    let pose = s.visible.then(|| people.pose(known.target)).flatten();
+                    let look = s.visible.then(|| people.look(known.target, seed));
+                    objects.residents.push(residents::view(id, s, look, pose));
+                }
                 Seen::Chest(..) => objects.chests.extend(chest::view(id, known)),
                 Seen::Sack(s) => objects.sacks.push(sack::view(id, s)),
                 Seen::Cart(s, look) => objects.carts.push(cart::view(id, s, *look)),
@@ -52,12 +62,27 @@ pub(super) fn observe(people: &Individuals, observer: PersistentId, tick: u64) -
     })
 }
 
+/// The sacks `observer` knows of on any one floor.
+pub(super) fn sacks(people: &Individuals, observer: PersistentId, plane: Plane) -> Vec<SackView> {
+    people.read_observer(observer, |seen, _| {
+        let records = seen.into_iter().flat_map(|s| &s.records);
+        records
+            .filter_map(|(&id, known)| match &known.state {
+                Seen::Sack(s) if s.plane == plane => Some(sack::view(id, s)),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
 pub(super) struct PickupPlan {
     pub observer: PersistentId,
     pub id: ObservedId,
     pub target: PersistentId,
     pub transfer: Transfer,
     pub placement: items::inventory::Placement,
+    /// What is carried already and lies elsewhere from then on.
+    pub moved: items::inventory::Moved,
 }
 
 /// The piece on the ground that `id` names, if `observer` sees it within reach.
@@ -84,7 +109,7 @@ pub(super) fn at_hand(
     Ok((known.target, item))
 }
 
-/// Into the bag cell `at`, or wherever the piece fits first.
+/// Into the bag cell `at`, or wherever the piece fits best.
 pub(super) fn pickup(
     people: &Individuals,
     observer: PersistentId,
@@ -92,16 +117,47 @@ pub(super) fn pickup(
     at: Option<(u8, u8)>,
     decide: fn(Pickup<'_>) -> Result<Transfer, PickupRefusal>,
 ) -> Result<PickupPlan, PickupRefusal> {
-    people.read_observer(observer, |seen, bag| {
+    people.read_observer(observer, |seen, _| {
         let (target, item) = at_hand(people, observer, seen, id)?;
-        let (placement, transfer) = people.plan_storage(observer, seen, bag, &item, at, decide)?;
+        let known = people.recognizes(observer, target, &item);
+        let (placement, moved, transfer) =
+            people.plan_storage(observer, seen, (&item, known), at, decide)?;
         Ok(PickupPlan {
             observer,
             id,
             target,
             transfer,
             placement,
+            moved,
         })
+    })
+}
+
+/// Whether `observer` could take the piece `id` along once at it, by the plan of the taking itself.
+pub(super) fn carries(
+    people: &Individuals,
+    observer: PersistentId,
+    id: ObservedId,
+    decide: fn(Pickup<'_>) -> Result<Transfer, PickupRefusal>,
+) -> Result<(), PickupRefusal> {
+    use PickupRefusal::{OutOfReach, Unavailable};
+    let at_hand = pickup(people, observer, id, None, decide).map(drop);
+    if at_hand != Err(OutOfReach) {
+        return at_hand;
+    }
+    people.read_observer(observer, |seen, _| {
+        let known = seen.and_then(|s| s.records.get(&id)).ok_or(Unavailable)?;
+        let Seen::Item(s) = &known.state else {
+            return Err(Unavailable);
+        };
+        let item = people.ground_item(known.target, s.plane, s.position);
+        let item = item.ok_or(Unavailable)?;
+        // From too far to tell what it is, or by its look alone, nothing says how it packs.
+        if s.name.is_empty() || !people.recognizes(observer, known.target, &item) {
+            return Ok(());
+        }
+        let plan = people.plan_storage(observer, seen, (&item, true), None, decide);
+        plan.map(drop)
     })
 }
 

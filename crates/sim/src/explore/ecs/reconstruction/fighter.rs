@@ -4,11 +4,13 @@
 //! everything across entities.
 use super::*;
 use crate::explore::{
-    CombatantKind, MoveIntent, Phase, Pos,
+    CombatantKind, MoveIntent, Phase,
     identity::RestoredIds,
     spatial::Plane,
-    world::combat::{Fighter, FighterState, Law, Laws, SwingState},
+    world::combat::{Drive, Fighter, FighterState, Hunt, Law, Laws, SwingState, Want},
+    world::sound::{Acoustics, Tread},
 };
+use goccha_items::{Form, Striker, Stuff};
 use serde::{Deserialize, Serialize};
 
 /// A kind by its id, which no definition may change the meaning of: the file
@@ -16,6 +18,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum KindRecord {
     Player,
+    Person(String),
     Creature(String),
 }
 
@@ -31,9 +34,46 @@ enum PhaseRecord {
     Fallen,
 }
 
+/// What strikes, by its own numbers: the piece it was of may be another by the time it lands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct StrikerRecord {
+    width: u16,
+    thickness: u16,
+    hardness: u8,
+    brittle: u8,
+    force: u32,
+}
+
+impl From<Striker> for StrikerRecord {
+    fn from(own: Striker) -> Self {
+        let Striker { form, stuff, force } = own;
+        let Form { width, thickness } = form;
+        Self {
+            width,
+            thickness,
+            hardness: stuff.hardness(),
+            brittle: stuff.brittle(),
+            force,
+        }
+    }
+}
+
+impl StrikerRecord {
+    /// None for one that no weapon and no body could be.
+    fn restore(self) -> Option<Striker> {
+        let (width, thickness) = (self.width, self.thickness);
+        let of_size = width > 0 && thickness > 0;
+        Some(Striker {
+            form: of_size.then_some(Form { width, thickness })?,
+            stuff: Stuff::new(self.hardness, self.brittle)?,
+            force: self.force,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct SwingRecord {
-    power: u32,
+    striker: StrikerRecord,
     reach: i32,
     windup: u64,
     recovery: u64,
@@ -47,47 +87,114 @@ pub(in crate::explore) struct FighterRecord {
     #[serde(skip)]
     law: Option<Arc<Law>>,
     pub(super) origin: Plane,
-    home: Option<Pos>,
     hp: u16,
-    armor: Option<u64>,
+    pub(super) armor: Option<u64>,
     #[serde(with = "PhaseRecord")]
     phase: Phase,
     phase_start: u64,
     phase_end: u64,
     ready: u64,
-    target: Option<u64>,
+    pub(super) target: Option<u64>,
     /// The blow accepted at windup, never derived from the gear held now.
     committed: Option<SwingRecord>,
     aim: MoveIntent,
     ramming: bool,
 }
 
-// Exhaustive destructuring: a new combat field must be saved or refused here.
-macro_rules! same_fields {
-    ($state:ident, $record:ident { $($f:ident),* }) => {
-        impl From<$state> for $record {
-            fn from($state { $($f),* }: $state) -> Self { Self { $($f),* } }
-        }
-        impl From<$record> for $state {
-            fn from($record { $($f),* }: $record) -> Self { Self { $($f),* } }
-        }
-    };
+/// A drive by the record its hunt is from, kept as a kind is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(in crate::explore) struct DriveRecord {
+    hunt: String,
+    #[serde(skip)]
+    rules: Option<Arc<Hunt>>,
+    want: Want,
 }
-same_fields!(
-    SwingState,
-    SwingRecord {
-        power,
-        reach,
-        windup,
-        recovery
+
+impl From<Drive> for DriveRecord {
+    fn from(drive: Drive) -> Self {
+        Self {
+            hunt: drive.hunt.id().into(),
+            want: drive.want,
+            rules: Some(drive.hunt),
+        }
     }
-);
+}
+
+impl DriveRecord {
+    pub(super) fn resolve(&mut self, laws: &Laws) -> Option<()> {
+        self.rules = Some(laws.hunt(&self.hunt)?);
+        Some(())
+    }
+
+    pub(super) fn restore(self) -> Option<Drive> {
+        Some(Drive {
+            hunt: self.rules?,
+            want: self.want,
+        })
+    }
+}
+
+/// How far a body is into its next step. How it sounds follows from the definitions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(in crate::explore) struct TreadRecord {
+    since: u64,
+    #[serde(skip)]
+    laws: Option<Arc<Acoustics>>,
+}
+
+impl From<Tread> for TreadRecord {
+    fn from(Tread { laws, since }: Tread) -> Self {
+        let laws = Some(laws);
+        Self { since, laws }
+    }
+}
+
+impl TreadRecord {
+    pub(super) fn attach(&mut self, laws: &Laws) {
+        self.laws = Some(laws.acoustics.clone());
+    }
+
+    pub(super) fn restore(self) -> Option<Tread> {
+        let Self { since, laws } = self;
+        let tread = Tread { laws: laws?, since };
+        tread.valid().then_some(tread)
+    }
+}
+
+// Exhaustive destructuring: a new combat field must be saved or refused here.
+impl From<SwingState> for SwingRecord {
+    fn from(swing: SwingState) -> Self {
+        let SwingState {
+            striker,
+            reach,
+            windup,
+            recovery,
+        } = swing;
+        Self {
+            striker: striker.into(),
+            reach,
+            windup,
+            recovery,
+        }
+    }
+}
+
+impl SwingRecord {
+    fn restore(self) -> Option<SwingState> {
+        Some(SwingState {
+            striker: self.striker.restore()?,
+            reach: self.reach,
+            windup: self.windup,
+            recovery: self.recovery,
+        })
+    }
+}
+
 impl From<Fighter> for FighterRecord {
     fn from(fighter: Fighter) -> Self {
         let FighterState {
             law,
             origin,
-            home,
             hp,
             armor,
             phase,
@@ -102,11 +209,11 @@ impl From<Fighter> for FighterRecord {
         Self {
             kind: match law.kind() {
                 CombatantKind::Player => KindRecord::Player,
+                CombatantKind::Person(id) => KindRecord::Person(id.to_string()),
                 CombatantKind::Creature(id) => KindRecord::Creature(id.to_string()),
             },
             law: Some(law),
             origin,
-            home,
             hp,
             armor: armor.map(|id| id.stored()),
             phase,
@@ -126,6 +233,7 @@ impl FighterRecord {
     pub(super) fn resolve(&mut self, laws: &Laws) -> Option<()> {
         self.law = Some(match &self.kind {
             KindRecord::Player => laws.player(),
+            KindRecord::Person(id) => laws.person(id)?,
             KindRecord::Creature(id) => laws.creature(id)?,
         });
         Some(())
@@ -140,7 +248,6 @@ impl FighterRecord {
             kind: _,
             law,
             origin,
-            home,
             hp,
             armor,
             phase,
@@ -155,7 +262,6 @@ impl FighterRecord {
         let state = FighterState {
             law: law?,
             origin,
-            home,
             hp,
             armor: link(armor)?,
             phase,
@@ -163,7 +269,10 @@ impl FighterRecord {
             phase_end,
             ready,
             target: link(target)?,
-            committed: committed.map(Into::into),
+            committed: match committed {
+                Some(swing) => Some(swing.restore()?),
+                None => None,
+            },
             aim,
             ramming,
         };
@@ -186,18 +295,24 @@ pub(super) fn validate(
         };
         let state = fighter.state();
         let plane = parts.plane?;
-        let player = !fighter.is_creature();
-        // One traveller, who began on the surface. Creatures never leave home.
-        if parts.routine.is_some()
-            || player != (id == control)
-            || state.origin != if player { Plane::default() } else { plane }
+        // People began on the surface. Creatures never leave home.
+        let born = if fighter.is_creature() {
+            plane
+        } else {
+            Plane::default()
+        };
+        if id == control && fighter.is_creature()
+            || state.origin != born
             || live.get(&control)?.fighter.is_none()
         {
             return None;
         }
-        if let Some(home) = state.home
+        if let Some(home) = parts.drive.as_ref().and_then(Drive::home)
             && !plane.area(surface)?.contains(home.cell())
         {
+            return None;
+        }
+        if state.ramming && !parts.drive.as_ref().is_some_and(Drive::charges) {
             return None;
         }
         let link = |armor| live.get(&armor)?.carried_by.clone();
@@ -206,10 +321,7 @@ pub(super) fn validate(
         }
         if let Some(target) = state.target {
             let other = live.get(&target)?;
-            if other.fighter.is_none()
-                || player == (target == control)
-                || other.plane != parts.plane
-            {
+            if other.fighter.is_none() || target == id || other.plane != parts.plane {
                 return None;
             }
         }
@@ -230,8 +342,10 @@ mod tests {
         let rules = include_str!("../../../../../../content/knowledge/appraisal.tsv");
         let combat = include_str!("../../../../../../client/combat.tsv");
         let vitals = include_str!("../../../../../../content/vitals/metabolism.tsv");
-        let layouts = include_str!("../../../../../../content/dungeons/layouts.tsv");
-        let mut w = World::expedition(7, &region, content, rules, combat, vitals, layouts).unwrap();
+        let dungeons = crate::explore::dungeon::Dungeons::built_in();
+        let mut w = World::expedition(7, &region, content, rules, combat, vitals, dungeons)
+            .unwrap()
+            .with_foe_ahead();
         let sides = w.objects().combatants;
         let (from, to) = (sides[0].position, sides[1].position);
         w.apply(Command::SetMove(MoveIntent::new(
@@ -340,7 +454,14 @@ mod tests {
         fight("born elsewhere", beetle, &|f| {
             f.origin = Plane::below(crate::explore::EntityId(1))
         });
-        fight("home outside", beetle, &|f| f.home.as_mut().unwrap().x = -1);
+        reject("home outside", beetle, &|r| {
+            r.drive.as_mut().unwrap().want = Want::Intruders(Pos { x: -1, y: 0 })
+        });
+        reject("a drive without a body", beetle, &|r| r.fighter = None);
+        reject("charges for no reason", beetle, &|r| {
+            r.fighter.as_mut().unwrap().ramming = true;
+            r.drive = None;
+        });
         reject("no traveller fights", player, &|r| r.fighter = None);
         reject("armor in a grid", armor(beetle), &|r| {
             r.placement = Some(Placement::Grid {

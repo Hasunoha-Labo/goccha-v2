@@ -9,6 +9,7 @@ const TICK := GocchaExplore.TICK_USEC / 1000000.0
 
 var drive: Driver
 var dir := DirAccess.create_temp("save")
+var _last_foe := {}
 
 
 func _initialize() -> void:
@@ -37,6 +38,7 @@ func _open(slot: String) -> void:
 	if current_scene != null:
 		await current_scene.close()
 		current_scene.free()
+	_last_foe = {}
 	var scene: Node = load(Driver.SCENE).instantiate()
 	scene.get_node("JourneySave").path = dir.get_current_dir().path_join(slot)
 	root.add_child(scene)
@@ -155,8 +157,12 @@ func _take(names: Array) -> String:
 	return ""
 
 
+## The opponent as last seen: a gatepost hides it for a moment on the way to it.
 func _foe() -> Dictionary:
-	return drive.view.port.objects.combatants[1]
+	var rows: Array = drive.view.port.objects.combatants
+	if rows.size() > 1:
+		_last_foe = rows[1]
+	return _last_foe
 
 
 func _toward_foe() -> Vector2:

@@ -129,6 +129,32 @@ pub struct Laws {
     distance_per_metre: u64,
 }
 
+/// How fast a body recovers its health: `points` against the `ordinary` ones of the laws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pace {
+    pub points: u32,
+    pub ordinary: NonZeroU32,
+}
+
+impl Pace {
+    pub const ORDINARY: Self = Self {
+        points: 1,
+        ordinary: NonZeroU32::MIN,
+    };
+
+    /// How many of the boundaries that `every` ticks set at the ordinary pace fall on `tick`.
+    /// From the tick alone, like the laws themselves: nothing is left over between two ticks.
+    fn due(self, every: u64, tick: u64) -> u32 {
+        (self.whole(every, tick) - self.whole(every, tick.saturating_sub(1))) as u32
+    }
+
+    /// How many of them fall up to `tick`.
+    fn whole(self, every: u64, tick: u64) -> u128 {
+        let whole = u128::from(every) * u128::from(self.ordinary.get());
+        u128::from(tick) * u128::from(self.points) / whole
+    }
+}
+
 /// What one elapsed tick asks of the rest of the body.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Elapsed {
@@ -309,6 +335,11 @@ impl Laws {
         })
     }
 
+    /// The health that comes back at this pace within `ticks` of a body that is fed.
+    pub fn recovered_in(&self, ticks: u64, pace: Pace) -> u32 {
+        pace.whole(self.hp_regen_ticks, ticks) as u32 * u32::from(self.hp_regen_points)
+    }
+
     pub fn revision(&self) -> NonZeroU32 {
         self.revision
     }
@@ -388,7 +419,7 @@ impl Laws {
 
     /// The rules of the elapsed `tick`, in v1's order (see the module
     /// note). A body without HP left is not processed at all.
-    pub fn elapse(&self, v: &mut Vitals, tick: u64, alive: bool) -> Elapsed {
+    pub fn elapse(&self, v: &mut Vitals, tick: u64, alive: bool, pace: Pace) -> Elapsed {
         let mut out = Elapsed::default();
         if !alive {
             return out;
@@ -399,9 +430,7 @@ impl Laws {
             if on(self.regen_ticks) {
                 v.sp = v.sp.saturating_add(self.regen_points).min(max_sp).max(v.sp);
             }
-            if on(self.hp_regen_ticks) {
-                out.hp_gain = u32::from(self.hp_regen_points);
-            }
+            out.hp_gain = pace.due(self.hp_regen_ticks, tick) * u32::from(self.hp_regen_points);
         }
         if on(meal_ticks) {
             v.satiety = v.satiety.saturating_sub(1);

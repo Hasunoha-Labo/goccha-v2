@@ -7,7 +7,6 @@ extends Control
 ## Keys: the arrows choose, Enter goes on, Delete clears the slot, Esc goes back. It has every
 ## key while it is open.
 
-const KeyNames := preload("res://explore/ui/key_names.gd")
 const UiStyle := preload("res://explore/ui/ui_style.gd")
 const Widgets := preload("res://explore/ui/wave2_widgets.gd")
 const Question := preload("res://explore/ui/question.gd")
@@ -35,15 +34,14 @@ const INK_SOFT := Color("6b4d33")
 const INK_REASON := Color("ffb39c")
 const WORDS := {
 	"heading": "つづきから",
-	"usual": "いつもの世界",
+	# Every world but a drawn one is told by its picture alone.
+	"usual": "",
 	"on_map": "描いた地図",
 	"unknown": "旅の記録",
 	"above": "地上",
 	"below": "地下",
 	"written": "%s に記録",
 	"empty": "空き",
-	"older": "古い版なので開けません",
-	"newer": "新しい版なので開けません",
 	"another": "別の版なので開けません",
 	"damaged": "壊れていて開けません",
 	"unread": "いまは読み込めません",
@@ -112,9 +110,9 @@ func _init() -> void:
 	column.add_child(_told)
 	var foot := UiStyle.hbox(column, 10)
 	foot.alignment = BoxContainer.ALIGNMENT_END
-	for made: Array in [[WORDS.back, "ui_cancel", "slab_walnut", close, 130.0], [WORDS.clear, "map_copy_remove", "slab_walnut", _ask_clear, 196.0],
-			[WORDS.go, "ui_accept", "cta_brass", _choose, 198.0]]:
-		var button := Widgets.keycap_slab_button(made[0], KeyNames.of(made[1]), made[2], made[3], 46.0)
+	for made: Array in [[WORDS.back, &"ui_cancel", "slab_walnut", close, 130.0], [WORDS.clear, &"map_copy_remove", "slab_walnut", _ask_clear, 196.0],
+			[WORDS.go, &"ui_accept", "cta_brass", _choose, 198.0]]:
+		var button := Widgets.keycap_slab_button(made[0], made[1], made[2], made[3], 46.0)
 		button.custom_minimum_size.x = made[4]
 		foot.add_child(button)
 		_go = button
@@ -306,7 +304,8 @@ func _paint(i: int) -> void:
 	lines.mouse_filter = MOUSE_FILTER_IGNORE
 	lines.alignment = BoxContainer.ALIGNMENT_CENTER
 	UiStyle.place(lines, TEXT)
-	lines.add_child(_words(called(slot), INK if opens else UiStyle.PARCHMENT, 18, UiStyle.Fonts.EMPHASIS))
+	if called(slot) != "":
+		lines.add_child(_words(called(slot), INK if opens else UiStyle.PARCHMENT, 18, UiStyle.Fonts.EMPHASIS))
 	var told := MapWindow.when(slot.written)
 	if slot.place != "":
 		told = "%s　%s" % [WORDS[slot.place], told]
@@ -350,7 +349,10 @@ func _ask_clear() -> void:
 	if at < 0:
 		return
 	var slot := slots[at]
-	question.ask(WORDS.asking, [[WORDS.slot, str(slot.number)], [WORDS.journey, "%s（%s）" % [called(slot), WORDS.written % MapWindow.when(slot.written)]],
+	var journey: String = WORDS.written % MapWindow.when(slot.written)
+	if called(slot) != "":
+		journey = "%s（%s）" % [called(slot), journey]
+	question.ask(WORDS.asking, [[WORDS.slot, str(slot.number)], [WORDS.journey, journey],
 			[WORDS.rest, WORDS.no_more], [WORDS.others, WORDS.others_stay]], [["yes", WORDS.yes], ["no", WORDS.no]], 1, slot)
 
 

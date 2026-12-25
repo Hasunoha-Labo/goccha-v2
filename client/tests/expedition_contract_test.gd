@@ -21,6 +21,10 @@ const CONTROLLED_KEYS := [
 	"phase_start_tick", "position", "weapon",
 ]
 const COMBAT_EVENT_KEYS := ["cue", "kind", "observed_id", "tick"]
+## A swing also tells what it was made with.
+const SWING_EVENT_KEYS := ["cue", "kind", "observed_id", "tick", "weapon"]
+## And a block how much came through all the same.
+const BLOCK_EVENT_KEYS := ["cue", "kind", "observed_id", "through", "tick"]
 const FIGHT_TICKS := 1200
 ## A resting world advances this far at once, and shows a new minute well within this many strides.
 const STRIDE := GocchaExplore.MAX_TICKS_PER_ADVANCE
@@ -252,10 +256,10 @@ func _gear_stats_need_identification() -> String:
 	var port := WorldPort.new()
 	port.observe()
 	var stats := {
-		"鉄製の剣": {"attack": 12, "reach": 1536, "windup_ticks": 10, "recovery_ticks": 16},
-		"鉄製の槍": {"attack": 10, "reach": 2304, "windup_ticks": 20, "recovery_ticks": 24},
-		"鉄製の胸当て": {"protection": 6},
-		"鉄製の鱗鎧": {"protection": 12},
+		"鉄製の剣": {"force": 30, "hardness": 60, "reach": 1536, "windup_ticks": 10, "recovery_ticks": 16},
+		"鉄製の槍": {"force": 28, "hardness": 60, "reach": 2304, "windup_ticks": 20, "recovery_ticks": 24},
+		"鉄製の胸当て": {"thickness": 75, "hardness": 60},
+		"鉄製の鱗鎧": {"thickness": 219, "hardness": 60},
 		"未鑑定の剣": null,
 		"薬草軟膏": null,
 	}
@@ -284,8 +288,8 @@ func _gear_stats_need_identification() -> String:
 		if worn != BagContract.ACCEPTED:
 			return "could not wear %s: %s" % [name, worn]
 		if name == "未鑑定の剣":
-			# Silver is lighter than iron and strikes no harder.
-			stats[name] = stats["鉄製の剣"]
+			# Silver is lighter than iron and as hard.
+			stats[name] = stats["鉄製の剣"].merged({"recovery_ticks": 15}, true)
 		failure = _rows_show(port, ids, stats)
 		if failure != "":
 			return "wearing %s: %s" % [name, failure]
@@ -418,7 +422,7 @@ func _windup_precedes_damage_and_loot_is_taken_once() -> String:
 				continue
 			var keys := event.keys()
 			keys.sort()
-			if keys != COMBAT_EVENT_KEYS or not event.observed_id in [0, foe_id]:
+			if keys != {"swing": SWING_EVENT_KEYS, "block": BLOCK_EVENT_KEYS}.get(event.get("cue"), COMBAT_EVENT_KEYS) or not event.observed_id in [0, foe_id]:
 				return "combat event exposes %s" % [event]
 			if event.cue == "hurt" and event.observed_id == 0:
 				hurt_ticks.append(event.tick)
@@ -609,18 +613,18 @@ func _old_handles_stay_dead_across_the_stairs() -> String:
 	var port: RefCounted = _port()
 	var gate := Vector2.INF
 	var marker: Vector3 = port.landmark_point()
-	for e: Dictionary in port.snapshot.entities:
-		if e.visible and e.kind == "dungeon_entrance":
-			gate = Vector2(e.position) / UNIT
+	var seen := Driver.nearest_gate(port)
+	if not seen.is_empty():
+		gate = Vector2(seen.position) / UNIT
 	if not gate.is_finite():
 		if not marker.is_finite():
 			return "neither the entrance nor the guide is visible after the fight"
 		var walked := drive.walk_to(Vector2(drive.here().x, marker.z + 4.0), func() -> String: return "")
 		if walked != "":
 			return "walking towards the guide: " + walked
-		for e: Dictionary in port.snapshot.entities:
-			if e.visible and e.kind == "dungeon_entrance":
-				gate = Vector2(e.position) / UNIT
+		seen = Driver.nearest_gate(port)
+		if not seen.is_empty():
+			gate = Vector2(seen.position) / UNIT
 	if not gate.is_finite():
 		return "no visible entrance"
 	var walk := drive.walk_to(gate, func() -> String: return "")

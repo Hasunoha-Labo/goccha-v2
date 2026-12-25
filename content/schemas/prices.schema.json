@@ -10,13 +10,6 @@
         "../schemas/prices.schema.json"
       ]
     },
-    "finds": {
-      "description": "Every loose find the world makes without a record in `items.json`, once.",
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/FindWorth"
-      }
-    },
     "items": {
       "description": "Every item of `items.json`, once.",
       "type": "array",
@@ -24,12 +17,9 @@
         "$ref": "#/$defs/ItemWorth"
       }
     },
-    "materials": {
-      "description": "Every material in circulation, once. A tier for which the pricing rule of #124 has no\nnumber, 4 and 5 so far, is left out on purpose: no shop deals in an identified piece of\nit, and a trade of one is refused as `not_traded`.",
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/MaterialWorth"
-      }
+    "measure": {
+      "description": "What gear is compared with to say what it is good for.",
+      "$ref": "#/$defs/Measure"
     },
     "shop_asks_permille": {
       "description": "Of a piece's worth, what the shop asks for it. No less than it pays, or buying and\nselling back would earn money.",
@@ -43,6 +33,13 @@
       "maximum": 65535,
       "minimum": 1
     },
+    "tiers": {
+      "description": "Every tier in circulation, once. One that the pricing rule of #124 has no number for, 4 and 5\nso far, is left out on purpose: no shop deals in an identified piece of it, and a trade of\none is refused as `not_traded`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TierWorth"
+      }
+    },
     "unidentified_permille": {
       "description": "Of the worth of its type, what gear counts for while its buyer or seller has not\nidentified it. Its material then has no part in the price.",
       "type": "integer",
@@ -51,8 +48,8 @@
     },
     "version": {
       "type": "integer",
-      "maximum": 3,
-      "minimum": 3
+      "maximum": 5,
+      "minimum": 5
     },
     "worn_out_permille": {
       "description": "Of its worth when whole, what identified gear is still worth at no durability. In between\nit is worth more in proportion to the durability left. No less than the shop pays of what\nit asks, or buying a worn piece, mending it and selling it back would earn money.",
@@ -70,34 +67,10 @@
     "worn_out_permille",
     "unidentified_permille",
     "items",
-    "materials",
-    "finds"
+    "measure",
+    "tiers"
   ],
   "$defs": {
-    "FindWorth": {
-      "type": "object",
-      "properties": {
-        "find": {
-          "description": "The key of its picture.",
-          "type": "string",
-          "pattern": "^[a-z0-9_]+$"
-        },
-        "worth_money": {
-          "description": "Of one piece, whatever it is made of. `null` for what no shop deals in.",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "maximum": 1000000,
-          "minimum": 1
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "find",
-        "worth_money"
-      ]
-    },
     "ItemWorth": {
       "type": "object",
       "properties": {
@@ -106,7 +79,7 @@
           "pattern": "^[a-z0-9_]+$"
         },
         "worth_money": {
-          "description": "Of one piece, and of iron if it is a weapon or armor: what an identified one is worth then\nfollows from `materials`. `null` for what no shop deals in.",
+          "description": "Of one piece, and of the material of `measure` if it is a weapon or armor: what an identified\none of another is worth follows from what it is good for beside that one, how rare it is and\nthe `value` of its material. `null` for what no shop deals in.",
           "type": [
             "integer",
             "null"
@@ -121,30 +94,45 @@
         "worth_money"
       ]
     },
-    "MaterialWorth": {
-      "description": "What a weapon and an armor are worth for their material, in thousandths of the same piece of\niron. Two numbers, as a material can be good for the one and poor for the other.",
+    "Measure": {
+      "description": "How good a weapon is: how fast it hurts this creature and how much it hurts it before it breaks.\nHow good an armor is: how much of this creature's blows it takes before it breaks.",
       "type": "object",
       "properties": {
-        "armor_permille": {
-          "type": "integer",
-          "maximum": 65535,
-          "minimum": 1
-        },
-        "material": {
+        "enemy": {
           "type": "string",
           "pattern": "^[a-z0-9_]+$"
         },
-        "weapon_permille": {
-          "type": "integer",
-          "maximum": 65535,
-          "minimum": 1
+        "material": {
+          "description": "The material of a piece that is worth its `worth_money`.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
         }
       },
       "additionalProperties": false,
       "required": [
         "material",
-        "weapon_permille",
-        "armor_permille"
+        "enemy"
+      ]
+    },
+    "TierWorth": {
+      "type": "object",
+      "properties": {
+        "scarcity_permille": {
+          "description": "How many times what it is good for a piece is worth for being this rare. A piece less good\nthan the measure has a part of it that is as much smaller.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "tier": {
+          "type": "integer",
+          "maximum": 5,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tier",
+        "scarcity_permille"
       ]
     }
   }

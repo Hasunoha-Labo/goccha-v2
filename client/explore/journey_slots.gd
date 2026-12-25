@@ -6,6 +6,7 @@ extends RefCounted
 
 const WorldPort := preload("res://explore/world_port.gd")
 const SlotPicture := preload("res://explore/slot_picture.gd")
+const WholeFile := preload("res://explore/whole_file.gd")
 ## So many are shown at least, and one more row once none is free (owner decision, #235).
 const LEAST := 8
 ## A card larger than this is not one of ours [bytes].
@@ -35,8 +36,7 @@ class Slot:
 	## One of PLACES or "".
 	var place := ""
 	var picture: Texture2D
-	## Whether it was tried to open, and why it cannot be: "older", "newer", "another", "damaged",
-	## "unread" or "".
+	## Whether it was tried to open, and why it cannot be: "another", "damaged", "unread" or "".
 	var judged := false
 	var refused := ""
 
@@ -99,15 +99,11 @@ static func judge(slot: Slot) -> void:
 	slot.refused = refusal(WorldPort.resume_journey(slot.path))
 
 
-## The format's number tells which build is the older one. With the same number and other
-## definitions nothing does.
 static func refusal(result: Dictionary) -> String:
 	match result.get("error", ""):
 		"":
 			return ""
-		"unsupported_version":
-			return "older" if result.saved_version < result.current_version else "newer"
-		"incompatible_definitions":
+		"unsupported_version", "incompatible_definitions":
 			return "another"
 		"invalid":
 			return "damaged"
@@ -137,14 +133,8 @@ static func _card(path: String) -> String:
 ## Never half a card: it takes the old one's place when it is whole. One that cannot be written
 ## only leaves less to show.
 static func write_card(path: String, record: String, kind: String, title: String, place: String, picture: Image) -> void:
-	var file := FileAccess.open(_card(path) + ".new", FileAccess.WRITE)
-	if file == null:
-		return
 	var seen := "" if picture == null else Marshalls.raw_to_base64(picture.save_webp_to_buffer(true, 0.8))
-	var whole := file.store_string(JSON.stringify({"record": record, "kind": kind, "title": title, "place": place, "picture": seen}))
-	file.close()
-	if whole:
-		DirAccess.rename_absolute(_card(path) + ".new", _card(path))
+	WholeFile.replace(_card(path), JSON.stringify({"record": record, "kind": kind, "title": title, "place": place, "picture": seen}))
 
 
 ## What is known of the record with these bytes.

@@ -2,7 +2,7 @@
 use super::*;
 
 /// The same expedition twice: `whole` never stops, `cut` goes through a file before every order
-/// and every tick.
+/// and every tick, or every quarter of a second on a walk.
 struct Pair {
     slot: Slot,
     whole: World,
@@ -34,7 +34,8 @@ impl Pair {
     fn walk(&mut self, to: Pos) {
         self.both(|w| w.apply(Command::MoveTo(to))).unwrap();
         while self.whole.observe().player.destination.is_some() {
-            self.tick();
+            self.both(|w| w.advance(15 * TICK_MICROS));
+            assert!(self.whole.observe().tick < 20_000);
         }
         assert_eq!(self.whole.observe().player.position, to);
     }

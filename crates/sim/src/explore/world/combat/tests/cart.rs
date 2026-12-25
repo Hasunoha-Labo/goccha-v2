@@ -140,14 +140,16 @@ impl Trip {
                         chest: Some(Chest {
                             opened: false,
                             facing: (0, 1),
+                            blocks: true,
                         }),
                         ..Components::default()
                     });
                 }
             }
         }
-        let (me, beetle) = (w.control.0, w.individuals.fighters()[1]);
+        let (me, beetle) = (w.control.0, w.individuals.creatures()[0]);
         place(&mut w, beetle, homes[2].center(), (-1000, 0));
+        w.individuals.move_home(beetle, homes[2].center());
         let pullers = [me, w.individuals.residents()[0], beetle];
         let pairs = std::array::from_fn(|i| {
             let side = [-1, 1][(roll(homes[i]) % 2) as usize];
@@ -296,7 +298,7 @@ fn every_load_slows_whoever_pulls_it_and_none_stops_them() {
         assert!(speeds.iter().all(|&s| (1..=speed).contains(&s)));
     }
     let far = |load: Option<Vec<Item>>| {
-        let mut w = meadow(|_| GRASS);
+        let mut w = meadow(|_| GRASS).at_once();
         let (me, at) = (w.control.0, w.position(w.control.0));
         if let Some(load) = load {
             let cart = put(&mut w, shifted(at, -500, 0), load);
@@ -369,7 +371,7 @@ fn a_pulled_cart_is_refused_until_its_puller_lets_go_or_falls() {
     for (falls, near) in [(false, true), (true, true), (false, false)] {
         let mut worlds = [goods().to_vec(), vec![]].map(|load| {
             let mut w = arena(|_| GRASS);
-            let (me, beetle) = (w.control.0, w.individuals.fighters()[1]);
+            let (me, beetle) = (w.control.0, w.individuals.creatures()[0]);
             let at = w.position(me);
             let far = if near { 900 } else { 3000 };
             place(&mut w, beetle, shifted(at, 0, -far - 400), (0, 1000));
@@ -403,7 +405,7 @@ fn a_pulled_cart_is_refused_until_its_puller_lets_go_or_falls() {
             let all = w.loot_action(id, LootAction::TakeAll);
             assert_eq!(all, Err(LootRefusal::Pulled));
             assert_eq!(*w, before);
-            let beetle = w.individuals.fighters()[1];
+            let beetle = w.individuals.creatures()[0];
             if falls {
                 fell(w, beetle);
                 assert!(
@@ -443,7 +445,18 @@ fn a_cart_out_of_sight_stays_as_it_was_seen() {
     let at = w.position(me);
     put(&mut w, shifted(at, 0, -4000), goods());
     let known = seen(&w);
+    // Behind a wall.
+    for x in 0..40 {
+        let (ground, feature) = (Ground::Rock, None);
+        let cell = Cell::new(x, 30);
+        w.area_mut()
+            .set_tile(cell, crate::explore::Tile { ground, feature });
+    }
     place(&mut w, me, Cell::new(20, 38).center(), (0, 1000));
+    // Whether it is still in sight is looked at in its turn.
+    for _ in 0..16 {
+        tick(&mut w);
+    }
     let mut other = w.clone();
     let cart = stood(&w);
     let shown = seen(&w);
@@ -464,7 +477,7 @@ fn a_cart_out_of_sight_stays_as_it_was_seen() {
         // Nobody walks anybody but the traveller here, so this one is moved by hand.
         other.individuals.move_character(mate, |at, motion, _| {
             at.x += 30;
-            motion.facing = east;
+            motion.face(east);
         });
         assert_eq!(tick(&mut other), tick(&mut w));
         assert_eq!(other.objects(), w.objects());
@@ -498,7 +511,7 @@ fn one_pulls_one_cart_and_stays_at_it() {
 fn a_cart_in_the_wrong_hands_is_noticed() {
     for (dead, second) in [(false, false), (true, false), (false, true)] {
         let mut w = arena(|_| GRASS);
-        let beetle = w.individuals.fighters()[1];
+        let beetle = w.individuals.creatures()[0];
         let at = Cell::new(20, 16).center();
         place(&mut w, beetle, at, EAST);
         let [cart, other] = [300, -300].map(|x| put(&mut w, shifted(at, x, 0), goods()));
@@ -529,7 +542,7 @@ fn only_who_is_as_wide_as_a_cart_pulls_one() {
         let field = "/body/walk_radius_units";
         let change = Change::new(Kind::Enemy, Some("iron_beetle"), field, walk);
         let mut w = arena_of(&CONTENT.with(&[change]).unwrap(), |_| GRASS);
-        let beetle = w.individuals.fighters()[1];
+        let beetle = w.individuals.creatures()[0];
         let at = Cell::new(20, 16).center();
         place(&mut w, beetle, at, EAST);
         let cart = put(&mut w, shifted(at, 300, 0), goods());

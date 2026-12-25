@@ -61,6 +61,9 @@ func _every_mesh_is_what_the_files_say() -> String:
 			var failure := _lines(mesh, surface, lines)
 			if failure != "":
 				return "%s: %s" % [id, failure]
+		for one: RefCounted in furniture.loose(id):
+			var at: Vector3 = (one.place.origin * 10000.0).round()
+			lines.append("%s %d,%d,%d %d" % [one.id, at.x, at.y, at.z, roundi(one.shade * 10000)])
 		lines.sort()
 		if "\n".join(lines).sha256_text() != samples[id]:
 			return "%s is not drawn as its file says" % id
@@ -91,7 +94,8 @@ func _the_pictures_stand_as_tested() -> String:
 	return ""
 
 
-## One line a rectangle: face, corners in 1/128 m, colour, metalness, roughness, glow.
+## One line a rectangle: face, corners in 1/128 m, colour, metalness, roughness, glow, and what one
+## sees through of a film.
 func _lines(mesh: ArrayMesh, surface: int, lines: PackedStringArray) -> String:
 	var arrays := mesh.surface_get_arrays(surface)
 	var paint: StandardMaterial3D = mesh.surface_get_material(surface)
@@ -109,6 +113,7 @@ func _lines(mesh: ArrayMesh, surface: int, lines: PackedStringArray) -> String:
 			return "a face is drawn inside out"
 	var glow: float = paint.emission_energy_multiplier if paint.emission_enabled else 0.0
 	var matte := paint.specular_mode == BaseMaterial3D.SPECULAR_DISABLED
+	var film := paint.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED
 	if matte and paint.roughness < 0.95 - 0.0001:
 		return "a matte face shines"
 	for first in range(0, points.size(), 4):
@@ -126,7 +131,8 @@ func _lines(mesh: ArrayMesh, surface: int, lines: PackedStringArray) -> String:
 		if glow > 0.0 and paint.emission.to_html(false) != hex:
 			return "a face glows in another colour than its own"
 		lines.append("%d %s %s %d %s %d" % [face, " ".join(words), hex, roundi(paint.metallic * 1000),
-			"matte" if matte else str(roundi(paint.roughness * 1000)), roundi(glow * 1000)])
+			"matte" if matte else str(roundi(paint.roughness * 1000)), roundi(glow * 1000)]
+			+ (" %d" % roundi(paint.albedo_color.a * 1000) if film else ""))
 	return ""
 
 

@@ -237,7 +237,7 @@ fn every_opaque_tile_hides_what_lies_behind_it() {
 
 #[test]
 fn moving_without_a_land_change_preserves_the_last_delta() {
-    let mut w = World::new(build(&["S."]), SEED);
+    let mut w = World::new(build(&["S."]), SEED).at_once();
     let initial = w.land_since(0);
     assert_eq!(initial.len(), 2);
     w.apply(Command::SetMove(MoveIntent::new(FULL, 0))).unwrap();

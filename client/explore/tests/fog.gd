@@ -1,15 +1,18 @@
 extends SceneTree
-## bash tools/offscreen/run.sh OUT res://explore/tests/fog.gd --resolution 192x128 --disable-vsync
+## just pixels: --resolution 192x128 --disable-vsync
 ## Orthographic, one 16x16 pixel square per metre. Keep the camera fixed and remove
 ## the moving figure and HUD so that only sight, props and their shadows can change.
 ## The ground and the trees on it are the terrain's and are drawn whether seen or not; what
 ## sight changes is the things that have to be perceived: they appear when first seen and are
 ## shown dimmed while remembered.
+## At noon: by night the lamp's light moves with the figure, which most cases here put elsewhere in
+## one step. One walk at midnight holds that nothing else jumps in that light.
 
 const Driver := preload("res://explore/tests/driver.gd")
 const World := preload("res://explore/tests/scripted_world.gd")
 const Figure := preload("res://explore/tests/recording_figure.gd")
 const SECRET := Vector2i(12, 5)
+const ENTRANCE := Vector2i(11, 5)
 ## A house seen from the start and out of sight from the end, and the pixels of its roof.
 const LEFT_BEHIND := Vector2i(3, 5)
 const ROOF := Rect2i(18, 66, 12, 12)
@@ -46,6 +49,11 @@ func _run() -> void:
 			if failure == "":
 				await _walk(rate, phase)
 	if failure == "":
+		await _walk(60, 0.0, 0)
+	for mouth: String in ["entrance", "cave_mouth"]:
+		if failure == "":
+			await _no_hole(mouth)
+	if failure == "":
 		await _scaled_reversal()
 	if failure != "":
 		push_error(failure)
@@ -61,9 +69,9 @@ func _check(ok: bool, message: String) -> void:
 		print(message)
 
 
-func _start(secret := false) -> void:
+func _start(secret := false, hour := 12, mouth := "entrance") -> void:
 	var cells := World.meadow(Vector2i(16, 10))
-	cells[Vector2i(11, 5)].feature = "entrance"
+	cells[ENTRANCE].feature = mouth
 	cells[Vector2i(11, 4)].feature = "tree"
 	# No water here: its ripple moves with real time, and these pictures are compared exactly.
 	cells[LEFT_BEHIND].feature = "house"
@@ -71,7 +79,9 @@ func _start(secret := false) -> void:
 	World.mound(cells, Vector2i(7, 3), 6)
 	if secret:
 		cells[SECRET].feature = "house"
-	drive = Driver.new(self, World.new(cells, START), Figure.new())
+	var world := World.new(cells, START)
+	world.clock.hour = hour
+	drive = Driver.new(self, world, Figure.new())
 	drive.view.get_node("Hud").hide()
 	drive.face(Vector2.UP)
 	drive.view.camera.set_orthogonal(8, 0.3, 50)
@@ -136,8 +146,8 @@ func _hidden(secret: bool) -> Array:
 	return frames
 
 
-func _walk(rate: int, phase: float) -> void:
-	await _start()
+func _walk(rate: int, phase: float, hour := 12) -> void:
+	await _start(false, hour)
 	var initial := await _picture()
 	var previous := initial
 	var changed := 0.0
@@ -164,10 +174,13 @@ func _walk(rate: int, phase: float) -> void:
 		peak = maxf(peak, _change(_means(previous), _means(now)))
 		previous = now
 		count += 1
-	print("%d Hz phase %.2f frames %d peak channel %.4f coverage %.4f" % [rate, phase, count, peak, changed])
+	print("%d:00 %d Hz phase %.2f frames %d peak channel %.4f coverage %.4f" % [hour, rate, phase, count, peak, changed])
 	_check(changed <= MAX_COVERAGE, "coverage jump %.4f at %d Hz" % [changed, rate])
 	_check(drive.view.port.paused, "pause was not accepted")
 	_check(peak <= MAX_STEP, "single-frame jump %.4f at %d Hz" % [peak, rate])
+	if hour != 12:
+		await drive.dispose()
+		return
 	var settled := await _picture()
 	if final_frame.is_empty():
 		final_land = drive.view.port.known_land()
@@ -195,7 +208,7 @@ func _revisit(previous: Image) -> void:
 		_check(_change(_means(previous), _means(now)) <= MAX_STEP, "abrupt return to sight")
 		previous = now
 	var with_entrance := previous
-	drive.view.world.truth[Vector2i(11, 5)].feature = ""
+	drive.view.world.truth[ENTRANCE].feature = ""
 	drive.view.world.warp(END)
 	for i in 18:
 		drive.frame()
@@ -203,6 +216,44 @@ func _revisit(previous: Image) -> void:
 		_check(_change(_means(previous), _means(now)) <= MAX_STEP, "abrupt remembered prop update")
 		previous = now
 	_check(_coverage(with_entrance, previous) > 0.2, "the removed entrance is still drawn")
+
+
+## While the entrance comes, and while it goes, what lies behind the land never shows through it:
+## no pixel about its cell depends on the colour there, from above or aslant.
+func _no_hole(mouth: String) -> void:
+	await _start(false, 12, mouth)
+	var frames := 0
+	for comes: bool in [true, false]:
+		if comes:
+			drive.view.world.warp(END)
+		else:
+			drive.view.world.truth[ENTRANCE].feature = ""
+			drive.view.world.look()
+		for i in 15:
+			drive.frame()
+			for side: bool in [false, true]:
+				var through := await _shows_through(side)
+				_check(through == 0, "%d pixels show through the land in frame %d of the %s that %s" \
+						% [through, i, mouth, "comes" if comes else "goes"])
+				frames += 1
+		_check((drive.view.port.known_land()[ENTRANCE].feature == mouth) == comes, "the %s did not change" % mouth)
+	print("nothing shows through the land in %d pictures of the %s" % [frames, mouth])
+	await drive.dispose()
+
+
+func _shows_through(side: bool) -> int:
+	var pictures: Array[Image] = []
+	drive.view.daylight.environment.background_mode = Environment.BG_COLOR
+	for colour: Color in [Color.MAGENTA, Color.GREEN]:
+		drive.view.daylight.environment.background_color = colour
+		pictures.append(await _picture(side))
+	var middle: Vector2 = drive.view.camera.unproject_position(Vector3(ENTRANCE.x + 0.5, 0, ENTRANCE.y + 0.5))
+	var count := 0
+	for y in range(-12, 12):
+		for x in range(-12, 12):
+			var at := Vector2i(middle) + Vector2i(x, y)
+			count += int(pictures[0].get_pixelv(at) != pictures[1].get_pixelv(at))
+	return count
 
 
 ## Fraction of pixels changing by more than 8% in any channel in one cell.

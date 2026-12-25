@@ -1,7 +1,7 @@
 //! Inspect only finished land, or the knowledge of a walking character.
 use super::*;
 use crate::explore::items::shipped::CONTENT;
-use crate::explore::{Command, EntityKind, Feature, TICK_MICROS, TICKS_PER_SECOND};
+use crate::explore::{Command, Definitions, EntityKind, Feature, TICK_MICROS, TICKS_PER_SECOND};
 use std::collections::{BTreeMap, VecDeque};
 
 fn rich(radius: i32) -> RegionInput {
@@ -48,7 +48,7 @@ fn distances(a: &Area, from: &[Cell], road_only: bool) -> Vec<i32> {
                 continue;
             }
             let tile = a.tile(n).unwrap();
-            if road_only && tile.ground != Ground::Road && tile.feature != Some(Feature::Stones) {
+            if road_only && !tile.ground.is_road() && tile.feature != Some(Feature::Stones) {
                 continue;
             }
             d[idx(a, n)] = d[idx(a, c)] + 1;
@@ -60,31 +60,22 @@ fn distances(a: &Area, from: &[Cell], road_only: bool) -> Vec<i32> {
 fn population(a: &Area, input: &RegionInput) -> usize {
     let mut groups = BTreeMap::<u8, Vec<BuildingRole>>::new();
     let mut town = Vec::new();
-    for (c, site) in sites(a) {
-        if let SiteRole::Building {
-            settlement,
-            role,
-            frontage: (dx, dy),
-        } = site
-        {
-            assert_eq!(a.tile(c).unwrap().feature, Some(Feature::House));
-            assert!(
-                a.walkable(Cell::new(c.x + dx, c.y + dy)),
-                "blocked frontage {c:?} {site:?}"
-            );
-            if let BuildingRole::Workshop(job) = role {
-                match job {
-                    Livelihood::Mining => assert!(input.resources.contains(&Resource::Ore)),
-                    Livelihood::Fishing => assert!(!input.rivers.is_empty()),
-                    Livelihood::Farming => assert!(input.resources.contains(&Resource::Farmland)),
-                    Livelihood::Forestry => assert!(input.resources.contains(&Resource::Timber)),
-                    Livelihood::Trade => {}
-                }
+    for building in a.buildings() {
+        let role = building.role;
+        assert_eq!(a.tile(building.door).unwrap().feature, Some(Feature::House));
+        assert!(a.walkable(building.front()), "blocked front {building:?}");
+        if let BuildingRole::Workshop(job) = role {
+            match job {
+                Livelihood::Mining => assert!(input.resources.contains(&Resource::Ore)),
+                Livelihood::Fishing => assert!(!input.rivers.is_empty()),
+                Livelihood::Farming => assert!(input.resources.contains(&Resource::Farmland)),
+                Livelihood::Forestry => assert!(input.resources.contains(&Resource::Timber)),
+                Livelihood::Trade => {}
             }
-            match settlement {
-                Settlement::Town => town.push(role),
-                Settlement::Hamlet(id) => groups.entry(id).or_default().push(role),
-            }
+        }
+        match building.settlement {
+            Settlement::Town => town.push(role),
+            Settlement::Hamlet(id) => groups.entry(id).or_default().push(role),
         }
     }
     let (min, max) = SurfaceTuning::HAMLETS;
@@ -133,7 +124,7 @@ fn check(input: &RegionInput, seed: u64) {
     population(&a, input);
     let t = input.tuning;
     let sight = i64::from(t.sight_radius).pow(2);
-    let far = i64::from(t.far_sight_radius).pow(2);
+    let far = i64::from(t.planned_sight_radius).pow(2);
     assert!(a.places().iter().any(|p| p.kind == EntityKind::Landmark
         && (sight + 1..=far).contains(&a.start().distance_squared(p.position.cell()))));
     assert!(sites(&a).any(|(c, r)| matches!(
@@ -162,6 +153,8 @@ fn check(input: &RegionInput, seed: u64) {
     }
     let mut occupied = BTreeSet::new();
     let mut destinations = Vec::new();
+    let mut hamlets = a.buildings().filter(|b| b.settlement != Settlement::Town);
+    assert!(hamlets.all(|b| road[idx(&a, b.front())] < i32::MAX));
     for (c, role) in sites(&a) {
         assert!(occupied.insert(c));
         let reached = |n| a.contains(n) && walk[idx(&a, n)] < i32::MAX;
@@ -171,14 +164,6 @@ fn check(input: &RegionInput, seed: u64) {
             assert!(adjacent(c).into_iter().any(reached), "{c:?} {role:?}");
         }
         match role {
-            Building {
-                settlement: Settlement::Hamlet(_),
-                frontage: (x, y),
-                ..
-            } => assert!(
-                road[idx(&a, Cell::new(c.x + x, c.y + y))] < i32::MAX,
-                "{c:?} {role:?}"
-            ),
             Ford => assert_eq!(
                 a.tile(c).unwrap(),
                 Tile {
@@ -212,7 +197,7 @@ fn check(input: &RegionInput, seed: u64) {
     let burial = at(&a, Cemetery);
     assert!(well.distance_squared(burial) < well.distance_squared(crypt));
     assert!(road[idx(&a, burial)] < i32::MAX);
-    assert_ne!(a.tile(crypt).unwrap().ground, Ground::Road);
+    assert!(!a.tile(crypt).unwrap().ground.is_road());
 
     let near = |c: Cell| {
         (-t.sight_radius..=t.sight_radius)
@@ -349,7 +334,7 @@ fn check(input: &RegionInput, seed: u64) {
 
 #[test]
 fn land_supports_the_chains_and_every_approach() {
-    let r = SurfaceTuning::STANDARD.far_sight_radius;
+    let r = SurfaceTuning::STANDARD.planned_sight_radius;
     for seed in 0..64 {
         for radius in [SurfaceTuning::MIN_RADIUS_M, r, r * 2] {
             println!("seed={seed} radius={radius}");
@@ -367,14 +352,14 @@ fn land_supports_the_chains_and_every_approach() {
 }
 
 #[test]
-fn a_silhouette_only_gains_a_role_on_approach() {
+fn a_silhouette_gains_a_role_on_approach_and_keeps_it() {
     for seed in [0, u64::MAX] {
         println!("seed={seed}");
-        let input = rich(SurfaceTuning::STANDARD.far_sight_radius);
+        let input = rich(SurfaceTuning::STANDARD.planned_sight_radius);
         let a = input.surface(seed).unwrap();
         let marker = at(&a, SiteRole::Memorial);
         let target = at(&a, SiteRole::Entrance(EntranceKind::Crypt));
-        let mut world = World::seeded(seed, &input, Some(CONTENT.shopkeeper())).unwrap();
+        let mut world = World::seeded(seed, &input, Some(&CONTENT)).unwrap();
         let before = world.observe();
         let facing = before.player.facing;
         let origin = before.player.cell;
@@ -386,11 +371,12 @@ fn a_silhouette_only_gains_a_role_on_approach() {
         let e = before.entities.iter().find(|e| e.cell == marker).unwrap();
         assert_eq!(e.kind, EntityKind::Landmark);
         assert_eq!(e.detail, None);
+        // So far off nothing tells whose an entrance is.
+        let entrances = before.entities.iter();
         assert!(
-            !before
-                .entities
-                .iter()
-                .any(|e| e.kind == EntityKind::DungeonEntrance)
+            entrances
+                .filter(|e| e.kind == EntityKind::DungeonEntrance)
+                .all(|e| e.detail.is_none())
         );
         world.apply(Command::MoveTo(target.center())).unwrap();
         for _ in 0..TICKS_PER_SECOND * u64::from(input.tuning.first_crypt_seconds) {
@@ -432,13 +418,32 @@ fn a_silhouette_only_gains_a_role_on_approach() {
         assert!(
             back.entities
                 .iter()
-                .any(|e| e.cell == marker && e.visible && e.detail.is_none())
+                .any(|e| e.cell == marker && e.visible && e.detail == Some(SiteRole::Memorial))
         );
         assert!(
             back.entities
                 .iter()
-                .any(|e| e.cell == target && !e.visible && e.detail.is_none())
+                .any(|e| e.cell == target
+                    && e.detail == Some(SiteRole::Entrance(EntranceKind::Crypt)))
         );
+        // Saved with the landmark known and in sight from afar, it goes on as if never closed.
+        let definitions = Definitions {
+            content: Some(&CONTENT),
+            ..Definitions::default()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("journey");
+        world.save_with(&path, definitions).unwrap();
+        let mut resumed = World::resume_with(&path, definitions).unwrap();
+        assert_eq!(resumed.observe(), back);
+        for w in [&mut world, &mut resumed] {
+            w.apply(Command::MoveTo(target.center())).unwrap();
+        }
+        for _ in 0..30 * TICKS_PER_SECOND {
+            assert_eq!(world.advance(TICK_MICROS), resumed.advance(TICK_MICROS));
+            assert_eq!(world.observe(), resumed.observe());
+        }
+        assert_ne!(world.observe().player.cell, origin);
     }
 }
 
@@ -512,7 +517,7 @@ fn narrow_fork_and_dry_plains() {
         check(&input, seed);
     }
     input.tuning.sight_radius = 2;
-    input.tuning.far_sight_radius = 3;
+    input.tuning.planned_sight_radius = 3;
     for seed in 0..32 {
         println!("seed={seed}");
         check(&input, seed);
@@ -539,7 +544,7 @@ fn crowded_districts_keep_their_approaches_and_slopes() {
             [(0, 127), (-128, 127), (1, -1), (0, 0), (127, -128)][seed as usize % 5];
         if seed % 8 < 4 {
             input.tuning.sight_radius = 2;
-            input.tuning.far_sight_radius = 3;
+            input.tuning.planned_sight_radius = 3;
         }
         if seed % 11 < 5 {
             input.rivers = vec![
@@ -559,7 +564,7 @@ fn crowded_districts_keep_their_approaches_and_slopes() {
         }
         if seed % 19 < 5 {
             input.tuning.sight_radius = 3;
-            input.tuning.far_sight_radius = 4;
+            input.tuning.planned_sight_radius = 4;
         }
         if seed % 29 < 5 {
             input.tuning.min_spacing_seconds = r as u32 / 4;
@@ -737,7 +742,7 @@ fn every_drawn_trail_joins_a_site_to_a_road() {
                 let mut degree = 0;
                 for n in adjacent(c) {
                     match a.tile(n).map(|t| t.ground) {
-                        Some(Ground::Road) => road = true,
+                        Some(ground) if ground.is_road() => road = true,
                         Some(Ground::Dirt) => {
                             if dirt.remove(&n) {
                                 queue.push(n);
@@ -766,7 +771,9 @@ fn regional_inputs_vary_and_support_their_chains() {
         assert_eq!(input, RegionInput::from_seed(seed, t));
         assert_eq!(input.tuning, t);
         check(&input, seed);
-        assert_eq!(input.surface(seed).unwrap(), input.surface(seed).unwrap());
+        let first = input.surface(seed).unwrap();
+        laid::forget(&input, seed);
+        assert_eq!(first, input.surface(seed).unwrap());
         inputs.push(input);
     }
     for climate in [Climate::Cool, Climate::Temperate, Climate::Arid] {
@@ -824,7 +831,7 @@ fn played_land_has_character_within_the_starting_walk() {
         for seed in [0, 1, 2, u64::MAX] {
             let t = SurfaceTuning::for_radius(radius);
             let input = RegionInput::from_seed(seed, t);
-            let mut world = World::seeded(seed, &input, Some(CONTENT.shopkeeper())).unwrap();
+            let mut world = World::seeded(seed, &input, Some(&CONTENT)).unwrap();
             let (kinds, _) = starting_features(world.area_mut(), t);
             assert!(
                 kinds.into_iter().filter(|v| *v).count() >= SurfaceTuning::START_LANDSCAPE.1,
@@ -937,7 +944,7 @@ impl LandShapes {
     fn sample(&mut self, a: &Area) {
         let road = |c| {
             a.tile(c)
-                .is_some_and(|t| t.ground == Ground::Road || t.feature == Some(Feature::Stones))
+                .is_some_and(|t| t.ground.is_road() || t.feature == Some(Feature::Stones))
         };
         let height = |c| i32::from(a.corners(c).unwrap().nw);
         for y in 0..a.height() {
@@ -1018,9 +1025,9 @@ impl LandShapes {
 #[test]
 fn branch_leaves_room_for_the_cemetery_without_a_square_hook() {
     let input = RegionInput::from_seed(7, SurfaceTuning::STANDARD);
-    let mut world = World::seeded(7, &input, Some(CONTENT.shopkeeper())).unwrap();
+    let mut world = World::seeded(7, &input, Some(&CONTENT)).unwrap();
     let a = world.area_mut();
-    let road = |x, y| a.tile(Cell::new(x, y)).unwrap().ground == Ground::Road;
+    let road = |x, y| a.tile(Cell::new(x, y)).unwrap().ground.is_road();
     // The through road forks west six metres south of the cemetery.
     let c = at(a, SiteRole::Cemetery);
     let y = c.y + 6;
@@ -1068,11 +1075,12 @@ fn dry_logging_approaches_leave_a_reachable_stand() {
     let t = SurfaceTuning::for_radius(64);
     for seed in [16614, 25607] {
         let input = RegionInput::from_seed(seed, t);
-        let mut world = World::seeded(seed, &input, Some(CONTENT.shopkeeper())).unwrap();
+        let mut world = World::seeded(seed, &input, Some(&CONTENT)).unwrap();
         let a = world.area_mut();
+        laid::forget(&input, seed);
         assert_eq!(
             a,
-            World::seeded(seed, &input, Some(CONTENT.shopkeeper()))
+            World::seeded(seed, &input, Some(&CONTENT))
                 .unwrap()
                 .area_mut()
         );

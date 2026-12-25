@@ -24,6 +24,16 @@ class Part:
 	var corners := PackedInt32Array()
 
 
+## A piece that lies in another one, turned any way: which, where in it, and what its colours are
+## multiplied by. tools/art/furniture/loose.py.
+class Loose:
+	extends RefCounted
+	var id: String
+	var place: Transform3D
+	var shade: float
+
+
+static var _loose := {}
 static var _catalog := {}
 static var _rows := {}
 static var _meshes := {}
@@ -78,6 +88,30 @@ static func mesh(id: String, colour := "") -> ArrayMesh:
 	return _meshes[name]
 
 
+## What lies loose in the piece, which `mesh` leaves out: the same few meshes many times over, for the
+## caller to draw together with those of the other pieces about.
+static func loose(id: String) -> Array[Loose]:
+	if not _loose.has(id):
+		var found: Array[Loose] = []
+		for line: Array in _read(row(id).file).get("loose", []):
+			found.append(_lying(line))
+		_loose[id] = found
+	return _loose[id]
+
+
+## Where the lid of a piece that opens still hangs (`shut`), or is set down before it (`off`).
+static func lid(id: String, how: String) -> Loose:
+	return _lying(row(id).lid[how])
+
+
+static func _lying(line: Array) -> Loose:
+	var one := Loose.new()
+	one.id = line[0]
+	one.place = Transform3D(Basis(Quaternion(line[4], line[5], line[6], line[7]).normalized()), Vector3(line[1], line[2], line[3]))
+	one.shade = line[8]
+	return one
+
+
 ## The piece's own lamp at its place, or null. The caller adds it beside the mesh.
 ##
 ## It burns steadily: how far its energy swings is `light.flicker` in the list, and the caller moves it.
@@ -111,7 +145,7 @@ static func _build(data: Dictionary, paint: Dictionary) -> ArrayMesh:
 	for at in range(0, numbers.size(), 7):
 		var swatch: Array = swatches[numbers[at + 6]]
 		var glow: float = swatch[3]
-		var look := [swatch[1], swatch[2], glow, swatch[0] if glow > 0.0 else ""]
+		var look := [swatch[1], swatch[2], glow, swatch[0] if glow > 0.0 else "", swatch[4] if swatch.size() > 4 else 1.0]
 		if not parts.has(look):
 			parts[look] = Part.new()
 		_quad(parts[look], numbers, at, Color(str(swatch[0])), origin, unit)
@@ -171,5 +205,12 @@ static func _material(look: Array) -> StandardMaterial3D:
 				made.roughness = maxf(look[1], MATTE_ROUGHNESS)
 				made.metallic_specular = 0.05
 				made.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+			if look[4] < 1.0:
+				# Water that lies as a film: it shines, unlike all that is dry.
+				made.albedo_color.a = look[4]
+				made.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				made.roughness = look[1]
+				made.metallic_specular = 0.35
+				made.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
 		_materials[look] = made
 	return _materials[look]

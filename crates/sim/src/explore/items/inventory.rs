@@ -3,7 +3,7 @@
 //! What a row shows comes from one fact: whether this observer knows the item.
 //! Its weight alone is felt without knowing it, so that is always the real one.
 use crate::explore::{
-    BagAction, BagRefusal, CarriedItem, Condition, ItemAction, LootRefusal, ObservedId,
+    BagAction, BagRefusal, CarriedItem, Condition, Durability, ItemAction, LootRefusal, ObservedId,
     PickupRefusal,
     appraisal::{AppraisalRefusal, KnowledgeSource},
     ecs::Individuals,
@@ -13,7 +13,9 @@ use crate::explore::{
 };
 use BagRefusal::{Known, NoEffect, NoKit, NoScroll, NoSpace, Unavailable};
 use goccha_definitions::content::Rules;
-use goccha_items::{Bag, Effect, EquipmentProfile, GearStats, Item, Pickup, Slot, Transfer, Units};
+use goccha_items::{
+    Bag, COLUMNS, Effect, EquipmentProfile, GearStats, Item, Pickup, ROWS, Slot, Transfer, Units,
+};
 use std::cmp::Reverse;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +31,17 @@ impl Placement {
         y: 0,
         rotated: false,
     };
+
+    /// For a piece nobody hides anything of, in an empty bag.
+    pub(in crate::explore) fn alone(item: &Item) -> Self {
+        fit(0, item.cells(true)).expect("every defined piece goes into an empty bag")
+    }
+}
+
+/// How many cells that piece takes there.
+pub(in crate::explore) fn cells_alone(item: &Item) -> u32 {
+    let (w, h) = item.cells(true);
+    u32::from(w) * u32::from(h)
 }
 
 pub(super) struct Stack {
@@ -81,11 +94,18 @@ impl Means {
     /// What fights with the piece on: its own numbers, or once it is broken the bare hand's and no
     /// protection.
     fn counts(self, item: &Item) -> Option<GearStats> {
-        item.gear_stats().or_else(|| match item.slot()? {
+        item.gear_stats().or_else(|| self.bare(item.slot()?))
+    }
+
+    fn bare(self, slot: Slot) -> Option<GearStats> {
+        match slot {
             Slot::Hand => self.bare,
-            Slot::Body => Some(GearStats::Armor { protection: 0 }),
+            Slot::Body => Some(GearStats::Armor {
+                thickness: 0,
+                hardness: 0,
+            }),
             Slot::Head => None,
-        })
+        }
     }
 }
 
@@ -101,20 +121,25 @@ impl Stack {
     pub(super) fn can_stack(&self, item: &Item) -> bool {
         item.labelled()
             && item.supply_id().is_some()
-            && self.members.len() < usize::from(item.stack_limit())
+            && self.members.len() < item.stack_limit() as usize
             && self.item == *item
     }
 
     /// Whether the grid cell belongs to this stack.
     fn covers(&self, (x, y): (u8, u8)) -> bool {
-        let cell = |cells: u32| x < 8 && y < 4 && cells >> (8 * y + x) & 1 == 1;
-        mask(&self.item, self.place).is_some_and(cell)
+        let cell = |cells: u32| x < COLUMNS && y < ROWS && cells >> (COLUMNS * y + x) & 1 == 1;
+        mask(self.cells(), self.place).is_some_and(cell)
+    }
+
+    /// The cells it takes before it is turned, as far as its holder knows.
+    pub(super) fn cells(&self) -> Cells {
+        self.item.cells(self.known)
     }
 
     /// Durability is hidden until identified, so offer the attempt.
     pub(super) fn wearable(&self) -> bool {
-        matches!(self.item.slot(), Some(Slot::Hand | Slot::Body))
-            && (!self.known || self.item.durability() != Some(0))
+        self.item.slot().is_some_and(|s| Slot::WORN.contains(&s))
+            && (!self.known || !self.item.broken())
     }
 
     pub(super) fn usable(&self) -> bool {
@@ -157,8 +182,8 @@ impl Stack {
                     actions.push(ItemAction::Repair)
                 }
                 actions.push(ItemAction::Move);
-                let (w, h) = item.shape();
-                if w != h {
+                let (w, h) = self.cells();
+                if w != h && w.max(h) <= ROWS {
                     actions.push(ItemAction::Rotate)
                 }
                 // Worn gear comes off first, as in v1, which offers this only to unworn pieces.
@@ -166,7 +191,7 @@ impl Stack {
                 (i32::from(x), i32::from(y), rotated)
             }
         };
-        let (width, height) = dimensions(item, rotated);
+        let (width, height) = dimensions(self.cells(), rotated);
         CarriedItem {
             observed_id: self.id(),
             name: if identified {
@@ -176,12 +201,7 @@ impl Stack {
             },
             weight_g: self.grams(),
             count: self.members.len() as u32,
-            slot: match item.slot() {
-                Some(Slot::Hand) => "hand",
-                Some(Slot::Body) => "body",
-                Some(Slot::Head) => "head",
-                None => "",
-            },
+            slot: item.slot().map_or("", Slot::code),
             equipped: matches!(self.place, Placement::Worn(_)),
             identified,
             description: if identified {
@@ -213,46 +233,131 @@ impl Stack {
     }
 }
 
-fn dimensions(item: &Item, rotated: bool) -> (u8, u8) {
-    let (w, h) = item.shape();
+/// Of the bag's cells: width, then height.
+type Cells = (u8, u8);
+
+fn dimensions((w, h): Cells, rotated: bool) -> Cells {
     if rotated { (h, w) } else { (w, h) }
 }
 
 // One bit per cell, row-major. A worn piece occupies its body slot only.
-fn mask(item: &Item, place: Placement) -> Option<u32> {
+fn mask(cells: Cells, place: Placement) -> Option<u32> {
     let Placement::Grid { x, y, rotated } = place else {
         return Some(0);
     };
-    let (w, h) = dimensions(item, rotated);
-    if x.checked_add(w)? > 8 || y.checked_add(h)? > 4 {
+    let (w, h) = dimensions(cells, rotated);
+    if x.checked_add(w)? > COLUMNS || y.checked_add(h)? > ROWS {
         return None;
     }
     let row = ((1u32 << w) - 1) << x;
-    Some((y..y + h).fold(0, |bits, r| bits | (row << (8 * r))))
+    Some((y..y + h).fold(0, |bits, r| bits | (row << (COLUMNS * r))))
 }
 
-fn vacant(bits: u32, item: &Item, place: Placement) -> bool {
-    mask(item, place).is_some_and(|cells| cells & bits == 0)
+fn vacant(bits: u32, cells: Cells, place: Placement) -> bool {
+    mask(cells, place).is_some_and(|cells| cells & bits == 0)
 }
 
-fn fit(bits: u32, item: &Item) -> Option<Placement> {
-    for rotated in [false, true] {
-        for y in 0..4 {
-            for x in 0..8 {
-                let p = Placement::Grid { x, y, rotated };
-                if vacant(bits, item, p) {
-                    return Some(p);
-                }
-            }
+/// Every place with room, upright before turned, then row by row.
+fn spots(bits: u32, cells: Cells) -> impl Iterator<Item = Placement> {
+    let turns = [false, true].into_iter();
+    let grid = turns.flat_map(|rotated| {
+        let rows = (0..ROWS).flat_map(|y| (0..COLUMNS).map(move |x| (x, y)));
+        rows.map(move |(x, y)| Placement::Grid { x, y, rotated })
+    });
+    grid.filter(move |&place| vacant(bits, cells, place))
+}
+
+/// Where most of its edge lies against the sides of the bag and what is in it, so that what is
+/// left free stays in one piece. The first of equals.
+fn fit(bits: u32, cells: Cells) -> Option<Placement> {
+    spots(bits, cells)
+        .enumerate()
+        .max_by_key(|&(i, place)| (touching(bits, cells, place), Reverse(i)))
+        .map(|(_, place)| place)
+}
+
+/// Where one more piece of those cells goes among `stacks`. If it fits nowhere, all of them are laid
+/// anew, the largest first, and `moved` says where. None changes nothing.
+fn room(stacks: &[Stack], cells: Cells) -> Option<Room> {
+    if let Some(place) = fit(occupied(stacks)?, cells) {
+        return Some(Room::at(place));
+    }
+    let lying = |&(_, s): &(usize, &Stack)| matches!(s.place, Placement::Grid { .. });
+    let lying = stacks.iter().enumerate().filter(lying);
+    let mut all: Vec<_> = lying.map(|(i, s)| (Some(i), s.cells())).collect();
+    all.push((None, cells));
+    all.sort_by_key(|&(_, (w, h))| Reverse(w * h));
+    let mut room = Room::at(Placement::CORNER);
+    let mut bits = 0;
+    for (i, cells) in all {
+        let place = spots(bits, cells).next()?;
+        bits |= mask(cells, place)?;
+        match i {
+            Some(i) => room.moved.push((i, place)),
+            None => room.place = place,
         }
     }
-    None
+    Some(room)
+}
+
+/// Where each of these is from then on.
+pub(in crate::explore) type Moved = Vec<(PersistentId, Placement)>;
+
+/// A place for one more piece, and where the others go for it, by their number.
+struct Room {
+    place: Placement,
+    moved: Vec<(usize, Placement)>,
+}
+
+impl Room {
+    fn at(place: Placement) -> Self {
+        let moved = Vec::new();
+        Self { place, moved }
+    }
+
+    /// Makes the others move, and gives the place that this leaves.
+    fn clear(self, stacks: &mut [Stack]) -> Placement {
+        for (i, place) in self.moved {
+            stacks[i].place = place;
+        }
+        self.place
+    }
+}
+
+/// How many cells along its edge are taken or outside the bag.
+fn touching(bits: u32, cells: Cells, place: Placement) -> usize {
+    let Placement::Grid { x, y, rotated } = place else {
+        return 0;
+    };
+    let (w, h) = dimensions(cells, rotated);
+    let beside =
+        (y..y + h).flat_map(|row| [(x.checked_sub(1), Some(row)), (Some(x + w), Some(row))]);
+    let along = (x..x + w).flat_map(|column| {
+        [
+            (Some(column), y.checked_sub(1)),
+            (Some(column), Some(y + h)),
+        ]
+    });
+    let free = |(x, y): (Option<u8>, Option<u8>)| {
+        x.zip(y).is_some_and(|(x, y)| {
+            vacant(
+                bits,
+                (1, 1),
+                Placement::Grid {
+                    x,
+                    y,
+                    rotated: false,
+                },
+            )
+        })
+    };
+    beside.chain(along).filter(|&cell| !free(cell)).count()
 }
 
 fn occupied(stacks: &[Stack]) -> Option<u32> {
     let mut bits = 0;
     for s in stacks {
-        let cells = mask(&s.item, s.place)?;
+        let cells = mask(s.cells(), s.place)?;
         if cells & bits != 0 {
             return None;
         }
@@ -275,7 +380,7 @@ fn rearrange(
                 Reverse(if action == SortWeight {
                     s.grams()
                 } else {
-                    let (w, h) = s.item.shape();
+                    let (w, h) = s.cells();
                     u32::from(w * h)
                 })
             });
@@ -284,8 +389,8 @@ fn rearrange(
                 if matches!(s.place, Placement::Worn(_)) {
                     continue;
                 }
-                s.place = fit(bits, &s.item).ok_or(NoSpace)?;
-                bits |= mask(&s.item, s.place).unwrap();
+                s.place = spots(bits, s.cells()).next().ok_or(NoSpace)?;
+                bits |= mask(s.cells(), s.place).unwrap();
             }
             return Ok(None);
         }
@@ -296,29 +401,29 @@ fn rearrange(
         .position(|s| s.id() == id)
         .ok_or(Unavailable)?;
     let mut selected = stacks.remove(i);
-    let item = &selected.item;
-    let bits = occupied(stacks).ok_or(NoSpace)?;
+    let (item, cells) = (&selected.item, selected.cells());
     use Placement::*;
     selected.place = match (action, selected.place) {
-        (Equip(_), Grid { .. }) if item.durability() != Some(0) => {
-            let Some(slot @ (Slot::Hand | Slot::Body)) = item.slot() else {
+        (Equip(_), Grid { .. }) if !item.broken() => {
+            let Some(slot) = item.slot().filter(|s| Slot::WORN.contains(s)) else {
                 return Err(Unavailable);
             };
-            if let Some(old) = stacks.iter_mut().find(|s| s.place == Worn(slot)) {
-                old.place = fit(bits, &old.item).ok_or(NoSpace)?;
+            if let Some(old) = stacks.iter().position(|s| s.place == Worn(slot)) {
+                let room = room(stacks, stacks[old].cells()).ok_or(NoSpace)?;
+                stacks[old].place = room.clear(stacks);
             }
             Worn(slot)
         }
-        (Unequip(_), Worn(_)) => fit(bits, item).ok_or(NoSpace)?,
+        (Unequip(_), Worn(_)) => room(stacks, cells).ok_or(NoSpace)?.clear(stacks),
         (Move(_, x, y), Grid { rotated, .. }) => Grid { x, y, rotated },
-        (Rotate(_), Grid { x, y, rotated }) if item.shape().0 != item.shape().1 => Grid {
+        (Rotate(_), Grid { x, y, rotated }) if cells.0 != cells.1 => Grid {
             x,
             y,
             rotated: !rotated,
         },
         _ => return Err(Unavailable),
     };
-    if !vacant(bits, item, selected.place) {
+    if !vacant(occupied(stacks).ok_or(NoSpace)?, cells, selected.place) {
         return Err(NoSpace);
     }
     let reveal = (matches!(action, Equip(_)) && !selected.known).then(|| selected.members[0].1);
@@ -328,36 +433,35 @@ fn rearrange(
 
 /// Where `item` goes in this load, and the load with it. Unchanged on refusal.
 /// With a cell `at`, only there: into the stack that covers it, or onto free
-/// cells from it, the way the piece is shown. Without one, wherever it fits first.
+/// cells from it, turned only if no bag is high enough for it. Without one, wherever it fits best.
 fn plan_place(
     stacks: &[Stack],
     bag: &Bag,
-    item: &Item,
+    (item, known): (&Item, bool),
     at: Option<(u8, u8)>,
     decide: fn(Pickup<'_>) -> Result<Transfer, PickupRefusal>,
-) -> Result<(Placement, Transfer), PickupRefusal> {
+) -> Result<(Room, Transfer), PickupRefusal> {
     let mut load = bag.clone();
     let meant = |s: &Stack| at.is_none_or(|cell| s.covers(cell));
-    let place = if let Some(stack) = stacks.iter().find(|s| meant(s) && s.can_stack(item)) {
+    let room = if let Some(stack) = stacks.iter().find(|s| meant(s) && s.can_stack(item)) {
         // plan accounts for one new cell; reuse the stack's existing one.
         load.used_slots -= 1;
-        stack.place
+        Room::at(stack.place)
     } else {
-        let bits = occupied(stacks).unwrap();
-        let place = match at {
-            None => fit(bits, item),
-            Some((x, y)) => Some(Placement::Grid {
-                x,
-                y,
-                rotated: false,
-            })
-            .filter(|&place| vacant(bits, item, place)),
+        let cells = item.cells(known);
+        let room = match at {
+            None => room(stacks, cells),
+            Some((x, y)) => {
+                let rotated = cells.1 > ROWS;
+                let (bits, place) = (occupied(stacks).unwrap(), Placement::Grid { x, y, rotated });
+                vacant(bits, cells, place).then(|| Room::at(place))
+            }
         }
         .ok_or(PickupRefusal::NoSpace)?;
-        load.used_slots += mask(item, place).unwrap().count_ones() - 1;
-        place
+        load.used_slots += mask(cells, room.place).unwrap().count_ones() - 1;
+        room
     };
-    Ok((place, decide(Pickup { bag: &load, item })?))
+    Ok((room, decide(Pickup { bag: &load, item })?))
 }
 
 impl Change {
@@ -369,8 +473,15 @@ impl Change {
         known: bool,
         at: Option<(u8, u8)>,
     ) -> Result<(), PickupRefusal> {
-        let (place, transfer) = plan_place(&self.stacks, &self.bag, item, at, goccha_items::plan)?;
+        let (room, transfer) = plan_place(
+            &self.stacks,
+            &self.bag,
+            (item, known),
+            at,
+            goccha_items::plan,
+        )?;
         self.bag = transfer.bag;
+        let place = room.clear(&mut self.stacks);
         match self.stacks.iter_mut().find(|s| s.place == place) {
             Some(stack) => stack.members.push(member),
             None => self.stacks.push(Stack {
@@ -383,9 +494,10 @@ impl Change {
         Ok(())
     }
 
-    /// Whether one more `item` would go in, by the rule that stores it.
-    pub(super) fn fits(&self, item: &Item) -> Result<(), PickupRefusal> {
-        plan_place(&self.stacks, &self.bag, item, None, goccha_items::plan).map(drop)
+    /// Whether one more of `stack` would go in, by the rule that stores it.
+    pub(super) fn fits(&self, stack: &Stack) -> Result<(), PickupRefusal> {
+        let piece = (&stack.item, stack.known);
+        plan_place(&self.stacks, &self.bag, piece, None, goccha_items::plan).map(drop)
     }
 
     /// Straight onto the body, through no grid cell. What was worn there
@@ -418,6 +530,23 @@ impl Change {
     pub(super) fn holding(&self, target: PersistentId) -> Option<ObservedId> {
         let holds = |s: &&Stack| s.members.iter().any(|m| m.1 == target);
         self.stacks.iter().find(holds).map(Stack::id)
+    }
+
+    /// A broken piece takes all its cells again: where it lies, or wherever it fits best.
+    fn mend(&mut self, id: ObservedId, amount: u32) -> Result<(), BagRefusal> {
+        let i = self.stacks.iter().position(|s| s.id() == id);
+        let mut stack = self.stacks.remove(i.expect("chosen for repair"));
+        stack.item.mend(amount);
+        let bits = occupied(&self.stacks).ok_or(NoSpace)?;
+        let place = match vacant(bits, stack.cells(), stack.place) {
+            true => stack.place,
+            false => {
+                let room = room(&self.stacks, stack.cells()).ok_or(NoSpace)?;
+                room.clear(&mut self.stacks)
+            }
+        };
+        self.stacks.push(Stack { place, ..stack });
+        Ok(())
     }
 
     fn spend(&mut self, i: usize) {
@@ -499,7 +628,7 @@ impl Individuals {
             weight = weight.checked_add(s.item.weight_g().checked_mul(s.members.len() as u32)?)?;
             if let Placement::Worn(slot) = s.place
                 && (s.item.slot() != Some(slot)
-                    || !matches!(slot, Slot::Hand | Slot::Body)
+                    || !Slot::WORN.contains(&slot)
                     || stacks[..i].iter().any(|a| a.place == s.place))
             {
                 return None;
@@ -508,6 +637,7 @@ impl Individuals {
         (occupied(&stacks)?.count_ones() == bag.used_slots
             && weight == bag.weight_g
             && weight <= bag.max_weight_g
+            && (self.able(owner).is_none() || bag.max_weight_g == self.most_load_g(owner))
             && bag.used_slots <= bag.max_slots)
             .then_some(())
     }
@@ -548,17 +678,23 @@ impl Individuals {
             .collect()
     }
 
+    /// Where the piece goes, and every other one that moves for it.
     pub(in crate::explore) fn plan_storage(
         &self,
         owner: PersistentId,
         seen: Option<&Sightings>,
-        bag: Option<&Bag>,
-        item: &Item,
+        piece: (&Item, bool),
         at: Option<(u8, u8)>,
         decide: fn(Pickup<'_>) -> Result<Transfer, PickupRefusal>,
-    ) -> Result<(Placement, Transfer), PickupRefusal> {
+    ) -> Result<(Placement, Moved, Transfer), PickupRefusal> {
         let stacks = self.stacks(owner, seen);
-        plan_place(&stacks, &bag.cloned().unwrap_or_default(), item, at, decide)
+        let bag = self.bag(owner);
+        let (room, transfer) = plan_place(&stacks, &bag, piece, at, decide)?;
+        let moved = room.moved.into_iter().flat_map(|(i, place)| {
+            let members = stacks[i].members.iter();
+            members.map(move |&(_, target)| (target, place))
+        });
+        Ok((room.place, moved.collect(), transfer))
     }
 
     /// Grid cells taken by what `owner` carries now.
@@ -582,19 +718,40 @@ impl Individuals {
         })
     }
 
+    /// What `owner` has on in `slot`, and whether it knows what that is.
+    pub(in crate::explore) fn worn(&self, owner: PersistentId, slot: Slot) -> Option<(Item, bool)> {
+        self.read_observer(owner, |seen, _| {
+            let mut stacks = self.stacks(owner, seen).into_iter();
+            let worn = stacks.find(|s| s.place == Placement::Worn(slot))?;
+            Some((worn.item, worn.known))
+        })
+    }
+
+    /// What fights in `slot` now, which without a piece is the body alone. None for a piece that
+    /// its wearer has yet to identify, and for a slot without part in a fight.
+    pub(in crate::explore) fn counts(&self, owner: PersistentId, slot: Slot) -> Option<GearStats> {
+        let own = self.hands(owner);
+        match self.worn(owner, slot) {
+            Some((piece, known)) => own.counts(&piece).filter(|_| known),
+            None => own.bare(slot),
+        }
+    }
+
     /// Wears down what `owner` has on in `slot` by one blow. The owner's handle of it and its
     /// condition, if that changed.
     pub(in crate::explore) fn wear(
         &mut self,
         owner: PersistentId,
         slot: Slot,
+        blow: impl FnOnce(&mut Item) -> Option<Durability>,
     ) -> Option<(ObservedId, Condition)> {
         let (id, target) = self.read_observer(owner, |seen, _| {
             let worn = |s: &Stack| s.place == Placement::Worn(slot);
             let stacks = self.stacks(owner, seen);
             stacks.into_iter().find(worn).map(|s| s.members[0])
         })?;
-        self.wear_down(target).map(|condition| (id, condition))
+        self.wear_down(target, blow)
+            .map(|condition| (id, condition))
     }
 
     pub(in crate::explore) fn bag_action(
@@ -639,8 +796,8 @@ impl Individuals {
         Ok(())
     }
 
-    /// The rows of `owner`'s bag, without what it wears, the finest first: gear by the tier of its
-    /// material, then gear of which `owner` does not know the material, then what is made of none.
+    /// The rows of `owner`'s bag, without what it wears, the finest first: gear by what it is good
+    /// for, then gear of which `owner` does not know the material, then what is made of none.
     /// Among equals the one a shop would show `owner` the higher price for comes first. So the
     /// order tells nothing of an unidentified piece that `owner` does not know.
     pub(in crate::explore) fn finest(
@@ -649,27 +806,22 @@ impl Individuals {
         content: &Rules,
     ) -> Vec<ObservedId> {
         let prices = Prices::new(content);
-        let tier = |s: &Stack| {
-            let made_of = &s.item.source().filter(|_| s.known)?.material;
-            let mut materials = content.materials().iter();
-            let material = materials.find(|m| m.id.as_str() == made_of)?;
-            Some(material.tier.get())
-        };
+        let merit = |s: &Stack| prices.merit(&s.item).filter(|_| s.known);
         let mut stacks = self.read_observer(owner, |seen, _| self.stacks(owner, seen));
         stacks.retain(|s| matches!(s.place, Placement::Grid { .. }));
         stacks.sort_by_key(|s| {
             let price = prices.pay(&s.item, s.known);
             let plain = s.item.source().is_none();
-            (Reverse(tier(s)), plain, Reverse(price), s.id())
+            (Reverse(merit(s)), plain, Reverse(price), s.id())
         });
         stacks.iter().map(Stack::id).collect()
     }
 
     /// What `owner` carries now, as a change that does nothing yet.
     pub(super) fn load(&self, owner: PersistentId) -> Change {
-        self.read_observer(owner, |seen, bag| Change {
+        self.read_observer(owner, |seen, _| Change {
             stacks: self.stacks(owner, seen),
-            bag: bag.cloned().unwrap_or_default(),
+            bag: self.bag(owner),
             spent: None,
             reveal: None,
         })
@@ -723,6 +875,9 @@ impl Individuals {
                 // The last check. A refusal here leaves knowledge and the scroll alone.
                 self.reveal(owner, target, KnowledgeSource::Scroll)
                     .map_err(refusal)?;
+                // It may be broken, and then takes fewer cells from now on.
+                let read = |s: &&mut Stack| s.id() == id;
+                stacks.iter_mut().find(read).expect("read above").known = true;
                 change.spend(i);
             }
             BagAction::Repair(id) => {
@@ -734,11 +889,13 @@ impl Individuals {
                 let kits = stacks.iter().enumerate();
                 let kits = kits.filter_map(|(i, s)| Some((kit(&s.item)?, Reverse(i))));
                 let (permille, Reverse(i)) = kits.max().ok_or(NoKit)?;
-                let points = stacks[target].item.repairable(permille);
-                if !stacks[target].item.mend(points) {
+                let amount = stacks[target].item.repairable(permille);
+                if amount == 0 {
                     return Err(NoEffect);
                 }
+                // What the kit took is free before the whole piece needs its cells.
                 change.spend(i);
+                change.mend(id, amount)?;
             }
             _ => change.reveal = rearrange(stacks, action)?,
         }

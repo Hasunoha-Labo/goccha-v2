@@ -7,6 +7,7 @@ const SEED := 7
 const CLOCK_KEYS := ["day", "hour", "minute", "month", "year"]
 const DAWN_OF_TIME := {"year": 1, "month": 1, "day": 1, "hour": 0, "minute": 0}
 const JourneyStart := preload("res://explore/tests/journey_start.gd")
+const WorldPort := preload("res://explore/world_port.gd")
 const FIRST_MINUTE := {"year": 1, "month": 1, "day": 1, "hour": 0, "minute": 1}
 ## Far more single ticks than any plausible game minute.
 const SEARCH_LIMIT := 100_000
@@ -122,12 +123,9 @@ func _slowed() -> String:
 ## A given start moves the date alone: the minute still turns on the tick it does without one.
 func _begun() -> String:
 	var minute := _ticks_to_first_minute(GocchaExplore.frontier(SEED), GocchaExplore.TICK_USEC)
-	var world := GocchaExplore.frontier(SEED)
-	for text: String in ["", JourneyStart.text(24, 0)]:
-		if world.begin_at(text) in ["", "begun"] or world.snapshot().clock != DAWN_OF_TIME:
-			return "%s was not refused" % text
-	if world.begin_at(JourneyStart.text(23, 59)) != "" or world.begin_at(JourneyStart.text(8, 0)) != "begun":
-		return "a start was refused, or a second one taken"
+	var given := WorldPort.definitions()
+	var world: GocchaExplore = GocchaExplore.set_out(SEED, REGION_RADIUS_M, false, given[0],
+			PackedStringArray(given.slice(1)), JourneyStart.text(23, 59)).under_way.arrive().world
 	var expected := {"year": 1, "month": 1, "day": 1, "hour": 23, "minute": 59}
 	for i in minute:
 		if world.snapshot().clock != expected:

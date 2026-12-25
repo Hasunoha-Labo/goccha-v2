@@ -2,6 +2,8 @@
 //! phase and rule, process individuals in ID order, never in query order.
 use std::collections::BTreeMap;
 
+#[path = "ability/ecs.rs"]
+mod ability;
 #[path = "knowledge/appraisal/ecs.rs"]
 mod appraisal;
 #[cfg(any(test, feature = "audit"))]
@@ -12,16 +14,19 @@ mod place;
 pub(super) mod reconstruction;
 #[path = "world/rescue/ecs.rs"]
 mod rescue;
+#[path = "thing/ecs.rs"]
+mod thing;
 #[path = "trade/ecs.rs"]
 mod trade;
 #[path = "world/vitals/ecs.rs"]
 mod vitals;
 
-use super::observation::{Eye, PICKUP_REACH};
-use super::spatial::{Index, Plane};
+use super::observation::{Eye, Look, PICKUP_REACH};
+use super::spatial::{Index, Plane, within};
 use super::step::{Known, PickupPlan, Seen, Sighting, Sightings};
-use super::{Area, Pos, Velocity};
+use super::{Area, Calling, Cell, PersonLook, Pos, Velocity, noticing};
 
+use super::ability::Abilities;
 use super::appraisal::Appraiser;
 use super::cart::{CART_REACH, Cart, Drawn};
 use super::chest::{CHEST_REACH, Chest, Inside};
@@ -29,11 +34,13 @@ use super::identity::{Ids, PersistentId};
 use super::items::inventory::Placement;
 use super::knowledge::Knowledge;
 use super::sack::{SACK_REACH, Sack};
+use super::thing::{Covered, Placed};
 use super::trade::{Purse, Shop, StockedBy, TRADE_REACH, TradingHouse};
 use super::world::{
     Motion,
-    combat::Fighter,
+    combat::{Attention, Drive, Dwells, Fighter, Pose, Seat},
     rescue::{Felled, Rescuer},
+    sound::Tread,
     vitals::Metabolism,
 };
 use goccha_items::{Bag, Condition, Durability, Item};
@@ -65,10 +72,17 @@ fn armor_is_worn(
     armor.is_none_or(|armor| link(armor) == Some(worn))
 }
 
+/// Whether somebody is seen as a person or as a creature: by the body, and one without a body yet
+/// by the day they have.
+fn is_person(fighter: Option<&Fighter>, has_routine: impl FnOnce() -> bool) -> bool {
+    fighter.map_or_else(has_routine, |f| !f.is_creature())
+}
+
 #[derive(Default)]
 pub(super) struct Individuals {
     ids: Ids,
     spatial: Index,
+    covered: Covered,
     storage: hecs::World,
     by_id: BTreeMap<PersistentId, hecs::Entity>,
 }
@@ -167,6 +181,10 @@ impl Individuals {
     /// Only the already resolved target and its observer can be affected.
     pub(super) fn commit(&mut self, plan: PickupPlan) {
         self.take(plan.observer, plan.id, plan.target, plan.placement);
+        for (id, place) in plan.moved {
+            let link = CarriedBy(plan.observer, place);
+            self.storage.insert_one(self.by_id[&id], link).unwrap();
+        }
         self.storage
             .insert_one(self.by_id[&plan.observer], plan.transfer.bag)
             .unwrap();
@@ -210,10 +228,19 @@ impl Individuals {
             .get::<&mut Sightings>(self.by_id[&holder])
             .unwrap()
             .release(target);
+        self.storage
+            .get::<&mut Bag>(self.by_id[&holder])
+            .unwrap()
+            .weight_g -= weight;
+        self.count_cells(holder);
+    }
+
+    /// After a change of what `holder` has, or of what it knows of that.
+    fn count_cells(&mut self, holder: PersistentId) {
         let used_slots = self.used_slots(holder);
-        let mut bag = self.storage.get::<&mut Bag>(self.by_id[&holder]).unwrap();
-        bag.weight_g -= weight;
-        bag.used_slots = used_slots;
+        if let Ok(mut bag) = self.storage.get::<&mut Bag>(self.by_id[&holder]) {
+            bag.used_slots = used_slots;
+        }
     }
 
     pub(super) fn shed_from(&self, target: PersistentId) -> Option<PersistentId> {
@@ -301,8 +328,9 @@ impl Individuals {
             )>(self.by_id[&id])
             .expect("complete character");
         if routine.is_some() || fighter.is_some() {
+            let longest = self.spatial.longest(*plane, id).expect("found by sight");
             self.spatial.remove(id, *plane, *at);
-            self.spatial.insert(id, to, arrival);
+            self.spatial.insert(id, to, arrival, longest);
         }
         remember(*plane, knowledge);
         *at = arrival;
@@ -356,19 +384,23 @@ impl Individuals {
         }
     }
 
-    // Each observer writes only its own memory. No other observer reads it.
-    pub(super) fn perceive_objects(&mut self, area: &Area, tick: u64) {
-        self.sample_objects(area, tick, |seen, detections| {
+    /// Each observer writes only its own memory. No other observer reads it. Gives the cells
+    /// each has just found something in that nobody can walk over.
+    pub(super) fn perceive_objects(&mut self, area: &Area, tick: u64) -> Vec<(PersistentId, Cell)> {
+        let taken = self.find_things(area);
+        self.sample_objects(area, tick, true, |seen, detections| {
             seen.refresh(detections);
             Some(())
         })
         .expect("ordinary perception always refreshes");
+        taken
     }
 
     fn sample_objects(
         &mut self,
         area: &Area,
         tick: u64,
+        looks: bool,
         mut sample: impl FnMut(&mut Sightings, &mut dyn Iterator<Item = Known>) -> Option<()>,
     ) -> Option<()> {
         let held = self.open_to_search();
@@ -391,7 +423,9 @@ impl Individuals {
                 plane,
                 knowledge,
                 tick,
+                look: Look::Near,
             };
+            let far = self.far_off(&eye, observer, seen, looks);
             let nearby = self.spatial.near(plane, position, knowledge.sight_units());
             sample(
                 seen,
@@ -411,10 +445,65 @@ impl Individuals {
                                     people.detect_held(eye, observer, id, item, reach)
                                 }),
                         )
-                    }),
+                    })
+                    .chain(far),
             )?;
         }
         Some(())
+    }
+
+    /// What `observer` has in view beyond where everything is noticed: where all that already was
+    /// in view is now, and what its turn finds or loses. Without `looks` only the first.
+    fn far_off(
+        &self,
+        eye: &Eye<'_>,
+        observer: PersistentId,
+        seen: &Sightings,
+        looks: bool,
+    ) -> Vec<Known> {
+        let (knowledge, plane) = (eye.knowledge, eye.plane);
+        let mut found = Vec::new();
+        if knowledge.far_sight_units(0).is_none() {
+            return found;
+        }
+        let mut look = |id: PersistentId, longest: i32, known: bool, looks: bool| {
+            let reach = knowledge.far_sight_units(longest).expect("sees by size");
+            let near = knowledge.sight_units();
+            if reach == near {
+                return;
+            }
+            let at = *self.storage.get::<&Pos>(self.by_id[&id]).unwrap();
+            // The look at everything near has found it.
+            if eye.sees(at) {
+                return;
+            }
+            let reach = reach + if known { noticing::LINGER } else { 0 };
+            // That look asks for land in sight all along the line besides. Whoever comes closer over
+            // a clear line stays in sight without it, and is gone at once behind anything.
+            let look = match looks || eye.near(at) {
+                true => Look::Far { reach },
+                false => Look::Following { reach },
+            };
+            found.extend(self.detect(&Eye { look, ..*eye }, observer, id));
+        };
+        for id in seen.in_view() {
+            if !looks || noticing::turn(id) != eye.tick % noticing::TURNS {
+                // Whatever is gone from this floor or too small has no turn.
+                if let Some(longest) = self.spatial.longest(plane, id) {
+                    look(id, longest, true, false);
+                }
+            }
+        }
+        if looks {
+            for (id, longest) in self.spatial.on_turn(plane, eye.tick) {
+                if id != observer {
+                    look(id, longest, seen.has_in_view(id), true);
+                }
+            }
+        }
+        // Not by whose turn it was: a loaded world has them in the same order.
+        found.sort_unstable_by_key(|known| known.target);
+        found
     }
 
     /// What each fallen body still holds, each open chest, sack and cart, and from how
@@ -456,7 +545,7 @@ impl Individuals {
         let row = self.storage.entity(self.by_id[&body]).unwrap();
         let (at, plane) = (*row.get::<&Pos>().unwrap(), *row.get::<&Plane>().unwrap());
         // Before any look along the way there: most are out of reach.
-        if !super::spatial::within(eye.position, at, reach) {
+        if !within(eye.position, at, reach) {
             return None;
         }
         let seen = self.item_sighting(eye, observer, target, at, plane, reach)?;
@@ -477,7 +566,9 @@ impl Individuals {
     ) -> Option<Sighting> {
         let item = self.storage.get::<&Item>(self.by_id[&target]).unwrap();
         let known = || self.read_appraiser(observer, |a| a.knows(target)) == Some(true);
-        let name = if item.labelled() || known() {
+        let name = if !eye.near(at) {
+            String::new()
+        } else if item.labelled() || known() {
             item.identified_name()
         } else {
             item.unidentified_name()
@@ -501,15 +592,19 @@ impl Individuals {
         } else if let Some(cart) = row.get::<&Cart>() {
             cart.seen(eye, at, plane, row.has::<Drawn>())?
         } else {
-            if row.has::<Fighter>() {
-                return Some(Known {
-                    target,
-                    state: Seen::Combatant(eye.sighting(at, plane, 0, "", Velocity::default())?),
-                });
+            let mut seen = eye.sighting(at, plane, 0, "", Velocity::default())?;
+            // Who it is matters only once they are in view: most of those near are not.
+            let fighter = row.get::<&Fighter>();
+            seen.moves = fighter.as_ref().is_none_or(|f| f.alive());
+            if is_person(fighter.as_deref(), || row.has::<Routine>()) {
+                seen.velocity = row.get::<&Motion>().unwrap().velocity;
+                if let Some(routine) = row.get::<&Routine>().filter(|_| eye.near(at)) {
+                    seen.name.clone_from(&routine.name);
+                }
+                Seen::Resident(seen)
+            } else {
+                Seen::Combatant(seen)
             }
-            let resident = row.get::<&Routine>().unwrap();
-            let velocity = row.get::<&Motion>().unwrap().velocity;
-            Seen::Resident(eye.sighting(at, plane, 0, &resident.name, velocity)?)
         };
         Some(Known { target, state })
     }
@@ -529,13 +624,13 @@ impl Individuals {
         !inside.iter().any(|&Inside(other)| other == holder)
     }
 
-    /// Those of one floor, in persistent ID order.
+    /// Those of one floor that fill their cell, in persistent ID order.
     pub(super) fn chests(&self, plane: Plane) -> Vec<(PersistentId, Pos)> {
         let mut found: Vec<_> = self
             .storage
             .query::<(&PersistentId, &Plane, &Pos, &Chest)>()
             .iter()
-            .filter(|&(_, &on, ..)| on == plane)
+            .filter(|&(_, &on, _, chest)| on == plane && chest.blocks)
             .map(|(&id, _, &at, _)| (id, at))
             .collect();
         found.sort_unstable_by_key(|&(id, _)| id);
@@ -567,21 +662,30 @@ impl Individuals {
         }
     }
 
-    /// One blow's wear on this piece. Its condition, if that changed.
-    pub(super) fn wear_down(&mut self, id: PersistentId) -> Option<Condition> {
+    /// What a blow leaves of this piece. Its condition, if that changed.
+    pub(super) fn wear_down(
+        &mut self,
+        id: PersistentId,
+        blow: impl FnOnce(&mut Item) -> Option<Durability>,
+    ) -> Option<Condition> {
         let mut item = self.storage.get::<&mut Item>(self.by_id[&id]).ok()?;
         let before = item.gauge()?.condition();
-        let after = item.wear()?.condition();
+        let after = blow(&mut item)?.condition();
         (after != before).then_some(after)
     }
 
     /// Stands in for the blows of many fights.
     #[cfg(test)]
-    pub(super) fn wear_item(&mut self, id: PersistentId, amount: u16) {
+    pub(super) fn wear_item(&mut self, id: PersistentId, amount: u32) {
         self.storage
             .get::<&mut Item>(self.by_id[&id])
             .unwrap()
             .damage(amount);
+        let link = self.storage.get::<&CarriedBy>(self.by_id[&id]);
+        let holder = link.ok().map(|link| link.0);
+        if let Some(holder) = holder {
+            self.count_cells(holder);
+        }
     }
 
     #[cfg(test)]
@@ -589,6 +693,11 @@ impl Individuals {
         self.storage
             .insert_one(self.by_id[&observer], seen)
             .unwrap();
+    }
+
+    #[cfg(test)]
+    pub(super) fn lengthen(&mut self, id: PersistentId, longest: i32) {
+        self.spatial.lengthen(id, self.plane(id), longest);
     }
 
     /// What anybody remembers of it stays.
@@ -623,7 +732,14 @@ macro_rules! components {
                 if let Some(position) = parts.position
                     && parts.found_by_sight()
                 {
-                    self.spatial.insert(id, parts.plane.expect("placed target"), position);
+                    let plane = parts.plane.expect("placed target");
+                    self.spatial.insert(id, plane, position, parts.longest());
+                }
+                if let Some(placed) = &parts.placed {
+                    let (plane, at) = (parts.plane, parts.position);
+                    let (plane, at) = plane.zip(at).expect("it lies somewhere");
+                    let free = self.covered.insert(id, plane, at.cell(), placed);
+                    free.expect("room for it");
                 }
                 let handle = self.storage.spawn((id,));
                 $(if let Some(value) = parts.$field {
@@ -658,6 +774,7 @@ components! {
     chest: Chest,
     sack: Sack,
     cart: Cart,
+    placed: Placed,
     drawn: Drawn,
     stocked_by: StockedBy,
     bag: Bag,
@@ -667,6 +784,11 @@ components! {
     rescuer: Rescuer,
     routine: Routine,
     fighter: Fighter,
+    drive: Drive,
+    abilities: Abilities,
+    seat: Seat,
+    attention: Attention,
+    tread: Tread,
     metabolism: Metabolism,
     felled: Felled,
     sightings: Sightings,
@@ -682,6 +804,23 @@ impl Components {
             || self.chest.is_some()
             || self.sack.is_some()
             || self.cart.is_some()
+    }
+
+    /// The longest side of what is drawn of it.
+    fn longest(&self) -> i32 {
+        if let Some(fighter) = &self.fighter {
+            fighter.longest()
+        } else if let Some(item) = &self.item {
+            item.longest()
+        } else if self.chest.is_some() {
+            noticing::CHEST
+        } else if self.sack.is_some() {
+            noticing::SACK
+        } else if self.cart.is_some() {
+            noticing::CART
+        } else {
+            noticing::PERSON
+        }
     }
 }
 
@@ -746,8 +885,27 @@ impl Individuals {
             .storage
             .query_one_mut::<(&Pos, &Plane)>(entity)
             .unwrap();
+        let longest = fighter.longest();
         self.storage.insert_one(entity, fighter).unwrap();
-        self.spatial.insert(id, plane, position);
+        // Whoever has a day of their own is found by sight already.
+        if self.storage.get::<&Routine>(entity).is_ok() {
+            self.spatial.lengthen(id, plane, longest);
+        } else {
+            self.spatial.insert(id, plane, position, longest);
+        }
+    }
+
+    /// What somebody in view looks like, in the world of `seed`.
+    pub(super) fn look(&self, id: PersistentId, seed: u64) -> PersonLook {
+        let trades = self.storage.get::<&Shop>(self.by_id[&id]).is_ok();
+        PersonLook::new(seed, id, trades.then_some(Calling::Shopkeeper))
+    }
+
+    /// How somebody in view holds themselves, if they have a body.
+    pub(super) fn pose(&self, id: PersistentId) -> Option<Pose> {
+        let row = self.storage.entity(*self.by_id.get(&id)?).ok()?;
+        let facing = row.get::<&Motion>()?.facing();
+        Some(row.get::<&Fighter>()?.pose(facing))
     }
 
     pub(super) fn fighter(&self, id: PersistentId) -> Option<Fighter> {
@@ -772,6 +930,154 @@ impl Individuals {
             .collect();
         ids.sort_unstable();
         ids
+    }
+
+    #[cfg(test)]
+    pub(super) fn take_body(&mut self, id: PersistentId) {
+        let entity = self.by_id[&id];
+        self.storage.remove::<(Fighter, Drive)>(entity).unwrap();
+    }
+
+    #[cfg(test)]
+    pub(super) fn creatures(&self) -> Vec<PersistentId> {
+        let mut ids = self.fighters();
+        ids.retain(|&id| self.fighter(id).unwrap().is_creature());
+        ids
+    }
+
+    pub(super) fn drive(&self, id: PersistentId) -> Option<Drive> {
+        let drive = self.storage.get::<&Drive>(*self.by_id.get(&id)?);
+        drive.ok().map(|drive| (*drive).clone())
+    }
+
+    /// Whether `id` has a drive that goes for such a one.
+    pub(super) fn wants(&self, id: PersistentId, other: &Fighter) -> bool {
+        let drive = self.storage.get::<&Drive>(self.by_id[&id]);
+        drive.is_ok_and(|drive| drive.wants(other))
+    }
+
+    /// Everyone with a drive, in persistent ID order.
+    pub(super) fn driven(&self) -> Vec<(PersistentId, Drive)> {
+        let mut found: Vec<_> = self
+            .storage
+            .query::<(&PersistentId, &Drive)>()
+            .iter()
+            .map(|(&id, drive)| (id, drive.clone()))
+            .collect();
+        found.sort_unstable_by_key(|&(id, _)| id);
+        found
+    }
+
+    /// The living who want somebody, on the floors `on` picks.
+    pub(super) fn seekers(&self, on: impl Fn(Plane) -> bool) -> Vec<(PersistentId, Drive)> {
+        self.storage
+            .query::<(&PersistentId, &Drive, &Plane, &Fighter)>()
+            .iter()
+            .filter(|(_, drive, plane, fighter)| {
+                on(**plane) && drive.home().is_some() && fighter.alive()
+            })
+            .map(|(&id, drive, ..)| (id, drive.clone()))
+            .collect()
+    }
+
+    /// The living whom only a drive moves, in persistent ID order, the floor each is on, and what
+    /// the dwellers among them attend to.
+    pub(super) fn hunters(&self) -> Vec<(PersistentId, Drive, Plane, Option<Dwells>)> {
+        let mut found: Vec<_> = self
+            .storage
+            .query::<(
+                &PersistentId,
+                &Drive,
+                &Plane,
+                &Fighter,
+                Option<(&Seat, &Attention)>,
+            )>()
+            .without::<&Routine>()
+            .iter()
+            .filter(|(_, _, _, fighter, _)| fighter.alive())
+            .map(|(&id, drive, &plane, _, dwells)| {
+                let dwells = dwells.map(|(&Seat(seat), &own)| (seat, own));
+                (id, drive.clone(), plane, dwells)
+            })
+            .collect();
+        found.sort_unstable_by_key(|&(id, ..)| id);
+        found
+    }
+
+    pub(super) fn dwells(&self, id: PersistentId) -> Option<Dwells> {
+        let mut query = self
+            .storage
+            .query_one::<(&Seat, &Attention)>(*self.by_id.get(&id)?);
+        query.get().ok().map(|(&Seat(seat), &own)| (seat, own))
+    }
+
+    /// Everybody on this floor who attends to what goes on, and how well each hears, in persistent
+    /// ID order.
+    pub(super) fn listeners(&self, plane: Plane) -> Vec<(PersistentId, u32)> {
+        let mut found: Vec<_> = self
+            .storage
+            .query::<(&PersistentId, &Plane, &Drive, &Fighter)>()
+            .with::<(&Seat, &Attention)>()
+            .iter()
+            .filter(|&(_, &on, _, fighter)| on == plane && fighter.alive())
+            .map(|(&id, _, drive, _)| (id, drive.hunt.hearing))
+            .collect();
+        found.sort_unstable();
+        found
+    }
+
+    pub(super) fn tread(&self, id: PersistentId) -> Option<Tread> {
+        let tread = self.storage.get::<&Tread>(*self.by_id.get(&id)?);
+        tread.ok().map(|tread| (*tread).clone())
+    }
+
+    pub(super) fn set_tread(&mut self, id: PersistentId, tread: Tread) {
+        *self
+            .storage
+            .query_one_mut::<&mut Tread>(self.by_id[&id])
+            .unwrap() = tread;
+    }
+
+    pub(super) fn make_tread(&mut self, id: PersistentId, tread: Tread) {
+        self.storage.insert_one(self.by_id[&id], tread).unwrap();
+    }
+
+    pub(super) fn set_attention(&mut self, id: PersistentId, own: Attention) {
+        *self
+            .storage
+            .query_one_mut::<&mut Attention>(self.by_id[&id])
+            .unwrap() = own;
+    }
+
+    /// What `pick` makes of every fighter in one pass, in no particular order.
+    pub(super) fn pick_fighters<T>(
+        &self,
+        pick: impl Fn(PersistentId, &Fighter, Plane) -> Option<T>,
+    ) -> Vec<T> {
+        self.storage
+            .query::<(&PersistentId, &Fighter, &Plane)>()
+            .iter()
+            .filter_map(|(&id, fighter, &plane)| pick(id, fighter, plane))
+            .collect()
+    }
+
+    pub(super) fn give_drive(&mut self, id: PersistentId, drive: Drive) {
+        self.storage.insert_one(self.by_id[&id], drive).unwrap();
+    }
+
+    #[cfg(test)]
+    pub(super) fn move_home(&mut self, id: PersistentId, home: Pos) {
+        use super::world::combat::Want;
+        let mut drive = self.storage.get::<&mut Drive>(self.by_id[&id]).unwrap();
+        drive.want = Want::Intruders(home);
+        if let Ok(mut seat) = self.storage.get::<&mut Seat>(self.by_id[&id]) {
+            seat.0 = home;
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn keeps_routine(&self, id: PersistentId) -> bool {
+        self.storage.get::<&Routine>(self.by_id[&id]).is_ok()
     }
 
     // The same item changes custody twice: worn -> on the ground -> picked up,
@@ -820,6 +1126,7 @@ impl Individuals {
             position: at,
             velocity: Default::default(),
             visible: false,
+            moves: false,
             last_seen_tick: tick,
             in_reach: false,
         };
@@ -841,7 +1148,7 @@ impl Individuals {
             .near(plane, at, radius)
             .into_iter()
             .map(|id| (id, *self.storage.get::<&Pos>(self.by_id[&id]).unwrap()))
-            .filter(|&(_, p)| super::spatial::within(at, p, radius))
+            .filter(|&(_, p)| within(at, p, radius))
             .collect()
     }
 

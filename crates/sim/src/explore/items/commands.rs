@@ -2,20 +2,22 @@ use super::*;
 use crate::explore::appraisal::AppraisalRules;
 use crate::explore::items::inventory::refusal;
 use crate::explore::{
-    BagAction, BagRefusal, LootAction, LootRefusal, LootView, ObservedId, RegionInput, catalog,
-    departure, step,
+    BagAction, BagRefusal, LootAction, LootRefusal, LootView, ObservedId, RegionInput, SourceView,
+    catalog, departure, step,
 };
+use goccha_definitions::ability::TRAVELLER;
 use goccha_definitions::content::Content;
 
 impl World {
-    /// The departure alone, on the built-in floors.
+    /// The departure alone, on the built-in floors, for tests and the lab: a journey of the game
+    /// begins as an [`UnderWay`](super::under_way::UnderWay).
     pub fn prepared(
         seed: u64,
         region: &RegionInput,
         content: &Content,
         appraisal: &str,
     ) -> Option<Self> {
-        let world = Self::seeded(seed, region, Some(content.shopkeeper())).ok()?;
+        let world = Self::seeded(seed, region, Some(content)).ok()?;
         world.supplied(content, appraisal)
     }
 
@@ -26,13 +28,19 @@ impl World {
         content: &Content,
         appraisal: &str,
     ) -> Option<Self> {
-        let catalog = catalog(content);
         let rules = AppraisalRules::parse(appraisal).ok()?;
-        let start = self.area.start().center();
-        let goods = departure(content, &catalog)
+        self.lay_out(content, self.area.start().center());
+        self.individuals.able_as(self.control.0, TRAVELLER, content);
+        self.refresh_objects();
+        self.with_appraisal(rules).ok()
+    }
+
+    /// What the traveller of a new game sets out with, on the ground at `at`.
+    pub(in crate::explore) fn lay_out(&mut self, content: &Content, at: Pos) {
+        let goods = departure(content, &catalog(content))
             .into_iter()
             .enumerate()
-            .map(|(i, item)| (i as u32, (start, item)))
+            .map(|(i, item)| (i as u32, (at, item)))
             .collect();
         step::populate(
             &mut self.individuals,
@@ -41,8 +49,6 @@ impl World {
             goods,
             Default::default(),
         );
-        self.refresh_objects();
-        self.with_appraisal(rules).ok()
     }
 
     /// A failed self-appraisal is accepted: the row then shows its retry tick.
@@ -71,6 +77,14 @@ impl World {
             return Err(LootRefusal::Fallen);
         }
         self.individuals.loot(self.control.0, source)
+    }
+
+    /// Everything in sight that can be looked into, near or far. None once the traveller has fallen.
+    pub fn query_sources(&self) -> Vec<SourceView> {
+        if self.fallen() {
+            return Vec::new();
+        }
+        self.individuals.sources(self.control.0)
     }
 
     /// What lies within the traveller's reach, one row a piece, in the rows a

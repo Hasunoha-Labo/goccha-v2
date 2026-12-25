@@ -21,6 +21,9 @@
         "$ref": "#/$defs/Number"
       }
     },
+    "shelves": {
+      "$ref": "#/$defs/Shelves"
+    },
     "version": {
       "type": "integer",
       "maximum": 1,
@@ -32,7 +35,8 @@
     "$schema",
     "version",
     "per_dungeon",
-    "contents"
+    "contents",
+    "shelves"
   ],
   "$defs": {
     "Contents": {
@@ -103,6 +107,54 @@
         "weight"
       ]
     },
+    "Held": {
+      "description": "Weights only compare within the list.",
+      "type": "object",
+      "properties": {
+        "contents": {
+          "description": "`null` for nothing anybody would take.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Contents"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "weight": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "weight",
+        "contents"
+      ]
+    },
+    "Loose": {
+      "description": "Weights only compare within the list. No two are close together, so a dungeon without enough\nthings that open has fewer than were drawn.",
+      "type": "object",
+      "properties": {
+        "shelves": {
+          "type": "integer",
+          "maximum": 8,
+          "minimum": 0
+        },
+        "weight": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "shelves",
+        "weight"
+      ]
+    },
     "Number": {
       "description": "Weights only compare within the list. A chest stands only in a corner out of everybody's way,\none to a room, so a dungeon with too few of those has fewer than were drawn.",
       "type": "object",
@@ -143,6 +195,31 @@
       "required": [
         "from_tier",
         "kept_permille"
+      ]
+    },
+    "Shelves": {
+      "description": "Places in a wall whose lid came loose, among the things that open. That one can be opened does\nnot tell whether anything is in it.",
+      "type": "object",
+      "properties": {
+        "holds": {
+          "description": "One of these drawn for each.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Held"
+          }
+        },
+        "per_dungeon": {
+          "description": "How many a dungeon has, one of these drawn for each entrance.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Loose"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "per_dungeon",
+        "holds"
       ]
     },
     "Supplies": {

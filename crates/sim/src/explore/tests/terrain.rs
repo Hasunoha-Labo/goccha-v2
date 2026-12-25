@@ -36,7 +36,7 @@ fn check_rectangle(area: &Area, t: &Terrain, origin: Cell, size: Cell) {
 fn terrain_tiles_cover_every_cell_and_shared_corner() {
     for mut world in [
         World::new(fixture::frontier(), SEED),
-        World::seeded(SEED, &RegionInput::default(), Some(CONTENT.shopkeeper())).unwrap(),
+        World::seeded(SEED, &RegionInput::default(), Some(&CONTENT)).unwrap(),
     ] {
         let area = world.area_mut().clone();
         let size = Cell::new(area.width(), area.height());
@@ -66,7 +66,7 @@ fn generated_regions_expose_each_ground_and_tree_they_grew() {
     let (mut trees, mut grown, mut cells) = (0, 0, 0);
     for seed in [1, SEED, 42] {
         let input = RegionInput::from_seed(seed, SurfaceTuning::for_radius(64));
-        let mut world = World::seeded(seed, &input, Some(CONTENT.shopkeeper())).unwrap();
+        let mut world = World::seeded(seed, &input, Some(&CONTENT)).unwrap();
         let area = world.area_mut().clone();
         let size = world.area_size();
         for y in (0..size.y).step_by(31) {
@@ -105,9 +105,9 @@ fn only_trees_distinguish_terrain_from_bare_ground() {
             },
         );
     }
-    let origin = Cell::new(0, 0);
+    let origin = Cell::new(area.width() - 7, 0);
     let mut world = World::new(area, SEED);
-    let size = world.area_size();
+    let size = Cell::new(7, 1);
     let before = world.observe();
     let land = world.land_since(0);
     assert!(land.iter().all(|l| l.tile.feature.is_none()));

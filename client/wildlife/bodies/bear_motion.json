@@ -1,0 +1,387 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "bear",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    553
+   ],
+   "duration_sec": 18.466667,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "start": {
+   "play_range": [
+    0,
+    42
+   ],
+   "duration_sec": 1.4,
+   "loop": false,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 0.396584
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.739089,
+     "share": 0.260811
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 0.558824
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.901328,
+     "share": 0.098572
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 0.847249
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 0.108159
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.450664,
+     "share": 0.549236
+    }
+   ]
+  },
+  "halt": {
+   "play_range": [
+    0,
+    43
+   ],
+   "duration_sec": 1.433333,
+   "loop": false,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 0.553571
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.892857,
+     "share": 0.107043
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.160714,
+     "share": 0.839186
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 0.107143
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.446429,
+     "share": 0.553471
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 0.267857
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.607143,
+     "share": 0.392757
+    }
+   ]
+  },
+  "move": {
+   "play_range": [
+    0,
+    37
+   ],
+   "duration_sec": 1.266667,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.18,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.5,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.68,
+     "share": 0.62
+    }
+   ],
+   "stride_cycles": 1,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.44
+    ]
+   }
+  },
+  "blow": {
+   "play_range": [
+    0,
+    26
+   ],
+   "duration_sec": 0.866667,
+   "loop": false,
+   "elevation_mode": "ground",
+   "events": {
+    "contact": 26
+   },
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 0.192308
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 0.153846
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "hit": {
+   "play_range": [
+    0,
+    30
+   ],
+   "duration_sec": 1.0,
+   "loop": false,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.4,
+     "share": 0.133333
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.933333,
+     "share": 0.066567
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.366667,
+     "share": 0.633233
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "miss": {
+   "play_range": [
+    0,
+    30
+   ],
+   "duration_sec": 1.0,
+   "loop": false,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.266667,
+     "share": 0.133333
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.933333,
+     "share": 0.066567
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.233333,
+     "share": 0.166667
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.933333,
+     "share": 0.066567
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "run": {
+   "play_range": [
+    0,
+    71
+   ],
+   "duration_sec": 2.4,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.638889,
+     "share": 0.088889
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.5,
+     "share": 0.088889
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.138889,
+     "share": 0.088889
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 0.088889
+    }
+   ],
+   "stride_cycles": 2,
+   "locomotion": {
+    "cycle_distances_m": [
+     2.42,
+     2.42
+    ]
+   }
+  },
+  "feeding": {
+   "play_range": [
+    0,
+    227
+   ],
+   "duration_sec": 7.6,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "looking": {
+   "play_range": [
+    0,
+    227
+   ],
+   "duration_sec": 7.6,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  }
+ }
+}

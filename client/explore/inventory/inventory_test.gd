@@ -21,7 +21,7 @@ func _scales() -> float:
 		if node is MeshInstance3D:
 			var each := node.transform.basis.get_scale()
 			var box: Vector2i = _box_of(node)
-			var expected: float = ui._tray.item_scale(node.mesh, box, shared)
+			var expected: float = ui._tray.item_scale(node.mesh, box, shared, _entry_of(node).get("appearance", ""))
 			if not (is_equal_approx(each.x, expected) and is_equal_approx(each.y, expected) and is_equal_approx(each.z, expected)):
 				return -1.0
 	return shared
@@ -38,14 +38,19 @@ func _spill() -> String:
 	return ""
 
 
-## The footprint of the row a tray model belongs to, found by its centre cell.
+## The footprint of the row a tray model belongs to.
 func _box_of(node: Node3D) -> Vector2i:
+	return _entry_of(node).get("size", Vector2i.ONE)
+
+
+## What was drawn there, found by its centre cell.
+func _entry_of(node: Node3D) -> Dictionary:
 	var centre: Vector3 = node.get_parent().position
 	for entry: Dictionary in ui._render:
 		var middle := Vector2(entry.pos) + Vector2(entry.size) * 0.5
 		if middle.is_equal_approx(Vector2(centre.x, -centre.y)):
-			return entry.size
-	return Vector2i.ONE
+			return entry
+	return {}
 
 
 ## A wrapped card line whose last line is a stray fragment (under a quarter of its widest line),
@@ -120,7 +125,7 @@ func _fixture() -> String:
 	if _node("Socket_hand") == null or _node("Socket_body") == null or _node("Socket_head") != null or _node("Socket_feet") != null:
 		return "sockets are not exactly the wearable slots (hand, body)"
 	var card := await _hover(_center("Item11"))
-	for part in ["未鑑定の槍", "未鑑定", "武器", "現在の装備　鉄製の剣", "攻撃 +12"]:
+	for part in ["未鑑定の槍", "未鑑定", "武器", "現在の装備　鉄製の剣", "勢い 30　硬さ 60"]:
 		if not card.contains(part):
 			return "missing inspection: %s in %s" % [part, card]
 	if card.contains("teleport") or card.contains("右クリック"):
@@ -209,14 +214,14 @@ func _placement() -> String:
 	if not ui._cursor.visible:
 		return "no held model while dragging"
 	var held: MeshInstance3D = ui._held._mesh_nodes[0] if not ui._held._mesh_nodes.is_empty() and ui._held._mesh_nodes[0] is MeshInstance3D else null
-	if ui._held.shared_scale != ui._tray.shared_scale or (held != null and not is_equal_approx(held.transform.basis.get_scale().x, ui._tray.item_scale(held.mesh, Vector2i(1, 4), ui._tray.shared_scale))):
+	if ui._held.shared_scale != ui._tray.shared_scale or (held != null and not is_equal_approx(held.transform.basis.get_scale().x, ui._tray.item_scale(held.mesh, Vector2i(1, 4), ui._tray.shared_scale, ""))):
 		return "the held model is not drawn at the tray's scale"
 	_left(end, false)
 	# The ring is held at the tray's scale (only shrunk if its own footprint needs it), then let go.
 	_left(_center("Item17"), true)
 	_motion(_center("Item17") + Vector2(cell, 0))
 	var ring: MeshInstance3D = ui._held._mesh_nodes[0] if not ui._held._mesh_nodes.is_empty() else null
-	if ring == null or not is_equal_approx(ring.transform.basis.get_scale().x, ui._tray.item_scale(ring.mesh, Vector2i.ONE, ui._tray.shared_scale)):
+	if ring == null or not is_equal_approx(ring.transform.basis.get_scale().x, ui._tray.item_scale(ring.mesh, Vector2i.ONE, ui._tray.shared_scale, "silver_ring")):
 		return "the held ring is not drawn at the tray's scale"
 	if not await _shot("held_ring"):
 		return "held ring capture"
@@ -257,8 +262,8 @@ func _placement() -> String:
 	return ""
 
 
-## v1's tray: one world unit of an item is this many cells (WORLD_UNITS_PER_METER 0.205).
-const TRAY_CELLS_PER_UNIT := 1.0 / 0.205
+## One world unit of an item is this many cells, each 0.1875 on a side (#120).
+const TRAY_CELLS_PER_UNIT := 1.0 / 0.1875
 ## The #138 data rounds ratios to four places and accepts meshes within 3 %.
 const SCALE_TOLERANCE := 0.05
 
@@ -396,15 +401,15 @@ func _appraisal() -> String:
 	if not ui._footer.text.contains("鑑定しています"):
 		return "reported a result before the observation changed: %s" % ui._footer.text
 	var spear: Dictionary = world.objects.bag.items[0]
-	spear.merge({"identified": true, "name": "鉄製の槍", "description": "攻撃 +10　間合い 2.25 m　予備 0.31 秒 / 硬直 0.38 秒", "durability": {"points": 45, "max": 45, "condition": "good"},
+	spear.merge({"identified": true, "name": "鉄製の槍", "description": "勢い 28　硬さ 60　間合い 2.25 m　予備 0.31 秒 / 硬直 0.38 秒", "durability": {"points": 45, "max": 45, "condition": "good"},
 			"actions": ["equip", "move", "rotate"], "retry_tick": null, "appearance": "spear",
-			"gear_stats": {"attack": 10, "reach": 2304, "windup_ticks": 20, "recovery_ticks": 24}}, true)
+			"gear_stats": {"force": 28, "hardness": 60, "reach": 2304, "windup_ticks": 20, "recovery_ticks": 24}}, true)
 	port.objects = world.object_snapshot()
 	await _frame()
 	if not ui._footer.text.contains("鑑定結果　鉄製の槍"):
 		return "late result not reported: %s" % ui._footer.text
 	var card := await _hover(_center("Item11"))
-	if not card.contains("攻撃 +10") or card.contains("未鑑定"):
+	if not card.contains("勢い 28") or card.contains("未鑑定"):
 		return "card stale after reveal: %s" % card
 	# The differences appear with the numbers, in a card that already has its final height, and
 	# follow the worn sword breaking and being mended under the resting pointer.
@@ -422,7 +427,7 @@ func _appraisal() -> String:
 		port.objects = world.object_snapshot()
 		await _frame()
 		card = await _hover(_center("Item11"))
-		for part in ["比較（装備中の鉄製の剣）", "攻撃 -2", "間合い +0.75 m", "予備 +0.16 秒", "硬直 +0.13 秒", "重さ +0.6s"]:
+		for part in ["比較（装備中の鉄製の剣）", "勢い -2", "間合い +0.75 m", "予備 +0.16 秒", "硬直 +0.13 秒", "重さ +0.6s"]:
 			if card.contains(part) != known:
 				return "the worn sword's numbers are %s, but the card says: %s" % ["known" if known else "gone", card]
 		if card.contains("現在の装備　鉄製の剣") == known:

@@ -1,0 +1,373 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "boar",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    485
+   ],
+   "duration_sec": 16.2,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "start": {
+   "play_range": [
+    0,
+    17
+   ],
+   "duration_sec": 0.566667,
+   "loop": false,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 0.336848
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.648506,
+     "share": 0.351394
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 0.644405
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.956063,
+     "share": 0.043837
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 0.746924
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 0.234329
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.545987,
+     "share": 0.453913
+    }
+   ]
+  },
+  "halt": {
+   "play_range": [
+    0,
+    16
+   ],
+   "duration_sec": 0.533333,
+   "loop": false,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 0.553571
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.892857,
+     "share": 0.107043
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.334821,
+     "share": 0.665079
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 0.107143
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.446429,
+     "share": 0.553471
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 0.441964
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.78125,
+     "share": 0.21865
+    }
+   ]
+  },
+  "move": {
+   "play_range": [
+    0,
+    13
+   ],
+   "duration_sec": 0.466667,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.375,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.5,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.875,
+     "share": 0.62
+    }
+   ],
+   "stride_cycles": 1,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.26
+    ]
+   }
+  },
+  "blow": {
+   "play_range": [
+    0,
+    20
+   ],
+   "duration_sec": 0.666667,
+   "loop": false,
+   "elevation_mode": "ground",
+   "events": {
+    "contact": 20
+   },
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "hit": {
+   "play_range": [
+    0,
+    27
+   ],
+   "duration_sec": 0.9,
+   "loop": false,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "miss": {
+   "play_range": [
+    0,
+    28
+   ],
+   "duration_sec": 0.933333,
+   "loop": false,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "run": {
+   "play_range": [
+    0,
+    131
+   ],
+   "duration_sec": 4.4,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.545455,
+     "share": 0.090909
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.659091,
+     "share": 0.090909
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.090909,
+     "share": 0.090909
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.204545,
+     "share": 0.090909
+    }
+   ],
+   "stride_cycles": 3,
+   "locomotion": {
+    "cycle_distances_m": [
+     1.85,
+     1.85,
+     1.85
+    ]
+   }
+  },
+  "feeding": {
+   "play_range": [
+    0,
+    251
+   ],
+   "duration_sec": 8.4,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "looking": {
+   "play_range": [
+    0,
+    245
+   ],
+   "duration_sec": 8.2,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  }
+ }
+}

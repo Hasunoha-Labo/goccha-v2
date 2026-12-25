@@ -3,21 +3,28 @@ extends Node3D
 ## body, larger for a person than for an item, and no words. These symbols have no collision and
 ## do not take part in travel picking.
 ##
-## An item is drawn by its public appearance key and, where its observer knows it, its material
-## and whether it is broken (ItemLook); without a key it is the anonymous tied parcel. Either rests on the slope under it.
+## A person in view is drawn by person_view.gd. An item is drawn by its public appearance key and,
+## where its observer knows it, its material and whether it is broken (ItemLook); without a key it
+## is the anonymous tied parcel. Either rests on the slope under it, or on the top of the thing that
+## is there.
 ## Nothing here carries words: the pickup target gets only a ring on the ground, as v1 marked only
 ## what the player was about to pick up. An item the player was seen to pick up rises to them and
 ## shrinks away; nothing else that leaves the sightings does.
 ##
-## v1's pickup outline rims, while Alt (Option) is held, every shown item the pickup query refuses
-## for nothing but distance: gold what the hand reaches now, pale what a click walks up to. For
-## 1.5 s it rims gold an item whose drop the explore event consumer reports through flash_drop(),
-## also beyond the hand's reach. Only what a sight line reaches is rimmed, never memories, hidden
+## v1's pickup outline rims, while Alt (Option) is held, every shown item near the player that the
+## pickup query refuses for nothing but distance: gold what the hand reaches now, pale what a click
+## walks up to. For 1.5 s it rims gold an item whose drop the explore event consumer reports through
+## flash_drop(), also beyond the hand's reach. Only what a sight line reaches is rimmed, never memories, hidden
 ## pile members, rising bodies or anything while the bag is open or the window is unfocused.
 
 const ItemLook := preload("res://explore/item_look.gd")
+const PressOrder := preload("res://explore/ui/press_order.gd")
 const PickupOutline := preload("res://explore/pickup_outline.gd")
 const HumanScale := preload("res://explore/human_scale.gd")
+const PlacedView := preload("res://explore/placed_view.gd")
+const LookWork := preload("res://actor/look_work.gd")
+const PersonLook := preload("res://actor/person_look.gd")
+const PersonView := preload("res://explore/person_view.gd")
 const GOLD := Color("f7da94")
 const MEMORY := Color("becbda", 0.5)
 ## Provisional voxel pitch in scene metres, scaled to the existing explorer.
@@ -45,6 +52,8 @@ var _markers: Dictionary[int, Node3D] = {}
 ## Items rising to the player, each {node, from: Transform3D, age}.
 var _lifts: Array[Dictionary] = []
 var _port: RefCounted
+## Whoever is there when the view opens is drawn from its first frame.
+var _opened := false
 ## The newest command already accounted for, by identity, so each is read once.
 var _last_command: Variant = null
 var _commands_read := false
@@ -61,6 +70,8 @@ static var _discs: Dictionary[String, Mesh] = {}
 
 
 func _ready() -> void:
+	# Reads the list of parts now, not when the first person comes into sight.
+	PersonLook.of(0, "")
 	_outline = PickupOutline.new()
 	# Internal, so it is not counted among the sightings' markers.
 	add_child(_outline, false, Node.INTERNAL_MODE_BACK)
@@ -71,6 +82,8 @@ func _notification(what: int) -> void:
 		_focused = false
 	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN]:
 		_focused = true
+	elif what == NOTIFICATION_PREDELETE:
+		LookWork.settle()
 
 
 ## The receiver for a public loot_dropped event, called once per event by the single explore
@@ -82,17 +95,17 @@ func flash_drop(observed_id: int) -> void:
 		_pending[observed_id] = true
 
 
-func refresh(port: RefCounted, terrain: Node3D, target: int) -> void:
+func refresh(port: RefCounted, terrain: Node3D, target: int, delta: float) -> void:
 	_port = port
 	var picked := _read_commands(port)
 	var present := {}
 	for person: Dictionary in port.objects.residents:
-		_show(port, terrain, person, true, false)
+		_show(port, terrain, person, true, false, delta)
 		present[person.observed_id] = true
 	# Show one body per pile, with the selected name in front.
 	var piles := {}
 	for item: Dictionary in port.objects.items:
-		_show(port, terrain, item, false, item.observed_id == target)
+		_show(port, terrain, item, false, item.observed_id == target, delta)
 		var marker := _markers[item.observed_id]
 		present[item.observed_id] = true
 		var key := Vector3i(item.position.x, item.position.y, int(item.visible))
@@ -111,6 +124,7 @@ func refresh(port: RefCounted, terrain: Node3D, target: int) -> void:
 			else:
 				marker.free()
 	_rim(port)
+	_opened = true
 
 
 ## What is drawn of sighting `id` where it stands or lies, or null: a memory's trace, a pile's
@@ -197,9 +211,9 @@ func _read_commands(port: RefCounted) -> Dictionary:
 	return picked
 
 
-## Whether Alt (Option) is held for this window.
-func holding_alt() -> bool:
-	return _focused and Input.is_physical_key_pressed(KEY_ALT)
+## Whether the key that shows what can be taken is held for this window.
+func showing_takeable() -> bool:
+	return _focused and PressOrder.pressed("show_takeable")
 
 
 ## Items rimmed now, by id, or only those rimmed as too far for the hand, for checks.
@@ -217,7 +231,7 @@ func rimmed(only_far := false) -> Array[int]:
 ## asks the pickup query only about shown items, and repeats the sight lines only when the
 ## camera, the candidates or the people in the way change.
 func _rim(port: RefCounted) -> void:
-	var held := holding_alt()
+	var held := showing_takeable()
 	if not held and _flashes.is_empty() and _pending.is_empty():
 		_outline.clear()
 		return
@@ -226,9 +240,10 @@ func _rim(port: RefCounted) -> void:
 	# A weapon reaches further than a hand, so a drop is lit where it fell, as v1 lit its
 	# scattered loot beyond the pickup's reach.
 	var lit := {}
-	for id: int in _markers:
+	for item: Dictionary in port.objects.items:
+		var id: int = item.observed_id
 		var marker := _markers[id]
-		if marker.get_meta("kind") == "item" and marker.visible \
+		if marker.get_meta("kind") == "item" and marker.visible and port.is_near(item.position) \
 				and (held or _flashes.has(id) or _pending.has(id)):
 			var refusal: String = port.query_pick_up(id)
 			at_hand[id] = refusal == ""
@@ -280,10 +295,8 @@ func _rim(port: RefCounted) -> void:
 func _blockers() -> Array[AABB]:
 	var boxes: Array[AABB] = []
 	for marker: Node3D in _markers.values():
-		if marker.get_meta("kind") == "resident" and marker.is_visible_in_tree():
-			for part: Node in marker.get_children():
-				if part is MeshInstance3D:
-					boxes.append(part.global_transform * part.get_aabb())
+		if marker is PersonView and marker.is_visible_in_tree():
+			boxes.append_array(marker.boxes())
 	return boxes
 
 
@@ -313,7 +326,7 @@ func _lift(marker: Node3D) -> void:
 				marker.free())
 
 
-func _show(port: RefCounted, terrain: Node3D, entry: Dictionary, person: bool, selected: bool) -> void:
+func _show(port: RefCounted, terrain: Node3D, entry: Dictionary, person: bool, selected: bool, delta: float) -> void:
 	var id: int = entry.observed_id
 	var marker := _markers.get(id) as Node3D
 	var kind := "resident" if person else "item"
@@ -337,7 +350,8 @@ func _show(port: RefCounted, terrain: Node3D, entry: Dictionary, person: bool, s
 		add_child(marker)
 	# For memory, position is the last sighting supplied by this observer, even on load.
 	var point: Vector3 = port.point(entry.position, 0)
-	point.y = terrain.height(point)
+	var top: PlacedView.Top = null if person else terrain.top(point)
+	point.y = terrain.height(point) if top == null else top.height
 	marker.position = point
 	if kind == "memory":
 		return
@@ -345,9 +359,15 @@ func _show(port: RefCounted, terrain: Node3D, entry: Dictionary, person: bool, s
 		var velocity: Vector2 = entry.velocity
 		if velocity != Vector2.ZERO:
 			marker.rotation.y = atan2(velocity.x, velocity.y)
+		elif entry.has("heading") and entry.heading != marker.get_meta("heading", NAN):
+			marker.rotation.y = entry.heading
+			marker.set_meta("heading", entry.heading)
+		var scene := get_parent()
+		(marker as PersonView).present(entry, port, scene.get("land") if scene else null, delta, not _opened)
 	else:
 		var body: Node3D = marker.get_node("Body")
-		body.basis = _rest(terrain, point, entry.position)
+		# On a thing it was laid down with care, along it.
+		body.basis = _rest(terrain, point, entry.position) if top == null else top.turn
 		body.get_node("Ring").visible = selected
 
 
@@ -373,12 +393,11 @@ static func lean(terrain: Node3D, point: Vector3) -> Basis:
 
 
 func _make(kind: String, look: String, material: String, broken: bool) -> Node3D:
-	var marker := Node3D.new()
+	var marker: Node3D = PersonView.new() if kind == "resident" else Node3D.new()
 	marker.set_meta("kind", kind)
 	marker.set_meta("look", look)
 	marker.set_meta("material", material)
 	marker.set_meta("broken", broken)
-	# Generic voxel symbols: the observation describes no clothing.
 	if kind == "memory":
 		var trace := MeshInstance3D.new()
 		trace.name = "Trace"
@@ -386,25 +405,6 @@ func _make(kind: String, look: String, material: String, broken: bool) -> Node3D
 		trace.position.y = RING_LIFT
 		trace.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		marker.add_child(trace)
-	elif kind == "resident":
-		# Boots, tunic, belt and scarf.
-		for side in [-1, 1]:
-			_box(marker, Vector3(2 * side, 2, 0), Vector3(3, 4, 4), "493339")
-			_box(marker, Vector3(5 * side, 8, 0), Vector3(2, 5, 4), "417575")
-			_box(marker, Vector3(5 * side, 5, 0), Vector3(2, 2, 3), "dba277")
-		_box(marker, Vector3(0, 7, 0), Vector3(8, 7, 6), "336666")
-		_box(marker, Vector3(0, 6, 0), Vector3(9, 1, 7), "573538")
-		_box(marker, Vector3(0, 11, 0), Vector3(10, 2, 7), "d88738")
-		_box(marker, Vector3(3, 9, -4), Vector3(2, 5, 1), "e9a947")
-		# Face and soft cap. Local +Z is forward.
-		_box(marker, Vector3(0, 14, 1), Vector3(8, 5, 6), "edbb89")
-		_box(marker, Vector3(0, 14, -2), Vector3(9, 5, 4), "533732")
-		for side in [-1, 1]:
-			_box(marker, Vector3(2 * side, 14, 4), Vector3(1, 2, 1), "30262b")
-			_box(marker, Vector3(4 * side, 15, 1), Vector3(1, 3, 4), "694135")
-		_box(marker, Vector3(0, 16.5, 0), Vector3(11, 2, 10), "265156")
-		_box(marker, Vector3(0, 18, -1), Vector3(9, 2, 8), "52837b")
-		_box(marker, Vector3(1, 19, -2), Vector3(6, 1, 6), "699a8e")
 	elif kind == "item":
 		var body := Node3D.new()
 		body.name = "Body"

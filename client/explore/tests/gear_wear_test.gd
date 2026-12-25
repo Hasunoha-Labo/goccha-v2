@@ -6,7 +6,9 @@ extends SceneTree
 const Driver := preload("res://explore/tests/driver.gd")
 const ItemLook := preload("res://explore/item_look.gd")
 const RealFight := preload("res://explore/tests/real_fight.gd")
+const MarkRow := preload("res://explore/ui/mark_row.gd")
 const Runner := preload("res://explore/tests/case_runner.gd")
+const UiStyle := preload("res://explore/ui/ui_style.gd")
 const WornOut := preload("res://explore/tests/worn_out.gd")
 
 var drive: Driver
@@ -43,21 +45,21 @@ func _wears_out_and_is_mended() -> String:
 		failure = await fight.wear(await fight.carried("sword"))
 	if failure != "":
 		return failure
-	if view.status_panel.gear_marks.hand[0].visible:
+	if _mark() != null:
 		return "a sword with 14 of 40 left is marked"
-	failure = await _strike(7)
+	failure = await _strike(8)
 	if failure == "":
-		failure = _told("鉄製の剣が傷んできた（7/40）", "7/40")
+		failure = _told("硫黄製の剣が傷んできた（8/40）", MarkRow.piece(UiStyle.voxel_texture("sil_rhand"), false))
 	if failure != "":
 		return failure
-	if view.sounds._world_voice.playing or view.player.worn().hand != "sword":
+	if view.sounds._world_voice.has_meta("cue") or view.player.worn().hand != "sword":
 		return "the sword breaks before its time"
 	failure = await _strike(0)
 	if failure == "":
-		failure = _told("鉄製の剣が壊れた！", "破損")
+		failure = _told("硫黄製の剣が壊れた！", MarkRow.piece(UiStyle.voxel_texture("sil_rhand"), true))
 	if failure != "":
 		return failure
-	if view.sounds._world_voice.get_meta("cue", "") != view.sounds.GEAR_BREAK or _held() != ItemLook.mesh("sword", "iron", true):
+	if not view.sounds._world_voice.playing or view.sounds._world_voice.get_meta("cue", "") != view.sounds.GEAR_BREAK or _held() != ItemLook.mesh("sword", "sulfur", true):
 		return "it broke with the sound %s and a hand of '%s'" % [view.sounds._world_voice.get_meta("cue", ""), view.player.worn().hand]
 	return await _mend()
 
@@ -84,11 +86,15 @@ func _left() -> int:
 	return -1
 
 
-func _told(line: String, mark: String) -> String:
-	var shown: Array = view.status_panel.gear_marks.hand
+## The mark at the top left for what the hand holds.
+func _mark() -> TextureRect:
+	return view.status_panel.marks.get_node_or_null("hand")
+
+
+func _told(line: String, picture: Texture2D) -> String:
 	if not view._status.text.contains(line):
 		return "the line reads %s" % view._status.text
-	return "" if shown[0].visible and shown[1].text == mark else "the mark reads %s" % shown[1].text
+	return "" if _mark() != null and _mark().texture == picture else "the mark shows %s" % _mark()
 
 
 func _mend() -> String:
@@ -103,9 +109,9 @@ func _mend() -> String:
 			drive.click(MOUSE_BUTTON_LEFT, button.get_global_rect().get_center())
 	await _frame()
 	await _frame()
-	if _left() != 30 or view.status_panel.gear_marks.hand[0].visible or _held() != ItemLook.mesh("sword", "iron"):
-		return "the kit left %d, a mark %s and a hand of '%s'" % [_left(), view.status_panel.gear_marks.hand[0].visible, view.player.worn().hand]
-	if not view.inventory._footer.text.contains("鉄製の剣　直した"):
+	if _left() != 30 or _mark() != null or _held() != ItemLook.mesh("sword", "sulfur"):
+		return "the kit left %d, a mark %s and a hand of '%s'" % [_left(), _mark(), view.player.worn().hand]
+	if not view.inventory._footer.text.contains("硫黄製の剣　直した"):
 		return "the bag says %s" % view.inventory._footer.text
 	return ""
 

@@ -1,17 +1,27 @@
-//! Which chests a new journey begins with, and what lies in each. All of it is drawn from the
-//! journey's seed and is state from then on, so nothing done in the game can shift it.
+//! Which chests and which shelves that open a new journey begins with, and what lies in each. All
+//! of it is drawn from the journey's seed and is state from then on, so nothing done in the game
+//! can shift it.
 use super::{Chest, Inside};
-use crate::explore::dungeon::{self, Beings, OwnDice, Watch};
+use crate::explore::dungeon::{self, Beings, OwnDice, Stand, Watch};
 use crate::explore::ecs::{Components, Individuals};
+use crate::explore::identity::PersistentId;
 use crate::explore::{Area, spatial::Plane};
 use goccha_definitions::chest::{Chests, Contents, Scarce};
 use goccha_definitions::loot::Positive;
+use goccha_definitions::thing::Things;
 use goccha_items::{Catalog, Dice, GearKey, Item, Origin};
+use std::collections::{BTreeMap, BTreeSet};
 
 const PLACES: u64 = 0x6368_6573_7473_6174;
 /// The first from `..6f64` on by which seed 7, the one world played so far, begins without a piece
 /// of the scarcest tier. Any value does once journeys begin in different worlds.
 const GOODS: u64 = 0x6368_6573_7467_6f65;
+const SHELVES: u64 = 0x7368_656c_7665_7361;
+/// The first from `..6c64` on by which one of the two shelves in the crypt by the start of seed 7
+/// holds something and the other nothing.
+const LAID: u64 = 0x7368_656c_7665_6c6a;
+/// No two shelves that open are nearer to each other, squared.
+const APART: i64 = 16;
 /// A draw that keeps coming out scarce ends with the material of the definition.
 const TRIES: u32 = 256;
 
@@ -31,19 +41,125 @@ fn due(chests: &Chests, dice: &mut OwnDice) -> u32 {
     drawn.chests.get()
 }
 
-/// The chests of one dungeon, each with what is in it, after everybody who lives there. Every
-/// dungeon has a single floor, `plane`.
+/// The chests of one dungeon, each with what is in it, after everybody who lives there. As many
+/// whatever its floors are, `floors` from the first one down with the origin of what is on each.
 pub(in crate::explore) fn furnish(
     people: &mut Individuals,
     surface: &Area,
     seed: u64,
-    (plane, watches): (Plane, &[Watch]),
-    origin: Origin,
+    floors: &[(Plane, Vec<Watch>)],
+    origins: &[Origin],
     (chests, catalog): (&Chests, &Catalog),
 ) -> Option<()> {
-    let (area, layout) = (plane.area(surface)?, plane.layout(surface)?);
-    let mut dice = OwnDice::new(PLACES, seed, plane, 0);
+    let &(first, _) = floors.first()?;
+    let mut dice = OwnDice::new(PLACES, seed, first, 0);
     let due = due(chests, &mut dice);
+    let stands = stands(people, surface, floors, due, &mut dice)?;
+    for (nth, (floor, stand)) in stands.into_iter().enumerate() {
+        let chest = people.spawn_one(Components {
+            position: Some(stand.at.center()),
+            plane: Some(floors[floor].0),
+            chest: Some(Chest {
+                opened: false,
+                facing: stand.facing,
+                blocks: true,
+            }),
+            ..Components::default()
+        });
+        let mut dice = OwnDice::new(GOODS, seed, first, nth);
+        let goods = contents(&chests.contents, catalog, origins[floor], &mut dice);
+        lay(people, chest, goods);
+    }
+    Some(())
+}
+
+fn lay(people: &mut Individuals, holder: PersistentId, goods: Vec<Item>) {
+    for item in goods {
+        people.spawn_one(Components {
+            item: Some(item),
+            inside: Some(Inside(holder)),
+            ..Components::default()
+        });
+    }
+}
+
+/// The shelves of one dungeon whose lid came loose, each with what is in it. They are drawn from
+/// all that open and lie clear, whatever each then holds.
+pub(in crate::explore) fn loosen(
+    people: &mut Individuals,
+    surface: &Area,
+    seed: u64,
+    floors: &[(Plane, Vec<Watch>)],
+    origins: &[Origin],
+    (chests, things, catalog): (&Chests, &Things, &Catalog),
+) -> Option<()> {
+    let &(first, _) = floors.first()?;
+    let own = &chests.shelves;
+    let mut dice = OwnDice::new(SHELVES, seed, first, 0);
+    let due = weighted(&mut dice, &own.per_dungeon, |own| own.weight);
+    let mut shelves = opening(surface, floors, things);
+    let mut nth = 0;
+    while nth < due.shelves.get() as usize && !shelves.is_empty() {
+        let (floor, stand) = shelves.swap_remove(dice.below(shelves.len() as u32) as usize);
+        shelves.retain(|(other, s)| *other != floor || s.at.distance_squared(stand.at) >= APART);
+        let shelf = people.spawn_one(Components {
+            position: Some(stand.at.center()),
+            plane: Some(floors[floor].0),
+            chest: Some(Chest {
+                opened: false,
+                facing: stand.facing,
+                blocks: false,
+            }),
+            ..Components::default()
+        });
+        let mut dice = OwnDice::new(LAID, seed, first, nth);
+        let held = weighted(&mut dice, &own.holds, |held| held.weight);
+        if let Some(held) = &held.contents {
+            let goods = contents(held, catalog, origins[floor], &mut dice);
+            lay(people, shelf, goods);
+        }
+        nth += 1;
+    }
+    Some(())
+}
+
+/// Everything there that opens and has nothing in its cell but what is in the wall across it, with
+/// which of the floors it is on.
+fn opening(surface: &Area, floors: &[(Plane, Vec<Watch>)], things: &Things) -> Vec<(usize, Stand)> {
+    let opens = things.records.iter().filter(|thing| thing.opens);
+    let opens: BTreeSet<_> = opens.map(|thing| thing.id.as_str()).collect();
+    let lived = floors.iter().enumerate();
+    let lived = lived.filter_map(|(nth, (plane, _))| Some((nth, plane.lived(surface)?)));
+    let shelves = lived.flat_map(|(nth, lived)| {
+        let mut on = BTreeMap::<_, Vec<_>>::new();
+        for (_, stand) in &lived.things {
+            on.entry(stand.at).or_default().push(stand.facing);
+        }
+        let clear = |own: &Stand| match on[&own.at][..] {
+            [_] => true,
+            [(ax, ay), (bx, by)] => (ax, ay) == (-bx, -by),
+            _ => false,
+        };
+        let own = lived.things.iter();
+        let own = own.filter(|(piece, stand)| opens.contains(piece) && clear(stand));
+        own.map(|&(_, stand)| (nth, stand)).collect::<Vec<_>>()
+    });
+    shelves.collect()
+}
+
+/// Where the `due` chests of a dungeon stand, each with which of its floors it is on.
+fn stands(
+    people: &Individuals,
+    surface: &Area,
+    floors: &[(Plane, Vec<Watch>)],
+    due: u32,
+    dice: &mut OwnDice,
+) -> Option<Vec<(usize, Stand)>> {
+    let &(plane, ref watches) = floors.first()?;
+    if let Some(lived) = plane.lived(surface) {
+        return Some(lived.chests.iter().copied().take(due as usize).collect());
+    }
+    let (area, layout) = (plane.area(surface)?, plane.layout(surface)?);
     // Everyone there is, whatever placed them, and not only the middle each group keeps.
     let cells = people.fighters().into_iter();
     let cells = cells.filter(|&id| people.plane(id) == plane);
@@ -55,26 +171,7 @@ pub(in crate::explore) fn furnish(
         cells: &cells,
     };
     let stands = dungeon::corners(area, layout, beings, due, &mut dice.0);
-    for (nth, stand) in stands.into_iter().enumerate() {
-        let chest = people.spawn_one(Components {
-            position: Some(stand.at.center()),
-            plane: Some(plane),
-            chest: Some(Chest {
-                opened: false,
-                facing: stand.facing,
-            }),
-            ..Components::default()
-        });
-        let mut dice = OwnDice::new(GOODS, seed, plane, nth);
-        for item in contents(&chests.contents, catalog, origin, &mut dice) {
-            people.spawn_one(Components {
-                item: Some(item),
-                inside: Some(Inside(chest)),
-                ..Components::default()
-            });
-        }
-    }
-    Some(())
+    Some(stands.into_iter().map(|stand| (0, stand)).collect())
 }
 
 fn contents(own: &Contents, catalog: &Catalog, origin: Origin, dice: &mut OwnDice) -> Vec<Item> {
@@ -122,7 +219,6 @@ mod tests {
     use crate::explore::definitions::json;
     use crate::explore::items::shipped::CONTENT;
     use crate::explore::{Change, EntityId, Kind, catalog};
-    use std::collections::BTreeMap;
 
     /// Each number of chests comes up as often as its weight says, whatever the weights are.
     #[test]

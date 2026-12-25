@@ -1,0 +1,82 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "horse",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    621
+   ],
+   "duration_sec": 20.733333,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.053055,
+     "share": 0.334405
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.419614,
+     "share": 0.601286
+    }
+   ]
+  },
+  "move": {
+   "play_range": [
+    0,
+    31
+   ],
+   "duration_sec": 1.066667,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.22,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.5,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.72,
+     "share": 0.62
+    }
+   ],
+   "stride_cycles": 1,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.56
+    ]
+   }
+  }
+ }
+}

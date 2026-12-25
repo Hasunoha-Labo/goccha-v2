@@ -6,6 +6,7 @@ signal footstep(foot: StringName)
 
 var paused := false
 var time_scale := 1.0
+var off: Variant = null
 ## One entry per place or teleport: {kind, at, heading, intent, sim_time, paused}.
 var handed: Array[Dictionary] = []
 ## Every look handed to wear(), in order; worn() is the one shown.

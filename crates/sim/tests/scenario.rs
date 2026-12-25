@@ -1,19 +1,19 @@
 mod shipped;
 
 use goccha_sim::explore::definitions::content::{
-    CARAVAN, CHESTS, DEPARTURE, DWELLERS, ENEMIES, ITEMS, LOOT, MATERIALS, PRICES, RESCUE, SHOP,
-    SHOPKEEPER, TRADING_HOUSE,
+    ABILITIES, CARAVAN, CHESTS, DEPARTURE, DWELLERS, ENEMIES, ITEMS, LOOT, MATERIALS, PEOPLE,
+    PRICES, RESCUE, SHOP, SHOPKEEPER, SUBSTANCES, THINGS, TRADING_HOUSE,
 };
 use goccha_sim::explore::{
-    Cell, Command, MoveIntent, ObservedId, PickupRefusal, RegionInput, Rejected, SurfaceTuning,
-    World,
+    Cell, Command, MoveIntent, Observation, ObservedId, PickupRefusal, RegionInput, Rejected,
+    SurfaceTuning, World,
 };
 use goccha_sim::scenario::{self, Error, Input};
 use shipped::CONTENT;
 use std::process::Command as Process;
 
 fn named(name: &str) -> scenario::Scenario {
-    scenario::load(name, Some(CONTENT.shopkeeper()), |file| {
+    scenario::load(name, Some(&CONTENT), |file| {
         std::fs::read(format!("../../client/scenarios/{file}")).ok()
     })
     .unwrap()
@@ -28,7 +28,7 @@ fn same_view(a: &World, b: &World) {
 #[test]
 fn region_walk_matches_live_world_after_every_input() {
     let region = RegionInput::from_seed(7, SurfaceTuning::for_radius(64));
-    let mut live = World::seeded(7, &region, Some(CONTENT.shopkeeper())).unwrap();
+    let mut live = World::seeded(7, &region, Some(&CONTENT)).unwrap();
     let scenario::Scenario {
         mut world,
         mut inputs,
@@ -64,7 +64,9 @@ fn region_walk_matches_live_world_after_every_input() {
     assert_ne!(moved.player.position, resumed.player.position);
     step(Apply(Stop)).1.unwrap();
     let stopped = step(Advance(15625)).0;
-    assert_eq!(resumed.player.position, stopped.player.position);
+    // Let go, it slows down before it stands.
+    let gone = |a: &Observation, b: &Observation| b.player.position.x - a.player.position.x;
+    assert!((1..gone(&moved, &resumed)).contains(&gone(&resumed, &stopped)));
     assert_eq!(
         step(Apply(SetTimeScale { num: 2, den: 1 })),
         (stopped.clone(), Err(Rejected::TimeScaleOutOfRange))
@@ -166,8 +168,11 @@ fn cli_reads_the_json_definitions_when_it_starts() {
     let shipped = |file: &str| std::fs::read_to_string(format!("../../{file}")).unwrap();
     for file in [
         MATERIALS,
+        SUBSTANCES,
         ITEMS,
         ENEMIES,
+        PEOPLE,
+        ABILITIES,
         DWELLERS,
         CHESTS,
         LOOT,
@@ -178,6 +183,7 @@ fn cli_reads_the_json_definitions_when_it_starts() {
         CARAVAN,
         TRADING_HOUSE,
         RESCUE,
+        THINGS,
     ] {
         put(file, &shipped(file));
     }

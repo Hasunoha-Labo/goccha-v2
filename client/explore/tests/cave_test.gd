@@ -2,8 +2,8 @@ extends SceneTree
 ## Walls and sight below ground as the view shows them: the figure and opponents read past the
 ## walls, walking moves only walls near a body, nothing unseen changes what is drawn, bodies
 ## take the dark of the floor, the pointer meets the drawn shape, and each kind of place has
-## its own walls. drawn_cave.gd reads what is drawn; foreground_test.gd holds the same for the
-## outcrops above ground.
+## its own walls. drawn_cave.gd reads what is drawn; thin_test.gd holds the same for what
+## stands above ground.
 
 const SeeThrough := preload("res://explore/see_through/see_through.gd")
 const Driver := preload("res://explore/tests/driver.gd")
@@ -12,11 +12,11 @@ const Cases := preload("res://explore/tests/case_runner.gd")
 const Cover := preload("res://explore/tests/drawn_cover.gd")
 const DrawnCave := preload("res://explore/tests/drawn_cave.gd")
 const DrawnHit := preload("res://explore/tests/drawn_hit.gd")
-const DrawnRock := preload("res://explore/tests/drawn_rock.gd")
 const Probe := preload("res://actor/tests/body_probe.gd")
 const Field := preload("res://explore/cave/cave_field.gd")
 const Pointer := preload("res://explore/world_pointer.gd")
 const CaveLook := preload("res://explore/cave/cave_look.gd")
+const FreeCamera := preload("res://explore/free_camera.gd")
 const LandView := preload("res://explore/land_view.gd")
 const UNIT := GocchaExplore.UNITS_PER_TILE
 const AREA := Vector2i(32, 32)
@@ -28,6 +28,8 @@ const CLOSE := 0.25
 ## whole walls must hide to prove it.
 const LEFT := 1.0 / 3.0
 const BURIED := 0.15
+## Walls further than this from a body cannot stand in front of it [m].
+const AROUND := 5.0
 ## A body lowers walls whose middle lies less than so far from it on both axes: ahead of it
 ## towards the camera, and behind it.
 const AHEAD := 4.5
@@ -45,7 +47,7 @@ func _initialize() -> void:
 func _run() -> void:
 	await Cases.run(self, [_hero_reads_from_every_side, _opponent_reads, _walking_moves_only_walls_near,
 			_walls_go_by_where_exactly_a_body_stands, _out_of_sight_nothing_moves_a_wall, _nothing_unseen_changes_the_picture, _new_land_builds_only_its_own_pieces, _arrival_and_pause,
-			_pointer_meets_what_is_drawn, _pointer_passes_a_wall_at_rest, _walls_seen_through_come_after_bodies,
+			_pointer_meets_what_is_drawn, _pointer_passes_a_wall_at_rest, _no_wall_is_left_before_a_body_from_near, _walls_seen_through_come_after_bodies,
 			_bodies_take_the_dark, _each_place_has_its_walls,
 			_leaves_the_rest_alone], _close, func(count: int) -> String:
 				return "cave: %d cases%s" % [count, _summary])
@@ -96,7 +98,7 @@ func _reads(body: PackedVector3Array, title: String) -> String:
 	var around := func(whole: bool) -> PackedVector3Array:
 		var walls := DrawnCave.faces(drive.view, whole)
 		for cell: Vector2i in walls.keys():
-			if (Vector2(cell) - Vector2(near.x, near.z)).length() > DrawnRock.AROUND + 1:
+			if (Vector2(cell) - Vector2(near.x, near.z)).length() > AROUND:
 				walls.erase(cell)
 		return DrawnCave.joined(walls)
 	var before: float = Cover.hidden(body, around.call(true), camera).share
@@ -117,7 +119,7 @@ func _hero_reads_from_every_side() -> String:
 			var eye: Vector3 = drive.view.camera.global_position
 			world.warp(START + Vector2(signf(eye.x - START.x), signf(eye.z - START.y)) * (0.5 - CLOSE))
 			_settle()
-			var failed := _reads(DrawnRock.figure(drive.view.player.position), "%s view %d" % [place, turn])
+			var failed := _reads(Cover.figure(drive.view.player.position), "%s view %d" % [place, turn])
 			if failed != "":
 				return failed
 			_turn(90.0)
@@ -250,7 +252,7 @@ func _put(kind: String, at: Vector2, visible := true) -> void:
 		"opponent":
 			world.rows = [_foe(at).merged({"visible": visible})]
 		"chest":
-			world.chests = [row.merged({"heading": 0.0, "opened": false})]
+			world.chests = [row.merged({"heading": 0.0, "opened": false, "blocks": true})]
 		"sack":
 			world.sacks = [row]
 
@@ -406,10 +408,10 @@ func _arrival_and_pause() -> String:
 
 ## Wherever a click falls, it names the wall or the ground that is drawn there: with the walls
 ## at rest, and while they are on their way. What the menu is told is the same place, and rock
-## for a wall, also where its face leans out over the ground beside it.
+## for a wall.
 func _pointer_meets_what_is_drawn() -> String:
-	var kinds := {"wall": 0, "foot": 0, "ground": 0, "leaning wall": 0}
-	for place: String in ["abandoned_mine", "crypt"]:
+	var kinds := {"wall": 0, "foot": 0, "ground": 0}
+	for place: String in ["abandoned_mine", "rock_cave", "crypt"]:
 		await _open(Below.hall(place))
 		for passing in 2:
 			_turn(90.0)
@@ -446,8 +448,6 @@ func _pointer_meets_what_is_drawn() -> String:
 						if told.get("kind") == Pointer.GROUND:
 							if drive.view.port.land_at(told.cell).get("ground") != "rock":
 								return "%s: the wall in %s at %s is told as %s" % [place, thing.cell, at, drive.view.port.land_at(told.cell)]
-							if not Rect2(thing.cell, Vector2.ONE).grow(0.01).has_point(Vector2(thing.point.x, thing.point.z)):
-								kinds["leaning wall"] += 1
 						kinds["foot" if _field().gone(thing.cell) > 0.5 else "wall"] += 1
 					elif not _in_stair(floor_hit.point):
 						if Vector2(named.x, named.z).distance_to(Vector2(floor_hit.point.x, floor_hit.point.z)) > 0.02:
@@ -463,7 +463,7 @@ func _pointer_meets_what_is_drawn() -> String:
 ## From every quarter a click on the floor close behind a wall that is all the way down leads
 ## there, though the wall's upper part still shows in front of it.
 func _pointer_passes_a_wall_at_rest() -> String:
-	for place: String in ["crypt", "abandoned_mine"]:
+	for place: String in ["crypt", "abandoned_mine", "rock_cave"]:
 		await _enter([Rect2i(HOME, Vector2i.ONE)], START, place)
 		for turn in 4:
 			var camera: Camera3D = drive.view.camera
@@ -484,6 +484,42 @@ func _pointer_passes_a_wall_at_rest() -> String:
 	return ""
 
 
+## As near as a talk brings the view every wall between the eye and a body is all the way down, also
+## one that stands or is on its way while people play, and nothing is left of its upper part.
+func _no_wall_is_left_before_a_body_from_near() -> String:
+	await _enter([Rect2i(12, 12, 6, 5)], Vector2(13.2, 15.6), "abandoned_mine")
+	world.rows = [_foe(Vector2(14.3, 15.2))]
+	var camera: Camera3D = drive.view.camera
+	var met := 0
+	var others := 0
+	for far: float in [1.8, 2.75, 4.0, 4.9, FreeCamera.DISTANCE_RANGE.x]:
+		for turn in 12:
+			camera.yaw = turn * 30.0 + 10.0
+			camera.pitch = 15.0
+			camera.distance = far
+			# How the time is cut into frames makes no difference to a wall.
+			for i in 4:
+				drive.frame(0.5)
+			var veil := DrawnCave.veil_of(drive.view)
+			for body: Vector3 in [Vector3(13.2, 0.0, 15.6), Vector3(14.3, 0.0, 15.2)]:
+				for point: Vector3 in [body + Vector3.UP * 0.1, body + Vector3.UP * 0.8]:
+					for i in 60:
+						var at := point.lerp(camera.global_position, i / 60.0)
+						var cell := Vector2i(floori(at.x), floori(at.z))
+						if at.y > CaveLook.HEIGHT or not _field().is_wall(cell):
+							continue
+						var down := DrawnCave.shows(veil, cell, at) < SeeThrough.REST + 0.001
+						if far == FreeCamera.DISTANCE_RANGE.x:
+							others += int(not down)
+							continue
+						met += 1
+						if not down or SeeThrough.rest != 0.0:
+							return "from %.2f m, turned %d, the wall at %s shows before the body at %s" % [far, turn * 30, cell, body]
+	if met < 100 or others < 10:
+		return "proves nothing: %d places in walls from near, %d not down from where people play" % [met, others]
+	return ""
+
+
 ## What is laid over a body is drawn before the walls that are seen through, and all else that
 ## is seen through after them: a remembered body stays dim behind such a wall, and a ring shows.
 ## cave_glass_shot.gd holds the picture itself.
@@ -494,8 +530,8 @@ func _walls_seen_through_come_after_bodies() -> String:
 	var step: Material = cave.walls._materials.Melting
 	while step != null:
 		order.append(step.render_priority)
-		if step.get_shader_parameter("rest") != SeeThrough.REST or step.get_shader_parameter("darkness") != cave._darkness.get_texture():
-			return "the walls' step at %d is not told how much stays, or how dark it is" % step.render_priority
+		if step.get_shader_parameter("darkness") != cave._darkness.get_texture():
+			return "the walls' step at %d is not told how dark it is" % step.render_priority
 		step = step.next_pass
 	for i in range(1, order.size()):
 		if order[i] <= order[i - 1]:
@@ -557,18 +593,21 @@ static func _parts(body: Node3D) -> Array:
 
 
 ## Rock in an abandoned mine, plain masonry in a watchtower, masonry weathered in its own way in
-## a crypt and in ruins, as the world names the place. A place nobody named is a hole in rock.
+## a crypt and in ruins, as the world names the place. A kind of place nobody dressed is a hole in rock.
 func _each_place_has_its_walls() -> String:
 	var wanted := {"abandoned_mine": "v1/terrain/tile_bedrock", "watchtower": "v2/terrain/tile_old_tower_masonry",
-		"crypt": "v2/terrain/tile_old_crypt_masonry", "ruins": "v2/terrain/tile_old_ruins_masonry", "": "v1/terrain/tile_bedrock"}
+		"crypt": "v2/terrain/tile_old_crypt_masonry", "ruins": "v2/terrain/tile_old_ruins_masonry", "cellar": "v1/terrain/tile_bedrock",
+		"rock_cave": "v1/terrain/tile_bedrock"}
 	for place: String in wanted:
 		await _open(Below.hall(place))
 		var solid: ShaderMaterial = drive.view.terrain.cave.walls._materials.Walls
 		var side: Texture2D = solid.get_shader_parameter("side_picture")
 		if side.resource_path != "res://assets/%s.png" % wanted[place]:
 			return "\"%s\" is walled with %s" % [place, side.resource_path]
-		if (solid.get_shader_parameter("jag") > 0.1) != wanted[place].ends_with("bedrock"):
+		if solid.get_shader_parameter("rock") != wanted[place].ends_with("bedrock"):
 			return "\"%s\" has the other shape" % place
+		if solid.get_shader_parameter("picked") != (place == "abandoned_mine"):
+			return "\"%s\" tells wrongly whether people dug it" % place
 	return ""
 
 

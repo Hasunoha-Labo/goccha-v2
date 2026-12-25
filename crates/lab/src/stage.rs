@@ -1,7 +1,9 @@
 //! Brings a world to the moment a fight begins, by the steps of a new game.
 use crate::tables::Tables;
 use goccha_items::Item;
-use goccha_sim::explore::{BagAction, Command, RegionInput, SurfaceTuning, World};
+use goccha_sim::explore::{
+    BagAction, Command, Given, RegionInput, Start, SurfaceTuning, UnderWay, World,
+};
 
 fn region(seed: u64) -> RegionInput {
     RegionInput::from_seed(seed, SurfaceTuning::STANDARD)
@@ -33,9 +35,32 @@ pub fn expedition(tables: &Tables, seed: u64) -> Result<World, String> {
         &tables.appraisal,
         &tables.combat.table,
         &tables.vitals,
-        &tables.layouts,
+        tables.dungeons(),
     )
     .map_err(|refusal| format!("the game refuses to start: {refusal}"))
+}
+
+/// The same, on a land that has every kind of dungeon and begun as `content/journey/start.json`
+/// says. The land may be another one than `seed` names: ask the world for its own.
+pub fn journey(tables: &Tables, seed: u64) -> Result<World, String> {
+    journey_on(tables, seed, SurfaceTuning::STANDARD)
+}
+
+/// The same on a land of another size.
+pub fn journey_on(tables: &Tables, seed: u64, tuning: SurfaceTuning) -> Result<World, String> {
+    let content = tables.content()?;
+    let begun = Start::read(&tables.start).and_then(|start| {
+        let given = Given {
+            content: &content,
+            appraisal: &tables.appraisal,
+            combat: &tables.combat.table,
+            vitals: &tables.vitals,
+            dungeons: tables.dungeons(),
+            start,
+        };
+        UnderWay::with_every_dungeon(seed, tuning, &given)?.arrive()
+    });
+    begun.map_err(|refusal| format!("the game refuses to start: {refusal}"))
 }
 
 /// Picks up and puts on the departure's new piece like `piece`, by the type

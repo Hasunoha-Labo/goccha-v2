@@ -1,0 +1,88 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "snail",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    179
+   ],
+   "duration_sec": 6.0,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "sole0",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "sole1",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "sole2",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "sole3",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "sole4",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "move": {
+   "play_range": [
+    0,
+    71
+   ],
+   "duration_sec": 2.4,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "sole0",
+     "start": 0.0,
+     "share": 0.7
+    },
+    {
+     "joint": "sole1",
+     "start": 0.2,
+     "share": 0.7
+    },
+    {
+     "joint": "sole2",
+     "start": 0.4,
+     "share": 0.7
+    },
+    {
+     "joint": "sole3",
+     "start": 0.6,
+     "share": 0.7
+    },
+    {
+     "joint": "sole4",
+     "start": 0.8,
+     "share": 0.7
+    }
+   ],
+   "stride_cycles": 2,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.0375,
+     0.0375
+    ]
+   }
+  }
+ }
+}

@@ -28,6 +28,8 @@ const SORT_WEIGHT := "sort_weight"
 
 const ROW_ACTIONS: Array[String] = [EQUIP, UNEQUIP, USE, MOVE, ROTATE, IDENTIFY, IDENTIFY_SCROLL, REPAIR, DROP]
 const BAG_ACTIONS: Array[String] = [PACK, SORT_WEIGHT]
+## Where a person can wear something, in the order it is listed.
+const WORN_SLOTS: Array[String] = ["hand", "body"]
 
 # bag_action results. ACCEPTED also covers a failed self-appraisal: the row then has retry_tick.
 const ACCEPTED := ""

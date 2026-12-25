@@ -123,7 +123,7 @@ impl Individuals {
                 None => {
                     let (at, plane) = (self.read_character(body, |at, _, _| at), self.plane(body));
                     self.storage.insert(entity, (at, plane)).unwrap();
-                    self.spatial.insert(item, plane, at);
+                    self.spatial.insert(item, plane, at, 0);
                 }
             },
             Spoil::AlsoStocked => {
@@ -169,7 +169,7 @@ impl Individuals {
             Spoil::IndexedTwice => {
                 let (plane, mut at) = lies(self).unwrap();
                 at.x += 50 * UNITS_PER_TILE;
-                self.spatial.insert(item, plane, at);
+                self.spatial.insert(item, plane, at, 0);
             }
             Spoil::BodyLost => self.forget_entity(body),
             Spoil::BodyCopied => {

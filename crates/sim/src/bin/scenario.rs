@@ -15,7 +15,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let who = Some(content.shopkeeper());
+    let who = Some(&content);
     let Scenario { mut world, inputs } = match scenario::load(&name, who, |file| {
         fs::read(format!("client/scenarios/{file}")).ok()
     }) {

@@ -4,6 +4,7 @@ extends SceneTree
 ## records each command. What a pixel shows is judged by a walk over every drawn triangle that
 ## shares nothing with the pointer's own search.
 ## Run offscreen with --capture for the menus as a person sees them.
+## just pixels:
 
 const Driver := preload("res://explore/tests/driver.gd")
 const CaseRunner := preload("res://explore/tests/case_runner.gd")
@@ -157,6 +158,8 @@ class Field extends ScriptedWorld:
 		var answer := super(id)
 		if hp == 0:
 			answer.reason = "fallen"
+		elif people.has(id) and _distance(people[id]) > near:
+			pass
 		elif id in traders and people.has(id) and not unseen_people.has(id):
 			answer.reason = "" if _distance(people[id]) <= 1.5 else "out_of_reach"
 		return answer
@@ -170,7 +173,7 @@ class Field extends ScriptedWorld:
 		return ""
 
 	func stairs_snapshot() -> Dictionary:
-		return {"available": _distance(entrance) <= 1.0, "return_at": null}
+		return {"available": _distance(entrance) <= 1.0, "return_at": null, "place": "", "ways": []}
 
 	func use_stairs() -> String:
 		log.append(["use_stairs"])
@@ -199,9 +202,9 @@ class Field extends ScriptedWorld:
 				"equipped": false, "identified": true, "description": "", "appearance": thing.look, "actions": ["move", "drop"],
 				"x": bag.size(), "y": 0, "width": 1, "height": 1, "rotated": false})
 		return {"combatants": combatants, "items": things.keys().map(func(id: int) -> Dictionary:
-				return {"name": things[id].name, "observed_id": id, "appearance": things[id].look,
+				return {"name": things[id].name if _distance(things[id].at) <= near else "", "observed_id": id, "appearance": things[id].look,
 					"visible": things[id].visible, "position": Vector2i(things[id].at * UNIT), "last_seen_tick": 0}),
-			"residents": people.keys().map(func(id: int) -> Dictionary: return {"name": "ミナ", "observed_id": id,
+			"residents": people.keys().map(func(id: int) -> Dictionary: return {"name": "ミナ" if _distance(people[id]) <= near else "", "observed_id": id,
 				"visible": not unseen_people.has(id), "position": Vector2i(people[id] * UNIT), "velocity": strides.get(id, Vector2.ZERO), "last_seen_tick": 0}),
 			"bag": {"items": bag, "used_slots": bag.size(), "max_slots": 32, "weight_g": 100 * bag.size(), "max_weight_g": 29000}}
 
@@ -237,7 +240,7 @@ func _run() -> void:
 
 func _cases() -> Array:
 	return [_the_first_face_names_the_target, _a_bent_body_is_met_where_it_stands, _a_short_click_is_no_drag,
-			_the_menu_keeps_its_clicks, _menus_list_what_can_be_done, _menus_fit_every_window]
+			_the_menu_keeps_its_clicks, _menus_list_what_can_be_done, _who_it_is_is_told_only_near, _menus_fit_every_window]
 
 
 func _finish() -> void:
@@ -596,6 +599,37 @@ func _the_menu_keeps_its_clicks() -> String:
 	if not field.log.is_empty() or _menu().is_open():
 		return "a click on the hotbar reached the world: %s" % [field.log]
 	return ""
+
+
+## From further off than what is near a person and a thing are no more than that, and what a shopkeeper
+## offers is not told. An order given near by goes on after them though they walk away.
+func _who_it_is_is_told_only_near() -> String:
+	var spot := Vector2(19.5, 18.0)
+	var lying := Vector2(14.0, 18.0)
+	for near: float in [2.0, 6.0]:
+		await _open(func() -> void:
+			field.near = near
+			field.people = {KEEPER: spot}
+			field.traders = [KEEPER]
+			field.things = {HERB: _thing("薬草", lying)})
+		var told := near > 5.0
+		for row: Array in [[spot, Pointer.PERSON, KEEPER, "ミナ" if told else "人", ["近づいて取引する", "近づく"] if told else ["近づく"]],
+				[lying, Pointer.ITEM, HERB, "薬草" if told else "落ちている品", null]]:
+			var at := _pixel(row[0], row[1], row[2])
+			if not at.is_finite():
+				return "%s is not on screen" % [row]
+			drive.click(MOUSE_BUTTON_RIGHT, at)
+			if _menu()._title(_menu().target) != row[3] or (row[4] != null and _labels() != row[4]):
+				return "with %.0f m near, '%s' offers %s, not %s" % [near, _menu()._title(_menu().target), _labels(), row]
+			drive.tap(KEY_ESCAPE)
+	var failure := await _choose(spot, Pointer.PERSON, KEEPER, "近づいて取引する")
+	if failure != "":
+		return failure
+	field.near = 1.0
+	drive.frame()
+	if not drive.view.orders.active():
+		return "the order ended once its shopkeeper was no longer near"
+	return "" if _until(func() -> bool: return not drive.view.orders.active()) else "the order never ended"
 
 
 func _menus_list_what_can_be_done() -> String:

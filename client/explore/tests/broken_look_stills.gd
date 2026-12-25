@@ -38,7 +38,7 @@ func _run() -> void:
 	for item: String in [_weapon, "vest"]:
 		for worn: int in [0, FULL[item] - 1]:
 			goods.append({"gear": {"item": item, "material": _material, "worn_points": worn, "labelled": true}})
-	var failure := WornOut.put(_dir.get_current_dir(), goods, 1)
+	var failure := WornOut.put(_dir.get_current_dir(), goods)
 	if failure == "":
 		var view: Node3D = load(Driver.SCENE).instantiate()
 		root.add_child(view)

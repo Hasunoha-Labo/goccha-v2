@@ -1,28 +1,31 @@
 //! The game a player starts, on its generated floors: real spawns, real
 //! definitions and real walking, for several worlds and every entrance.
 use super::*;
-use crate::explore::definitions::{Value, json};
+use crate::explore::definitions::{Value, json, place::Places};
+use crate::explore::dungeon;
 use crate::explore::spatial::{Plane, clear_segment, within};
 use crate::explore::{
     Change, Content, Kind, SiteRole,
     items::shipped::{CLAD, CONTENT},
 };
 use crate::explore::{
-    CombatantKind, EntityKind, ObservedId, Phase, Query, RegionInput, TICK_MICROS,
-    TICKS_PER_SECOND, dungeon, identity::PersistentId,
+    CombatantKind, ObservedId, Phase, Query, RegionInput, TICK_MICROS, TICKS_PER_SECOND,
+    identity::PersistentId,
 };
+use crate::explore::{Dungeons, Given, UnderWay};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::LazyLock;
 
 #[path = "chest_tests.rs"]
 mod chests;
+#[path = "crypt_tests.rs"]
+mod crypts;
 #[path = "dweller_tests.rs"]
 mod dwellers;
 
 const APPRAISAL: &str = include_str!("../../../../../content/knowledge/appraisal.tsv");
 const COMBAT: &str = include_str!("../../../../../client/combat.tsv");
 const VITALS: &str = include_str!("../../../../../content/vitals/metabolism.tsv");
-const LAYOUTS: &str = include_str!("../../../../../content/dungeons/layouts.tsv");
 const RING: &str = "silver_ring";
 
 static DEFINITIONS: LazyLock<Definitions> = LazyLock::new(|| Definitions {
@@ -30,16 +33,16 @@ static DEFINITIONS: LazyLock<Definitions> = LazyLock::new(|| Definitions {
     appraisal: Some(APPRAISAL),
     combat: Some(COMBAT),
     vitals: Some(VITALS),
-    layouts: Some(LAYOUTS),
+    dungeons: Some(Dungeons::built_in()),
 });
 
-fn begin(seed: u64, content: &Content, combat: &str, layouts: &str) -> World {
+fn begin(seed: u64, content: &Content, combat: &str, dungeons: Dungeons) -> World {
     let region = RegionInput::from_seed(seed, SurfaceTuning::STANDARD);
-    World::expedition(seed, &region, content, APPRAISAL, combat, VITALS, layouts).unwrap()
+    World::expedition(seed, &region, content, APPRAISAL, combat, VITALS, dungeons).unwrap()
 }
 
 fn expedition(seed: u64) -> World {
-    begin(seed, &CONTENT, COMBAT, LAYOUTS)
+    begin(seed, &CONTENT, COMBAT, Dungeons::built_in())
 }
 
 /// How far the kind notices.
@@ -58,7 +61,8 @@ fn watches(w: &World, plane: Plane, content: &Content) -> Vec<(Pos, i32)> {
     let mut watches: Vec<_> = foes
         .map(|(id, _)| {
             let state = w.individuals.fighter(id).unwrap().state();
-            (state.home.unwrap(), detection(content, state.law.kind()))
+            let (home, _) = w.individuals.drive(id).unwrap().watch().unwrap();
+            (home, detection(content, state.law.kind()))
         })
         .collect();
     // Those who wait together keep the same ground.
@@ -66,27 +70,37 @@ fn watches(w: &World, plane: Plane, content: &Content) -> Vec<(Pos, i32)> {
     watches
 }
 
+/// The entrances with one floor of rooms below. The crypt is dug with room for everybody and has
+/// tests of its own.
 fn gates(w: &World) -> Vec<(Plane, Pos)> {
+    let mut gates = entrances(w);
+    gates.retain(|(plane, _)| plane.layout(&w.area).is_some());
+    gates
+}
+
+fn entrances(w: &World) -> Vec<(Plane, Pos)> {
     w.area
         .places()
         .iter()
-        .filter(|p| p.kind == EntityKind::DungeonEntrance)
+        .filter(|p| matches!(w.area.role(p.id), Some(SiteRole::Entrance(_))))
         .map(|p| (Plane::below(p.id), p.position))
         .collect()
 }
 
 fn fighters_on(w: &World, plane: Plane) -> Vec<(PersistentId, Pos)> {
     w.individuals
-        .fighters()
+        .creatures()
         .into_iter()
-        .filter(|&id| id != w.control.0 && w.individuals.plane(id) == plane)
+        .filter(|&id| w.individuals.plane(id) == plane)
         .map(|id| (id, w.individuals.read_character(id, |p, _, _| p)))
         .collect()
 }
 
 /// Every ring in the world, on a floor or carried.
 fn rings(w: &World) -> Vec<(Option<Plane>, Option<Pos>)> {
-    let ring = goccha_items::Item::plain("銀の指輪".into(), 200).keyed(RING);
+    let ring = crate::explore::content::catalog(&CONTENT)
+        .find(RING)
+        .unwrap();
     w.individuals
         .projection()
         .1
@@ -138,10 +152,17 @@ fn quiet_way(w: &World, plane: Plane, content: &Content) -> Option<Vec<Cell>> {
 /// Stand at a gate as if walked to. The walk itself is covered by the
 /// default journey; other entrances lie hundreds of tiles away.
 fn stand_at(w: &mut World, gate: Pos) {
-    let (area, tick) = (&w.area, w.tick);
+    stand_on(w, Plane::default(), gate);
+}
+
+fn stand_on(w: &mut World, plane: Plane, at: Pos) {
+    let (area, tick, tuning) = (plane.area(&w.area).unwrap(), w.tick, w.tuning);
     w.individuals
-        .change_plane(w.control.0, Plane::default(), gate, |_, knowledge| {
-            knowledge.perceive(area, gate.cell(), tick);
+        .change_plane(w.control.0, plane, at, |from, knowledge| {
+            if from != plane {
+                knowledge.change_plane(from, plane, area, tuning);
+            }
+            knowledge.perceive(area, at.cell(), tick);
         });
     w.refresh_objects();
 }
@@ -174,22 +195,17 @@ fn follow(w: &mut World, path: &[Cell]) -> Vec<Event> {
 fn a_journey_with_every_dungeon_is_the_one_its_own_seed_begins() {
     let bytes = |w: &World| postcard::to_allocvec(&w.save_state()).unwrap();
     let start = |seed| {
-        World::expedition_with_every_dungeon(
-            seed,
-            SurfaceTuning::STANDARD,
-            &CONTENT,
-            APPRAISAL,
-            COMBAT,
-            VITALS,
-            LAYOUTS,
-        )
-        .unwrap()
+        let dungeons = Dungeons::built_in();
+        let given = Given::at_midnight(&CONTENT, APPRAISAL, COMBAT, VITALS, dungeons);
+        UnderWay::with_every_dungeon(seed, SurfaceTuning::STANDARD, &given)
+            .and_then(UnderWay::arrive)
+            .unwrap()
     };
     // The third land has no river. Named, it stays the third.
     let named = expedition(3);
-    assert_eq!((named.seed(), gates(&named).len()), (3, 2));
+    assert_eq!((named.seed(), entrances(&named).len()), (3, 2));
     let found = start(3);
-    assert_eq!((found.seed(), gates(&found).len()), (4, 4));
+    assert_eq!((found.seed(), entrances(&found).len()), (4, 4));
     assert!(bytes(&found) == bytes(&expedition(4)));
 }
 
@@ -205,8 +221,7 @@ fn every_entrance_keeps_one_ring_out_of_sight_and_one_creature_in_view_with_a_wa
     for seed in 0..12 {
         let w = expedition(seed);
         let gates = gates(&w);
-        assert_eq!(dungeon::floors(&w.area).count(), gates.len(), "{seed}");
-        assert_eq!(rings(&w).len(), gates.len(), "{seed}");
+        assert_eq!(rings(&w).len(), entrances(&w).len(), "{seed}");
         for (plane, _) in gates {
             let area = plane.area(&w.area).unwrap();
             let layout = plane.layout(&w.area).unwrap();
@@ -401,7 +416,7 @@ fn a_trip_for_the_ring_through_files_is_the_trip_without_them() {
             t.reopen();
             let bag = t.cut.objects().bag.items;
             assert!(bag.iter().any(|i| i.observed_id == ring));
-            assert_eq!(rings(&t.cut).len(), gates.len());
+            assert_eq!(rings(&t.cut).len(), entrances(&t.cut).len());
             assert_eq!(rings(&t.cut).iter().filter(|r| r.0.is_none()).count(), 1);
             assert_eq!(t.cut.individuals.projection().1.count(), people);
             trips += 1;
@@ -426,6 +441,7 @@ fn a_creature_keeps_its_own_eyes_below_ground() {
         for (id, home) in fighters_on(&w, plane) {
             let mut surface = Knowledge::new(area, SurfaceTuning::STANDARD);
             surface.perceive(area, home.cell(), 0);
+            surface.newly_in_sight();
             for w in [&w, &reopened] {
                 w.individuals.read_character(id, |_, _, eyes| {
                     assert_eq!(eyes.sight_units(), 8 * UNITS_PER_TILE);
@@ -506,11 +522,13 @@ fn a_record_goes_on_as_it_was_when_only_the_start_of_a_journey_is_tuned() {
     };
     let ladder = |id: &str| Change::new(Kind::Loot, None, "/ladder", vec![id]);
     let tier = Change::new(Kind::Loot, None, "/circulating_tier", 5);
-    let places =
-        |all: Value| json!({"abandoned_mine": all, "crypt": all, "ruins": all, "watchtower": all});
+    let places = |all: Value, crypt: Value| json!({"abandoned_mine": all, "crypt": crypt, "rock_cave": all, "ruins": all, "watchtower": all});
     let (nobody, swarms) = (
-        places(json!([])),
-        places(json!([{"enemy": "cave_bat", "count": 8}])),
+        places(json!([]), json!([])),
+        places(
+            json!([{"enemy": "cave_bat", "count": 8}]),
+            json!([{"enemy": "cave_bat", "count": 4}]),
+        ),
     );
     let tuned = [
         vec![
@@ -532,7 +550,7 @@ fn a_record_goes_on_as_it_was_when_only_the_start_of_a_journey_is_tuned() {
             "/goods/5/supply/count",
             9,
         )],
-        // Nobody below but the posted one, and bats everywhere, eight to a floor.
+        // Nobody below but the posted one, and bats everywhere, eight to a floor of rooms.
         vec![Change::new(Kind::Dwellers, None, "/places", nobody)],
         vec![Change::new(Kind::Dwellers, None, "/places", swarms)],
         vec![Change::new(
@@ -556,10 +574,10 @@ fn a_record_goes_on_as_it_was_when_only_the_start_of_a_journey_is_tuned() {
         MoveIntent::new(i64::from(foe.x - here.x), i64::from(foe.y - here.y))
     };
     // Whoever wears something shows what the loot decides.
-    let begun = begin(7, &CLAD, COMBAT, LAYOUTS);
+    let begun = begin(7, &CLAD, COMBAT, Dungeons::built_in()).with_foe_ahead();
     // Each makes another journey of one begun today.
     for (i, content) in tuned.iter().enumerate() {
-        let other = begin(7, content, COMBAT, LAYOUTS);
+        let other = begin(7, content, COMBAT, Dungeons::built_in());
         assert!(state(&other) != state(&begun), "{i} changes nothing");
     }
     let mut fight = begun.clone();
@@ -615,7 +633,7 @@ fn a_file_opens_only_where_its_floors_are_still_dug_the_same() {
     let path = dir.path().join("journey");
     fn with(layouts: &str) -> Definitions<'_> {
         Definitions {
-            layouts: Some(layouts),
+            dungeons: Some(Dungeons::laid_by(layouts)),
             ..*DEFINITIONS
         }
     }
@@ -643,15 +661,15 @@ fn a_file_opens_only_where_its_floors_are_still_dug_the_same() {
         ("abandoned_mine", "AbandonedMine"),
         ("watchtower", "Watchtower"),
     ] {
-        let edited = LAYOUTS.replace(
+        let edited = Dungeons::built_in().layouts.replace(
             &format!("style\t{row}\t44\t34\t"),
             &format!("style\t{row}\t48\t36\t"),
         );
-        assert_ne!(edited, LAYOUTS);
+        assert_ne!(edited, Dungeons::built_in().layouts);
         let same = !kinds.contains(kind);
         opened[usize::from(same)] += 1;
         let back = World::resume_with(&path, with(&edited));
-        let other = begin(seed, &CONTENT, COMBAT, &edited);
+        let other = begin(seed, &CONTENT, COMBAT, Dungeons::laid_by(&edited));
         if same {
             assert_eq!(back.unwrap().observe(), w.observe());
             assert_eq!(other.area, w.area);
@@ -692,10 +710,29 @@ fn floors_make_room_for_whatever_territory_the_encounter_table_gives() {
         let content = CONTENT.with(&[change]).unwrap();
         (content, COMBAT.replace("iron_beetle\t6", &posted))
     };
+    // The crypt is dug for the most its own file allows, and no journey begins with more.
+    let places = Places::read(|file| {
+        let text = std::fs::read_to_string(format!("../../{file}"))?;
+        Ok(text.replace("\"most_sight_units\": 4096", "\"most_sight_units\": 5200"))
+    });
+    let places = places.unwrap();
+    let wider = Dungeons {
+        places: &places,
+        ..Dungeons::built_in()
+    };
     for (sight, posting) in [(3000, 8), (4096, 5), (5200, 7)] {
         let (content, combat) = territory(sight, posting);
         for seed in [7, 8] {
-            let w = begin(seed, &content, &combat, LAYOUTS);
+            let own = Dungeons::built_in();
+            let own = if sight > 4096 {
+                let region = RegionInput::from_seed(seed, SurfaceTuning::STANDARD);
+                let w = World::expedition(seed, &region, &content, APPRAISAL, &combat, VITALS, own);
+                assert_eq!(w.unwrap_err().field, "den.most_sight_units");
+                wider
+            } else {
+                own
+            };
+            let w = begin(seed, &content, &combat, own);
             for (plane, _) in gates(&w) {
                 let area = plane.area(&w.area).unwrap();
                 let home = fighters_on(&w, plane)[0].1;
@@ -710,7 +747,15 @@ fn floors_make_room_for_whatever_territory_the_encounter_table_gives() {
     let (content, combat) = territory(4800, 5);
     for seed in 0..4 {
         let region = RegionInput::from_seed(seed, SurfaceTuning::STANDARD);
-        let w = World::expedition(seed, &region, &content, APPRAISAL, &combat, VITALS, LAYOUTS);
+        let w = World::expedition(
+            seed,
+            &region,
+            &content,
+            APPRAISAL,
+            &combat,
+            VITALS,
+            Dungeons::built_in(),
+        );
         assert_eq!(w.unwrap_err().field, "posting");
     }
 }

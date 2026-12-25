@@ -7,8 +7,9 @@ const NoticeLayout := preload("res://explore/tests/notice_layout.gd")
 const WorldPort := preload("res://explore/world_port.gd")
 const TICK := GocchaExplore.TICK_USEC
 ## The definitions only a new journey reads.
-const STARTING := ["dungeons/chests", "dungeons/dwellers", "departure/departure", "residents/shopkeeper", "trade/shop",
-	"places/crypt"]
+const STARTING := ["dungeons/chests", "dungeons/dwellers", "departure/departure", "residents/shopkeeper", "trade/shop"]
+## The one a journey digs its crypts by each time it is opened.
+const DUG_BY := "places/crypt"
 ## A window small enough for the folio to fold and ScreenScale to keep its text legible.
 const SMALL := Vector2i(520, 550)
 
@@ -71,7 +72,9 @@ func _bridge(path: String) -> String:
 		if live.advance(16 * TICK) != other.advance(16 * TICK):
 			return "different events after reload"
 	var crowded := _with_more_than_a_place_holds(path)
-	return crowded if crowded != "" else _without_what_starts_one(path)
+	if crowded == "":
+		crowded = _without_what_starts_one(path)
+	return crowded if crowded != "" else _without_what_digs_its_floors(path)
 
 
 ## One creature more than the crypt has room for starts no journey, and the file that asks for it
@@ -122,6 +125,28 @@ func _without_what_starts_one(path: String) -> String:
 			elif resumed.world.save_journey(path) != "":
 				failure = "with %s %s the journey could not be saved" % [file, text]
 		WorldPort.content_root = shipped
+	return failure
+
+
+## Without the definition its crypt is dug by, a journey is refused with the reason and its file is
+## left as it was.
+func _without_what_digs_its_floors(path: String) -> String:
+	var record := FileAccess.get_file_as_bytes(path)
+	var shipped := WorldPort.content_root
+	var dir := DirAccess.create_temp("undug")
+	var failure := EditedContent.put(dir.get_current_dir(), {})
+	var edited := dir.get_current_dir().path_join("content/%s.json" % DUG_BY)
+	for text: String in ["missing", "{}"]:
+		if failure != "":
+			break
+		if text == "missing":
+			DirAccess.remove_absolute(edited)
+		else:
+			FileAccess.open(edited, FileAccess.WRITE).store_string(text)
+		var error: String = WorldPort.resume_journey(path).get("error", "")
+		if error != "incompatible_definitions" or FileAccess.get_file_as_bytes(path) != record:
+			failure = "with %s %s the journey opened or its file changed: %s" % [DUG_BY, text, error]
+	WorldPort.content_root = shipped
 	return failure
 
 
@@ -193,10 +218,10 @@ func _play(path: String) -> String:
 	file.close()
 	drive.tap(KEY_F9)
 	drive.tap(KEY_F9)
-	var formats := "新しい版のゲームの記録なので読み込めません（記録は形式 %d、この版は形式 %d）" % [future[6], future[6] - 1]
-	if current_scene != scene or not slot.notice.text.contains(formats):
+	if current_scene != scene or not slot.notice.text.contains("ゲームの決まりが違う版の記録なので読み込めません"):
 		return "unsupported version disturbed the scene"
 	# The longest line the save shows.
+	slot._notice(slot.WORDS.elsewhere)
 	for window: Vector2i in [Driver.game_window(), SMALL]:
 		root.size = window
 		await process_frame

@@ -10,6 +10,8 @@ fn crawling_reports_the_exact_rate_even_between_whole_units() {
             let mut w = World::new(area.clone(), SEED);
             assert_eq!(w.observe().player.velocity, Velocity::default());
             w.apply(Command::SetMove(MoveIntent::new(x, y))).unwrap();
+            // Once it points there.
+            advance_ticks(&mut w, TURN_TICKS);
             for _ in 0..128 {
                 let before = w.observe().player;
                 w.advance(TICK_MICROS);
@@ -43,6 +45,8 @@ fn the_slowest_held_directions_report_their_exact_rate_too() {
         for (x, y) in [(1, 0), (0, 1), (-1, 1), (1, -2), (3, 4), (-4, -1)] {
             let mut w = World::new(area.clone(), SEED);
             w.apply(Command::SetMove(MoveIntent::new(x, y))).unwrap();
+            // Once it points there.
+            advance_ticks(&mut w, TURN_TICKS);
             for _ in 0..16 {
                 w.advance(TICK_MICROS);
                 let p = w.observe().player;
@@ -64,10 +68,10 @@ fn the_slowest_held_directions_report_their_exact_rate_too() {
 }
 
 #[test]
-fn scale_changes_preserve_the_sample_and_pause_clears_it() {
+fn scale_changes_preserve_the_sample_and_a_pause_hides_it() {
     let mut cases = 0;
     for (_, area) in worlds() {
-        let mut w = World::new(area, SEED);
+        let mut w = World::new(area, SEED).at_once();
         w.apply(Command::SetMove(MoveIntent::new(FULL, 0))).unwrap();
         w.advance(TICK_MICROS);
         let east = w.observe().player.velocity;
@@ -81,7 +85,7 @@ fn scale_changes_preserve_the_sample_and_pause_clears_it() {
             assert_eq!(w.observe().player.velocity, Velocity::default());
             w.apply(Command::SetPaused(false)).unwrap();
             w.advance(1);
-            assert_eq!(w.observe().player.velocity, Velocity::default());
+            assert_eq!(w.observe().player.velocity, east, "as it was before");
             w.advance(TICK_MICROS * u64::from(den) - 1);
             assert_eq!(w.observe().player.velocity, east);
             cases += 1;
@@ -144,7 +148,7 @@ fn velocity_integrates_to_each_position_and_the_exact_travel_endpoint() {
 fn a_batch_ending_on_arrival_differs_from_one_ending_a_tick_later() {
     let mut cases = 0;
     for (_, area) in worlds() {
-        let mut w = World::new(area, SEED);
+        let mut w = World::new(area, SEED).at_once();
         let mut goal = w.observe().player.position;
         goal.x += 40; // 38.4 units, then 1.6, then none.
         w.apply(Command::MoveTo(goal)).unwrap();
@@ -173,13 +177,13 @@ fn a_batch_ending_on_arrival_differs_from_one_ending_a_tick_later() {
 fn hidden_obstacles_do_not_change_velocity_until_the_body_is_affected() {
     let mut hidden = 0;
     let mut pairs = 0;
-    for obstacle in ["F", "T"] {
+    for obstacle in ["~", "T"] {
         for command in [
             Command::SetMove(MoveIntent::new(FULL, 0)),
             Command::MoveTo(Cell::new(12, 0).center()),
         ] {
-            let mut a = World::new(build(&["S..............."]), SEED);
-            let mut b = World::new(build(&[&format!("S...........{obstacle}...")]), SEED);
+            let mut a = World::new(build(&["S..............."]), SEED).at_once();
+            let mut b = World::new(build(&[&format!("S...........{obstacle}...")]), SEED).at_once();
             let cell = Cell::new(12, 0);
             for w in [&mut a, &mut b] {
                 assert!(!w.land_since(0).iter().any(|l| l.cell == cell));
@@ -213,12 +217,12 @@ fn hidden_obstacles_do_not_change_velocity_until_the_body_is_affected() {
 }
 
 // Fixed two-row scene recorded on 604c6b3. The initial straight route
-// changes on sight of the fence. Entering the goal cell and reaching
+// changes on sight of the water. Entering the goal cell and reaching
 // its centre are separate events, with a partial final step.
 #[test]
-fn arrival_after_discovering_a_fence_keeps_the_last_fractional_step() {
-    let area = build(&["S...........F...E", "................."]);
-    let mut world = World::new(area, SEED);
+fn arrival_after_discovering_water_keeps_the_last_fractional_step() {
+    let area = build(&["S...........~...E", "................."]);
+    let mut world = World::new(area, SEED).at_once();
     let goal = Cell::new(16, 0).center();
     world.apply(Command::MoveTo(goal)).unwrap();
     let mut events = Vec::new();

@@ -14,7 +14,8 @@ const SlotPicture := preload("res://explore/slot_picture.gd")
 const FONT := preload("res://assets/MPLUSRounded1c-Medium.ttf")
 const EXPLORE := "res://explore/explore.tscn"
 const ERRORS := {
-	"incompatible_definitions": "品物・鑑定・戦闘・身体・地下・救助の定義が違う版の記録なので読み込めません",
+	"unsupported_version": "ゲームの決まりが違う版の記録なので読み込めません",
+	"incompatible_definitions": "ゲームの決まりが違う版の記録なので読み込めません",
 	"invalid": "旅の記録が壊れています",
 	"read_failed": "旅の記録を読み込めません",
 }
@@ -146,8 +147,8 @@ func cancel_pending() -> void:
 	_pending = ""
 
 
-## A key a window took for itself never arrives here. It ends a pending confirmation as any
-## key but the confirming one does, and takes the question off the screen with it.
+## Any key but the confirming one ends a pending confirmation, whoever has it, and takes the question off
+## the screen with it.
 func key_taken() -> void:
 	if _pending != "":
 		_clear()
@@ -205,7 +206,7 @@ func request_save() -> void:
 		"going_back":
 			pass
 		"definitions_mismatch":
-			_notice("この旅と現在の品物・鑑定・戦闘・身体・救助の定義が合わないため保存できません")
+			_notice("この旅とは、ゲームの決まりが違うので保存できません")
 		_:
 			_notice("保存できませんでした")
 
@@ -230,21 +231,16 @@ func _ask_load() -> void:
 		_notice(WORDS.elsewhere if known != "" and _asked != known else WORDS.reload, "load")
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if get_tree().current_scene != get_parent() or not event is InputEventKey:
-		return
-	if not event.pressed or event.echo or event.is_command_or_control_pressed():
-		return
-	var saves: bool = event.is_action("journey_save")
-	# With Alt the keys that take things work as well, and these two do not.
-	if event.alt_pressed or not (saves or event.is_action("journey_load")):
-		key_taken()
-		return
-	get_viewport().set_input_as_handled()
-	if saves:
+func use(given: Array) -> bool:
+	if get_tree().current_scene != get_parent():
+		return false
+	if &"journey_save" in given:
 		request_save()
-	else:
+	elif &"journey_load" in given:
 		request_load()
+	else:
+		return false
+	return true
 
 
 ## The world and the screen it is played on, in one file. What the screen still means to do
@@ -266,7 +262,7 @@ func save() -> String:
 		return refused
 	path = where
 	known = JourneySlots.digest(where)
-	var place := "above" if get_parent().port.stairs.return_at == null else "below"
+	var place := "below" if get_parent().port.is_below() else "above"
 	JourneySlots.write_card(path, known, kind, title, place, null)
 	_add_picture(place)
 	return ""
@@ -287,16 +283,6 @@ func _add_picture(place: String) -> void:
 func settled() -> void:
 	while _taking > 0:
 		await _taken
-
-
-## v1 app_session.gd version_refusal: name the side that wrote the record.
-static func _refusal(result: Dictionary) -> String:
-	if result.error != "unsupported_version":
-		return ERRORS[result.error]
-	var made_by := "前の版" if result.saved_version < result.current_version else "新しい版"
-	return "%sのゲームの記録なので読み込めません（記録は形式 %d、この版は形式 %d）" % [
-		made_by, result.saved_version, result.current_version
-	]
 
 
 ## The scene a record goes on in, as {scene}, or why it does not, as {error}. It starts with empty
@@ -334,9 +320,9 @@ func _resume() -> void:
 		if result.error in ["changed", "gone"]:
 			_ask_load()
 		else:
-			_notice(_refusal(result))
+			_notice(ERRORS[result.error])
 		return
-	set_process_unhandled_input(false)
+	get_parent().presses.set_process_input(false)
 	get_parent().set_process_unhandled_input(false)
 	# The fresh scene starts running even if a menu paused this one.
 	get_tree().paused = false

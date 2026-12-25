@@ -9,6 +9,9 @@
         "../schemas/items.schema.json"
       ]
     },
+    "bag_cell": {
+      "$ref": "#/$defs/BagCell"
+    },
     "records": {
       "type": "array",
       "items": {
@@ -17,72 +20,71 @@
     },
     "version": {
       "type": "integer",
-      "maximum": 2,
-      "minimum": 2
+      "maximum": 5,
+      "minimum": 5
     }
   },
   "additionalProperties": false,
   "required": [
     "$schema",
     "version",
+    "bag_cell",
     "records"
   ],
   "$defs": {
     "Armor": {
-      "description": "Worn and made of a material, which changes its weight and protection.",
+      "description": "Worn and made of a material, which changes its weight and says how hard and how brittle it is.\nHow thick it is follows from `base_weight_grams` and `size`.",
       "type": "object",
       "properties": {
-        "bag_size": {
-          "$ref": "#/$defs/BagSize"
+        "broken_size": {
+          "description": "What is left of it once it is broken.",
+          "$ref": "#/$defs/Size"
         },
         "durability_points": {
+          "description": "How much it loses by a blow, whether or not that hurts, comes from its material and what\nstrikes it, and is counted in hundredths of these.",
           "type": "integer",
           "maximum": 65535,
           "minimum": 1
         },
-        "protection_points": {
-          "type": "integer",
-          "maximum": 65535,
-          "minimum": 0
-        },
         "slot": {
           "$ref": "#/$defs/Slot"
-        },
-        "wear_points_per_blow": {
-          "description": "Lost each time a blow reaches the wearer, whether or not it hurts.",
-          "type": "integer",
-          "maximum": 65535,
-          "minimum": 0
         }
       },
       "additionalProperties": false,
       "required": [
         "slot",
-        "bag_size",
-        "durability_points",
-        "wear_points_per_blow",
-        "protection_points"
+        "broken_size",
+        "durability_points"
       ]
     },
-    "BagSize": {
-      "description": "The cells of the bag a piece lies on before it is turned.",
+    "BagCell": {
+      "description": "What one cell of a bag takes. The cells of every piece and how many share a stack follow from\nthis and from the piece's own size and weight.",
       "type": "object",
       "properties": {
-        "height_cells": {
+        "most_grams": {
+          "description": "At most what a stack weighs in it. One piece may weigh more.",
           "type": "integer",
-          "maximum": 4,
+          "maximum": 65536999,
           "minimum": 1
         },
-        "width_cells": {
+        "overhang_units": {
+          "description": "How far a piece may stick out of its cells, both ends together.",
           "type": "integer",
-          "maximum": 8,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "side_units": {
+          "description": "Of a cube.",
+          "type": "integer",
+          "maximum": 65535,
           "minimum": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "width_cells",
-        "height_cells"
+        "side_units",
+        "overhang_units",
+        "most_grams"
       ]
     },
     "Eat": {
@@ -170,6 +172,34 @@
         }
       ]
     },
+    "Find": {
+      "description": "Worth something to a shop and of no use so far. Stacked like a supply.",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "Form": {
+      "description": "The part of a weapon, a body or a fist that touches in a blow. A thin one cuts, a thick one\nbreaks, and a small one carries little.",
+      "type": "object",
+      "properties": {
+        "thickness_mm": {
+          "description": "At the very edge, tip or head, and not of the blade behind it.",
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1
+        },
+        "width_mm": {
+          "description": "Of an edge, how much of it lands at once.",
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "width_mm",
+        "thickness_mm"
+      ]
+    },
     "Heal": {
       "type": "object",
       "properties": {
@@ -204,6 +234,9 @@
         "name": {
           "type": "string",
           "pattern": "^\\S(.*\\S)?$"
+        },
+        "size": {
+          "$ref": "#/$defs/Size"
         }
       },
       "additionalProperties": false,
@@ -211,6 +244,7 @@
         "id",
         "name",
         "base_weight_grams",
+        "size",
         "kind"
       ]
     },
@@ -263,6 +297,18 @@
           "required": [
             "resource"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "find": {
+              "$ref": "#/$defs/Find"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "find"
+          ]
         }
       ]
     },
@@ -298,16 +344,34 @@
     "Resource": {
       "description": "What other things are made of. Stacked like a supply, but it does nothing by itself.",
       "type": "object",
+      "additionalProperties": false
+    },
+    "Size": {
+      "description": "The box a piece fills as it lies in the bag, beside a person of the world. The picture of a\nsmall thing may be drawn larger.",
+      "type": "object",
       "properties": {
-        "stack_limit": {
+        "height_units": {
           "type": "integer",
-          "maximum": 20,
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "thickness_units": {
+          "description": "Up from the bottom of the bag.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "width_units": {
+          "type": "integer",
+          "maximum": 65535,
           "minimum": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "stack_limit"
+        "width_units",
+        "height_units",
+        "thickness_units"
       ]
     },
     "Slot": {
@@ -318,41 +382,34 @@
       ]
     },
     "Supply": {
-      "description": "Used up, and stacked in one cell of the bag.",
+      "description": "Used up, and stacked in the bag.",
       "type": "object",
       "properties": {
         "effect": {
           "$ref": "#/$defs/Effect"
-        },
-        "stack_limit": {
-          "type": "integer",
-          "maximum": 20,
-          "minimum": 1
         }
       },
       "additionalProperties": false,
       "required": [
-        "stack_limit",
         "effect"
       ]
     },
     "Weapon": {
-      "description": "Held in the hand and made of a material, which changes its weight and attack.",
+      "description": "Held in the hand and made of a material, which changes its weight, times and force and says how\nhard and how brittle it is.",
       "type": "object",
       "properties": {
-        "attack_points": {
-          "description": "Added to the wielder's own.",
-          "type": "integer",
-          "maximum": 65535,
-          "minimum": 1
-        },
-        "bag_size": {
-          "$ref": "#/$defs/BagSize"
+        "broken_size": {
+          "description": "What is left of it once it is broken.",
+          "$ref": "#/$defs/Size"
         },
         "durability_points": {
+          "description": "How much it loses by a blow comes from its material and what it strikes, and is counted in\nhundredths of these.",
           "type": "integer",
           "maximum": 65535,
           "minimum": 1
+        },
+        "form": {
+          "$ref": "#/$defs/Form"
         },
         "reach_units": {
           "description": "From the middle of one body to the middle of the other, struck as 328 wide to each side; a\nwider or narrower one by the difference farther or nearer. 1024 to a metre.",
@@ -365,14 +422,14 @@
           "maximum": 65535,
           "minimum": 1
         },
-        "wear_points_per_blow": {
-          "description": "Lost each time a blow with it reaches a body.",
+        "striking_grams": {
+          "description": "What of `base_weight_grams` is behind the blow. Every 150 g of it add a point to the arm's\n18, times the material's `multipliers_permille.attack`.",
           "type": "integer",
-          "maximum": 65535,
-          "minimum": 0
+          "maximum": 65536999,
+          "minimum": 1
         },
         "windup_ticks": {
-          "description": "64 to a second.",
+          "description": "64 to a second, at `base_weight_grams`. A lighter one of the same form takes less.",
           "type": "integer",
           "maximum": 65535,
           "minimum": 1
@@ -380,10 +437,10 @@
       },
       "additionalProperties": false,
       "required": [
-        "bag_size",
+        "broken_size",
         "durability_points",
-        "wear_points_per_blow",
-        "attack_points",
+        "form",
+        "striking_grams",
         "reach_units",
         "windup_ticks",
         "recovery_ticks"

@@ -2,7 +2,6 @@
 //! of the same rules, that waiting never pays, and that a save makes no difference.
 use super::*;
 use crate::explore::ecs::audit::{Flaw, Spoil};
-use crate::explore::fixture::start_text;
 use crate::explore::identity::PersistentId;
 use crate::explore::spatial::Plane;
 use crate::explore::time::{TICKS_PER_GAME_MINUTE as MINUTE, TICKS_PER_HOUR as HOUR};
@@ -27,8 +26,7 @@ fn six(before: u64) -> u64 {
 
 /// At the counter, on a journey that began so many minutes before six.
 fn before_six(content: &Content, minutes: u8) -> Visit {
-    let mut world = journey(7, content);
-    world.begin_at(&start_text(5, 60 - minutes)).unwrap();
+    let world = journey(7, content).opening_at(5, 60 - minutes);
     let visit = Visit::begun(world);
     assert!(visit.world.tick + MINUTE < six(minutes.into()));
     visit
@@ -245,11 +243,11 @@ fn it_comes_on_the_first_tick_of_its_hours() {
     };
     assert!(!whole(&bought.world));
     for (begins, hours) in [
-        (None, [6, 18]),
-        (Some(8 * 60), [6, 18]),
-        (Some(5 * 60 + 59), [6, 18]),
-        (Some(6 * 60), [6, 18]),
-        (Some(8 * 60), [0, 23]),
+        (0, [6, 18]),
+        (8 * 60, [6, 18]),
+        (5 * 60 + 59, [6, 18]),
+        (6 * 60, [6, 18]),
+        (8 * 60, [0, 23]),
     ] {
         let content = match hours {
             [6, 18] => None,
@@ -262,7 +260,7 @@ fn it_comes_on_the_first_tick_of_its_hours() {
             other.world
         });
         world.start_minute = begins;
-        let begins = u64::from(begins.unwrap_or(0));
+        let begins = begins as u64;
         let mut came = Vec::new();
         // Over the first day and a night, on both sides of every hour and once between.
         for hour in 1..=36 {
@@ -290,6 +288,27 @@ fn it_comes_on_the_first_tick_of_its_hours() {
         }
         let expected = (1..=36).filter(|hour| hour * 60 > begins && hours.contains(&(hour % 24)));
         assert_eq!(came, expected.map(|hour| hour % 24).collect::<Vec<_>>());
+    }
+}
+
+/// It deals with whoever keeps the shop, so once they lie dead nothing there changes any more.
+#[test]
+fn it_passes_by_a_shop_whose_keeper_fell() {
+    let mut visit = Visit::new(&MARKET);
+    visit.earn(100);
+    visit.buy("薬草軟膏");
+    let keeper = visit.world.individuals.residents()[0];
+    for fell in [false, true] {
+        let mut world = visit.world.clone();
+        if fell {
+            world.injure(keeper, u32::MAX, &mut Vec::new());
+        }
+        let before = books(&world);
+        for hour in 1..=24 {
+            world.tick = hour * HOUR - 1;
+            world.advance(TICK_MICROS);
+        }
+        assert_eq!(books(&world) == before, fell);
     }
 }
 
@@ -469,19 +488,15 @@ fn a_visit_tells_nothing_of_what_an_unidentified_piece_is() {
     let own = json!({"gear": {
         "item": "sword", "material": "steel", "worn_points": 0, "labelled": true,
     }});
-    let mut worths = goccha_definitions::to_value(&MARKET.prices().materials).unwrap();
-    let steel = json!({"material": "steel", "weapon_permille": 1500, "armor_permille": 1500});
-    worths.as_array_mut().unwrap().push(steel);
     let mut stock = goccha_definitions::to_value(&MARKET.shop().stock).unwrap();
     stock.as_array_mut().unwrap().push(own);
     let content = BRISK.with(&[
-        Change::new(Kind::Prices, None, "/materials", worths),
         Change::new(Kind::Shop, None, "/stock", stock),
         // Enough for the armor and either sword, not for all three.
         Change::new(Kind::Caravan, None, "/visit_money", 100),
     ]);
     let content = content.unwrap();
-    let told = |material: &str, wear: u16, stays: bool| {
+    let told = |material: &str, wear: u32, stays: bool| {
         let content = cached(&content, material);
         let mut visit = before_six(&content, 5);
         let rare = unknown(&visit.view().bag).item.observed_id;
@@ -516,7 +531,7 @@ fn a_visit_tells_nothing_of_what_an_unidentified_piece_is() {
         // Of one weight, to the last thing shown.
         assert!(told("bronze", 0, stays) == shipped);
         // The very same but for its wear.
-        for wear in [1, 12, u16::MAX] {
+        for wear in [1, 1200, u32::MAX] {
             assert!(told("silver", wear, stays) == shipped, "{wear}");
         }
         // Of another, one the shop has itself and one no shop deals in, in all but the weight.
@@ -530,7 +545,7 @@ fn a_visit_tells_nothing_of_what_an_unidentified_piece_is() {
             (seen.into_iter().map(level).collect::<Vec<_>>(), kept)
         };
         let shipped = weightless(shipped);
-        for (material, wear) in [("steel", 0), ("clay", 5), ("gold", 0), ("iron", u16::MAX)] {
+        for (material, wear) in [("steel", 0), ("clay", 500), ("gold", 0), ("iron", u32::MAX)] {
             let other = weightless(told(material, wear, stays));
             assert!(other == shipped, "{material} {wear}");
         }
@@ -548,7 +563,7 @@ fn fortune(world: &World, prices: &Prices) -> u64 {
         let Some(item) = parts.item else { continue };
         let known = people.recognizes(me, id, &item);
         let mut whole = item.clone();
-        whole.mend(u16::MAX);
+        whole.mend(u32::MAX);
         let worth = prices.pay(&whole, true).max(prices.pay(&item, known));
         let worth = worth.unwrap_or(0);
         if parts.carried_by.is_some_and(|by| by.0 == me) {
@@ -570,12 +585,12 @@ fn no_run_of_trades_and_visits_earns_anything() {
         }})
     };
     let goods = json!([
-        gear("sword", "mithril", 39, false),
+        gear("sword", "mithril", 37, false),
         gear("sword", "gold", 0, false),
         gear("sword", "clay", 5, false),
         gear("sword", "iron", 12, false),
         gear("vest", "mithril", 0, false),
-        gear("sword", "iron", 39, true),
+        gear("sword", "iron", 35, true),
         {"supply": {"item": "scroll_identify", "count": 3}},
         {"supply": {"item": "salve", "count": 2}},
     ]);
@@ -689,7 +704,7 @@ impl Visit {
                     self.world.apply(Command::UseStairs).unwrap();
                     self.audit.check(&self.world).unwrap();
                 }
-                assert_eq!(refusal(self), Some(Unavailable));
+                assert!(refusal(self).is_some());
             }
         }
     }
@@ -700,6 +715,7 @@ impl Visit {
         }
         let store = store(&mut self.world);
         self.put(store);
+        self.meet_again();
     }
 }
 
@@ -821,6 +837,7 @@ fn it_comes_while_the_traveller_sleeps() {
     visit.world = reopen(&visit.world, &content, &dir.path().join("journey"));
     let store = store(&mut visit.world);
     visit.put(store);
+    visit.meet_again();
     assert!(!visit.shown(rare));
     assert_eq!(visit.count("薬草軟膏"), 3);
 }

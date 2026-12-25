@@ -230,7 +230,7 @@ fn movement_goes_at_any_angle_and_diagonals_are_not_faster() {
             (3000, -4000, 576, -768),
             (300, 400, 288, 384),
         ] {
-            let mut world = World::new(restart(area, spot), SEED);
+            let mut world = World::new(restart(area, spot), SEED).at_once();
             world
                 .apply(Command::SetMove(MoveIntent::new(x, y)))
                 .unwrap();
@@ -241,7 +241,7 @@ fn movement_goes_at_any_angle_and_diagonals_are_not_faster() {
             assert_eq!(player.facing, MoveIntent::new(x, y));
         }
         // Tiny inputs still move: the remainder is carried, not dropped.
-        let mut world = World::new(restart(area, spot), SEED);
+        let mut world = World::new(restart(area, spot), SEED).at_once();
         world
             .apply(Command::SetMove(MoveIntent::new(1, 0)))
             .unwrap();
@@ -282,7 +282,7 @@ fn blocked_movement_stops_flush_and_slides_along_the_obstacle() {
         // The body touches the wall when its centre is one radius away.
         let flush = spot.y * UNITS_PER_TILE + BODY_RADIUS_UNITS;
         let push = |x, y| {
-            let mut world = World::new(restart(area, spot), SEED);
+            let mut world = World::new(restart(area, spot), SEED).at_once();
             world
                 .apply(Command::SetMove(MoveIntent::new(x, y)))
                 .unwrap();
@@ -506,7 +506,7 @@ fn stop_halts_where_the_body_is_and_keeps_its_facing() {
             x: spot.center().x + UNITS_PER_TILE,
             y: spot.center().y + UNITS_PER_TILE,
         };
-        let mut world = World::new(area.clone(), SEED);
+        let mut world = World::new(area.clone(), SEED).at_once();
         world.apply(Command::MoveTo(goal)).unwrap();
         advance_ticks(&mut world, 5);
         let before = world.observe().player;
@@ -616,7 +616,7 @@ fn assert_perception(area: &Area, inputs: &[Input]) -> usize {
     let mut sight_from = |here: Cell| {
         cache
             .entry(here)
-            .or_insert_with(|| (seen_in_detail(area, here), silhouettes(area, here)))
+            .or_insert_with(|| (seen_in_detail(area, here), noticed_by_size(area, here)))
             .clone()
     };
     for (i, f) in frames.iter().enumerate() {
@@ -627,13 +627,11 @@ fn assert_perception(area: &Area, inputs: &[Input]) -> usize {
         let here = o.player.cell;
         let moved = previous != Some(here);
         previous = Some(here);
-        // Every place seen in detail is noticed; a landmark also by its
-        // silhouette. Listed by id with where and when it was last seen.
+        // Every place seen in detail is noticed; from further off by the size
+        // of what stands there. Listed by id with where and when it was last seen.
         let (detail, far) = sight_from(here);
         for place in area.places() {
-            let cell = place.position.cell();
-            let now = detail.contains(&cell)
-                || (place.kind == EntityKind::Landmark && far.contains(&cell));
+            let now = notices_place(area, here, place, &detail, &far);
             if now {
                 noticed.insert(place.id, (place.kind, place.position, o.tick));
             }
@@ -749,7 +747,7 @@ fn remembered_land_keeps_what_was_seen_until_seen_again() {
         walk(&mut world, &there, 20_000);
         let changed = Tile {
             ground: Ground::Stone,
-            feature: Some(Feature::Entrance),
+            feature: None,
         };
         world.area_mut().set_tile(watched, changed);
         // Ticks pass while the change is out of sight.
@@ -790,14 +788,11 @@ fn remembered_entities_keep_their_last_seen_position() {
         };
         let seen = find(&world);
         assert!(seen.visible, "{name}");
-        let back: Vec<_> = route
-            .iter()
-            .rev()
-            .copied()
-            .take_while(|c| {
-                c.distance_squared(target.position.cell()) <= i64::from(SIGHT_RADIUS + 1).pow(2)
-            })
-            .collect();
+        let noticed = |&eye: &Cell| {
+            let detail = seen_in_detail(area, eye);
+            notices_place(area, eye, &target, &detail, &noticed_by_size(area, eye))
+        };
+        let back: Vec<_> = route.iter().rev().copied().take_while(noticed).collect();
         let beyond = route[route.len() - back.len() - 1];
         walk(&mut world, &[back, vec![beyond]].concat(), 20_000);
         let remembered = find(&world);
@@ -966,7 +961,7 @@ fn run_to_the_far_end(area: Area) -> Pos {
             as i32,
         y: UNITS_PER_TILE / 2,
     };
-    let mut world = World::new(area, SEED);
+    let mut world = World::new(area, SEED).at_once();
     world
         .apply(Command::SetMove(MoveIntent::new(1000, 0)))
         .unwrap();
@@ -1061,7 +1056,7 @@ fn slicing_a_frame_near_the_bound_preserves_arrival() {
         let mut goal = start.center();
         goal.x += 652;
         let run = |frames: &[u64]| {
-            let mut world = World::new(area.clone(), SEED);
+            let mut world = World::new(area.clone(), SEED).at_once();
             world.apply(Command::MoveTo(goal)).unwrap();
             let events: Vec<_> = frames.iter().flat_map(|&us| world.advance(us)).collect();
             let seen = world.observe();

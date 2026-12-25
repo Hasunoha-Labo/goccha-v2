@@ -1,12 +1,46 @@
+use super::dungeon::mix;
+use super::identity::PersistentId;
 use super::protocol::{ObservedId, ResidentView};
 use super::step::Sighting;
-use super::{Area, BuildingRole, Cell, Pos, Settlement, SiteRole, TICKS_PER_SECOND};
+use super::{Area, BuildingRole, Cell, Pos, Pose, Settlement, TICKS_PER_SECOND};
 use goccha_definitions::Seconds;
 use goccha_definitions::resident::{Commute, Placement, Resident, Schedule};
 use goccha_residents::{Daily, Phase, Round, Routine, Stop};
 use std::collections::BTreeMap;
 
-pub(super) fn view(id: ObservedId, seen: &Sighting) -> ResidentView {
+/// What somebody looks like to anyone who has them in view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PersonLook {
+    /// Settles all that the calling leaves open: the same for the same person for as long as the
+    /// world lasts.
+    pub number: u32,
+    pub calling: Option<Calling>,
+}
+
+/// What somebody does for a living, as their clothes show it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Calling {
+    Shopkeeper,
+}
+
+const LOOK_SALT: u64 = 0x7065_7273_6f6e_2121;
+
+impl PersonLook {
+    /// `seed` is the world's. Whoever has it can work out `id` from the number, and so how many
+    /// things the world of a resident began with, but not what or where they are. Somebody who
+    /// came to be later would tell how much had been made by then, and needs a number of their own.
+    pub(super) fn new(seed: u64, id: PersistentId, calling: Option<Calling>) -> Self {
+        let number = mix(mix(seed ^ LOOK_SALT) ^ id.stored()) as u32;
+        Self { number, calling }
+    }
+}
+
+pub(super) fn view(
+    id: ObservedId,
+    seen: &Sighting,
+    look: Option<PersonLook>,
+    pose: Option<Pose>,
+) -> ResidentView {
     ResidentView {
         observed_id: id,
         name: seen.name.clone(),
@@ -18,6 +52,8 @@ pub(super) fn view(id: ObservedId, seen: &Sighting) -> ResidentView {
         },
         visible: seen.visible,
         last_seen_tick: seen.last_seen_tick,
+        look: look.filter(|_| seen.visible),
+        pose: pose.filter(|_| seen.visible),
     }
 }
 
@@ -34,25 +70,14 @@ pub(super) fn placed(who: &Placement) -> Routine {
     routine(name, schedule, home, (store.x, store.y))
 }
 
-// G can replace this conversion with the actual outside door position.
-// Positions and ties are independent of the order in which sites were built.
 /// The cell before the door of every building of the town, with the way out of that door.
 pub(super) fn doors(area: &Area) -> impl Iterator<Item = (BuildingRole, Cell, (i32, i32))> + '_ {
-    area.places().iter().filter_map(move |place| {
-        let SiteRole::Building {
-            settlement: Settlement::Town,
-            role,
-            frontage: (dx, dy),
-        } = area.role(place.id)?
-        else {
-            return None;
-        };
-        let lot = place.position.cell();
-        let front = Cell::new(lot.x + dx, lot.y + dy);
-        area.walkable(front).then_some((role, front, (dx, dy)))
-    })
+    area.buildings()
+        .filter(|b| b.settlement == Settlement::Town && area.walkable(b.front()))
+        .map(|b| (b.role, b.front(), b.out))
 }
 
+// Positions and ties are independent of the order in which sites were built.
 pub(super) fn frontages(
     area: &Area,
     wanted: BuildingRole,

@@ -34,19 +34,20 @@ pub(super) fn with_horn([near, near_half, far, far_half]: Numbers) -> World {
         Change::new(Kind::Enemy, Some("iron_beetle"), &field, value)
     });
     let content = CONTENT.with(&changes).unwrap();
-    region().with_encounter(RULES, &content).unwrap()
+    let w = region().with_encounter(RULES, &content).unwrap();
+    w.with_foe_ahead()
 }
 
 /// A fresh plain windup, as `approach` raises it.
 fn raised(horn: Numbers) -> World {
-    let mut w = with_horn(horn);
+    let mut w = with_horn(horn).at_once();
     approach(&mut w);
     w
 }
 
 /// A fresh charge, baited from the middle distance as `horn::baited` does.
 fn charged(horn: Numbers) -> World {
-    let mut w = with_horn(horn);
+    let mut w = with_horn(horn).at_once();
     let view = w.combatants();
     let forward = direction(view[0].position, view[1].position);
     w.apply(Command::SetMove(forward)).unwrap();
@@ -55,7 +56,7 @@ fn charged(horn: Numbers) -> World {
     }
     w.apply(Command::Stop).unwrap();
     assert!((0..100).any(|_| cue(&tick(&mut w), view[1].observed_id, Cue::Windup)));
-    let beetle = w.individuals.fighters()[1];
+    let beetle = w.individuals.creatures()[0];
     assert!(w.individuals.fighter(beetle).unwrap().ramming);
     w
 }

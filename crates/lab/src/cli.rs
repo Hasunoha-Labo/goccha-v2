@@ -29,8 +29,8 @@ and names the fight and the tick instead of printing a table.
 --region     the seed of the land the fights take place on, on the surface; default the game's own
 --items      a JSON file with a list of changes to the definitions under content/, for every
              comparison of the run: [{\"kind\": \"item\", \"id\": \"sword\", \"field\":
-             \"/kind/weapon/attack_points\", \"value\": 14}]. kind is material, item, enemy,
-             dwellers, chests, loot, departure, shopkeeper, prices or shop; id is null for the last
+             \"/kind/weapon/striking_grams\", \"value\": 2100}]. kind is material, substance,
+             item, enemy, dwellers, chests, loot, departure, shopkeeper, prices or shop; id is null for the last
              seven; an empty field is the whole record, which may be a new one. A field written
              twice in a value counts as its last
 --combat     a file of whole rows for client/combat.tsv, each in the place of the row with the
@@ -69,7 +69,7 @@ fn scene(change: Change) -> Scene {
     Scene { name, change }
 }
 
-fn number<T: std::str::FromStr>(text: &str) -> Result<T, String> {
+pub(crate) fn number<T: std::str::FromStr>(text: &str) -> Result<T, String> {
     text.parse().map_err(|_| format!("not a number: {text:?}"))
 }
 
@@ -85,7 +85,7 @@ fn list(text: &str) -> Result<Vec<String>, String> {
 }
 
 /// At most ten seconds: beyond that nobody is fighting.
-fn range(text: &str) -> Result<(u64, u64), String> {
+pub(crate) fn range(text: &str) -> Result<(u64, u64), String> {
     let (low, high) = text
         .split_once("..")
         .ok_or_else(|| format!("not a range like 10..24: {text:?}"))?;

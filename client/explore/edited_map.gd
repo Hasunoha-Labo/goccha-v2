@@ -11,6 +11,12 @@ const REFUSALS := {
 	"other_land": "この地図は、今のゲームとは違う土地に描かれています",
 	"name": "題名か作者の名前が長すぎるか、使えない文字が入っています",
 	"not_yet": "部屋のある建物は、まだゲームで使えません。壁や床や家具を取り除くと遊べます",
+	"plan_mark": "建物の間取りに、読み取れない印があります",
+	"building_size": "建物が大きすぎます。縦と横は16マス、高さは3階までです",
+	"building_empty": "マスが一つもない建物か階があります",
+	"overhang": "建物の上の階が、下の階からはみ出しています",
+	"unknown_part": "建物に、このゲームにはない用途、家具、外観が使われています",
+	"part_place": "家具か階段が、建物の外や壁の中など、置けない所にあります",
 	"invalid": "読み取れないマスがあります",
 	"height": "読み取れない高さがあります",
 	"protected": "ゲームにもとからある建物、柵、入口、目印が変えられています",
@@ -52,18 +58,20 @@ static func _of_file(path: String, answer: Callable) -> Dictionary:
 	return answer.call(map) if map.size() == length else {"error": UNOPENED}
 
 
-## The bytes as they are in the file: a String of them would end at the first NUL.
-static func begin(map: PackedByteArray) -> Dictionary:
+## The bytes as they are in the file: a String of them would end at the first NUL. With "under_way"
+## for WorldPort.arrived instead of the "world".
+static func set_out(map: PackedByteArray) -> Dictionary:
 	var given := WorldPort.definitions()
-	var begun: Dictionary = GocchaEditedMap.expedition(
-			map, given[0], given[1], given[2], given[3], given[4])
+	var begun: Dictionary = GocchaEditedMap.set_out(map, given[0], PackedStringArray(given.slice(1)),
+			FileAccess.get_file_as_string(WorldPort.start_file))
 	if begun.has("error"):
 		return {"error": _why(begun)}
-	var late: String = begun.world.begin_at(FileAccess.get_file_as_string(WorldPort.start_file))
-	if late != "":
-		return {"error": "%s\n%s" % [REFUSALS.definitions, late]}
-	return {"world": begun.world, "title": begun.title, "author": begun.author,
+	return {"under_way": begun.under_way, "title": begun.title, "author": begun.author,
 			"notice": _notice(begun.cut_off)}
+
+
+static func begin(map: PackedByteArray) -> Dictionary:
+	return WorldPort.arrived(set_out(map))
 
 
 ## Whether a journey would begin on this map, told as above without beginning one: no "world",

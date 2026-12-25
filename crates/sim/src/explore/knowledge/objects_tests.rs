@@ -20,6 +20,7 @@ fn last_seen_is_local_to_the_witness_and_discovery_order_survives_loss() {
             },
             velocity: Velocity { x: 2, y: 0 },
             visible: true,
+            moves: false,
             last_seen_tick: tick,
             in_reach: true,
         }),

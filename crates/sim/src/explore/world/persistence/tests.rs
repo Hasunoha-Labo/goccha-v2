@@ -2,6 +2,7 @@ use super::*;
 use crate::explore::definitions::{json, to_value};
 use crate::explore::items::shipped::{CLAD, CONTENT, beetle, cached, edited};
 use crate::explore::*;
+use goccha_items::Wear;
 
 fn compare(a: &World, b: &World) {
     assert_eq!(a.observe(), b.observe());
@@ -15,8 +16,12 @@ fn compare(a: &World, b: &World) {
 }
 
 fn reopen(source: &World, path: &Path) -> World {
-    source.save(path).unwrap();
-    let resumed = World::resume(path).unwrap();
+    let definitions = Definitions {
+        content: Some(&CONTENT),
+        ..Definitions::default()
+    };
+    source.save_with(path, definitions).unwrap();
+    let resumed = World::resume_with(path, definitions).unwrap();
     assert_eq!(source.area, resumed.area);
     assert_eq!(source.seed(), resumed.seed());
     assert_eq!(source.calendar(), resumed.calendar());
@@ -32,7 +37,7 @@ fn persisted_pickup_and_refusal_during_commute_continue_through_return() {
     // The shipped one stays at the store nearly all day.
     let stay = [("/schedule/dwell_seconds", 3)];
     let content = edited(&CONTENT, Kind::Shopkeeper, None, stay);
-    let mut live = World::seeded(7, &input, Some(content.shopkeeper())).unwrap();
+    let mut live = World::seeded(7, &input, Some(&content)).unwrap();
     let resident = live.individuals.residents()[0];
     let home = *live.individuals.resident_mut(resident).0;
     for _ in 0..5 {
@@ -93,28 +98,29 @@ fn bad_files_and_incomplete_replacements_leave_both_games_intact() {
     let bytes = std::fs::read(&path).unwrap();
     live.advance(TICK_MICROS);
     let before = live.clone();
-    for version in [1, 2, SAVE_VERSION - 1, SAVE_VERSION + 1] {
+    for at in MAGIC.len()..MAGIC.len() + STAMP.len() {
         let mut incompatible = bytes[..bytes.len() - 4].to_vec();
-        incompatible[MAGIC.len()..MAGIC.len() + 2].copy_from_slice(&version.to_le_bytes());
+        incompatible[at] ^= 1;
         incompatible.extend(crc32fast::hash(&incompatible).to_le_bytes());
         std::fs::write(&bad, &incompatible).unwrap();
         assert!(matches!(
             World::resume(&bad),
-            Err(SaveError::UnsupportedVersion(v)) if v == version
+            Err(SaveError::UnsupportedVersion)
         ));
         assert!(matches!(
             live.save(&bad),
-            Err(SaveError::UnsupportedVersion(v)) if v == version
+            Err(SaveError::UnsupportedVersion)
         ));
         assert_eq!(std::fs::read(&bad).unwrap(), incompatible);
     }
     let mut damaged = bytes.clone();
-    damaged[10] ^= 1;
+    damaged[MAGIC.len() + STAMP.len() + 2] ^= 1;
     let mut state = live.save_state();
     state.population.rows[0].0 += 1; // dangling control, valid checksum
     for data in [
         damaged,
         bytes[..bytes.len() - 1].to_vec(),
+        bytes[..MAGIC.len() + STAMP.len() - 1].to_vec(),
         encode(&state, None, None, None, None, None).unwrap(),
     ] {
         std::fs::write(&bad, data).unwrap();
@@ -142,11 +148,19 @@ fn equipment_keeps_its_definition_and_damage_and_unknown_revisions_never_replace
     use crate::explore::step;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gear");
+    // Some of every kind.
+    const WORN: Wear = Wear {
+        plain: 1,
+        cuts: 20,
+        holes: 300,
+        dents: 4000,
+        hardest: 800,
+    };
     let shipped = &*CONTENT;
     let make = |content: &Content| {
         let mut w = World::new(fixture::frontier(), 7);
-        let mut gear = catalog(content).equipment("scale_armor", "iron").unwrap();
-        gear.damage(17);
+        let gear = catalog(content).equipment("scale_armor", "iron").unwrap();
+        let gear = gear.with_wear(WORN).unwrap();
         let position = w.observe().player.position;
         step::populate(
             &mut w.individuals,
@@ -174,7 +188,7 @@ fn equipment_keeps_its_definition_and_damage_and_unknown_revisions_never_replace
         .1
         .find_map(|(_, parts)| parts.item)
         .unwrap();
-    assert_eq!(gear.durability(), Some(43));
+    assert_eq!(gear.wear(), Some(WORN));
     let armor = Some("scale_armor");
     let adjusted = edited(shipped, Kind::Item, armor, [("/base_weight_grams", 6300)]);
     let unknown = make(&adjusted);
@@ -200,7 +214,7 @@ fn equipment_keeps_its_definition_and_damage_and_unknown_revisions_never_replace
 
 #[test]
 fn named_walk_keeps_each_frame_including_pauses_and_refusals() {
-    let scenario = crate::scenario::load("region_walk", Some(CONTENT.shopkeeper()), |file| {
+    let scenario = crate::scenario::load("region_walk", Some(&CONTENT), |file| {
         std::fs::read(format!("../../client/scenarios/{file}")).ok()
     })
     .unwrap();
@@ -278,7 +292,7 @@ fn a_plain_journey_records_no_unused_definitions() {
         appraisal: Some(&appraisal),
         combat: Some("combat\t1\t2\n"),
         vitals: Some("vitals\t1\t1\n"),
-        layouts: None,
+        dungeons: None,
     };
     let mut live = gate();
     live.apply(Command::UseStairs).unwrap();
@@ -310,7 +324,8 @@ mod expedition {
     mod start;
     mod view;
 
-    /// The definitions the game starts from: the JSON set, appraisal, combat, vitals, layouts.
+    /// The definitions the game starts from: the JSON set, appraisal, combat, vitals, and the layouts
+    /// beside the shipped places.
     type Texts = (Content, String, String, String, String);
 
     fn content(file: &str) -> String {
@@ -346,7 +361,7 @@ mod expedition {
             appraisal: Some(rules),
             combat: Some(combat),
             vitals: Some(vitals),
-            layouts: Some(layouts),
+            dungeons: Some(Dungeons::laid_by(layouts)),
         }
     }
 
@@ -373,11 +388,19 @@ mod expedition {
     /// Moved, rotated, worn, mended and appraised: every bag fact #156 adds.
     fn played(texts: &Texts) -> (World, Kit) {
         let region = RegionInput::from_seed(7, SurfaceTuning::for_radius(64));
-        let mut w = World::expedition(7, &region, &texts.0, &texts.1, &texts.2, &texts.3, &texts.4)
-            .unwrap();
+        let mut w = World::expedition(
+            7,
+            &region,
+            &texts.0,
+            &texts.1,
+            &texts.2,
+            &texts.3,
+            Dungeons::laid_by(&texts.4),
+        )
+        .unwrap();
         let sword = take(&mut w, "鉄製の剣");
         let spear = take(&mut w, "鉄製の槍");
-        w.bag_action(Move(spear, 7, 0)).unwrap();
+        w.bag_action(Move(spear, 3, 3)).unwrap();
         w.bag_action(Rotate(sword)).unwrap();
         let vest = take(&mut w, "鉄製の胸当て");
         let rare = take(&mut w, "未鑑定の剣");
@@ -437,7 +460,7 @@ mod expedition {
         let bag = b.objects().bag;
         let row = |id| bag.items.iter().find(|r| r.observed_id == id).unwrap();
         assert!(row(kit.sword).equipped && row(kit.vest).equipped);
-        assert_eq!(row(kit.sword).durability.unwrap().points, 36);
+        assert_eq!(row(kit.sword).durability.unwrap().left, 3600);
         assert!(row(kit.stone).identified && row(kit.scroll).identified);
         let rare = b.appraisal(kit.rare).unwrap();
         assert!(rare.identified || rare.retry_tick.is_some(), "{rare:?}");
@@ -489,11 +512,11 @@ mod expedition {
                 ..defs(&texts)
             },
             Definitions {
-                layouts: None,
+                dungeons: None,
                 ..defs(&texts)
             },
             Definitions {
-                layouts: Some("layouts\t1\t1\n"),
+                dungeons: Some(Dungeons::laid_by("layouts\t1\t1\n")),
                 ..defs(&texts)
             },
         ] {
@@ -511,14 +534,15 @@ mod expedition {
             "id": "bandage",
             "name": "包帯",
             "base_weight_grams": 50,
-            "kind": {"supply": {"stack_limit": 10, "effect": {"heal": {"hp_points": 3}}}},
+            "size": {"width_units": 60, "height_units": 60, "thickness_units": 60},
+            "kind": {"supply": {"effect": {"heal": {"hp_points": 3}}}},
         });
         let more = edited(&texts.0, Kind::Item, Some("bandage"), [("", bandage)]);
         let note = format!("{}# later\n", texts.2);
         let meal = texts.3.replacen("\t750\t6\n", "\t750\t7\n", 1);
         assert_ne!(meal, texts.3);
-        let crypts = texts.4.replacen("style\tcrypt\t44", "style\tcrypt\t45", 1);
-        assert_ne!(crypts, texts.4);
+        let ruins = texts.4.replacen("style\truins\t44", "style\truins\t45", 1);
+        assert_ne!(ruins, texts.4);
         for other in [
             Definitions {
                 content: Some(&more),
@@ -533,11 +557,11 @@ mod expedition {
                 ..defs(&texts)
             },
             Definitions {
-                layouts: Some(&crypts),
+                dungeons: Some(Dungeons::laid_by(&ruins)),
                 ..defs(&texts)
             },
             Definitions {
-                layouts: None,
+                dungeons: None,
                 ..defs(&texts)
             },
         ] {

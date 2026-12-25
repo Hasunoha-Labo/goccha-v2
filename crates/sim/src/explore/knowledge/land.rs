@@ -5,13 +5,29 @@ use std::sync::Arc;
 
 const WIDTH: usize = u64::BITS as usize;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Land {
     rows: Vec<Row>,
     len: usize,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Two are the same when they remember the same, wherever a block keeps its records. A row takes
+/// its blocks' records in the order they were first seen in. A save holds only when each cell last
+/// changed, so a loaded row has them in that order instead (#98). Nothing outside can tell: all
+/// that is read of a row goes through `blocks`, which stand from west to east, and `first` only
+/// spares a look at revisions that would all have been let through.
+impl PartialEq for Land {
+    fn eq(&self, other: &Self) -> bool {
+        self.rows.len() == other.rows.len()
+            && self.len == other.len
+            && self.records() == other.records()
+            && self.afar() == other.afar()
+    }
+}
+
+impl Eq for Land {}
+
+#[derive(Clone, Debug, Default)]
 struct Row {
     blocks: Vec<Block>,
     // Keep records of a row together, in first-sighting order. Sharing
@@ -22,21 +38,25 @@ struct Row {
     occupied: std::ops::Range<usize>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 struct Block {
     known: u64,
+    /// Seen close by, not only noticed from afar.
+    near: u64,
     blocked: u64,
+    /// Under something nobody can walk over, seen or not itself.
+    taken: u64,
     index: usize,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 struct Revisions {
     cells: [u64; WIDTH],
     first: u64,
     last: u64,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 struct Records {
     revisions: Vec<Revisions>,
     views: Vec<[LandView; WIDTH]>,
@@ -112,6 +132,16 @@ impl Land {
         cells
     }
 
+    /// Whether every block keeps its records in the same place too.
+    #[cfg(test)]
+    pub(super) fn kept_like(&self, other: &Self) -> bool {
+        let places = |land: &Self| -> Vec<usize> {
+            let blocks = land.rows.iter().flat_map(|row| &row.blocks);
+            blocks.map(|block| block.index).collect()
+        };
+        places(self) == places(other)
+    }
+
     pub(super) fn new(height: usize) -> Self {
         Self {
             rows: directory(height),
@@ -124,6 +154,31 @@ impl Land {
         self.rows[cell.y as usize]
             .blocks
             .get(cell.x as usize / WIDTH)
+    }
+
+    /// Known cells that were only ever noticed from afar, in row-major order.
+    pub(super) fn afar(&self) -> Vec<Cell> {
+        let mut cells = Vec::new();
+        for (y, row) in self.rows.iter().enumerate() {
+            for column in row.occupied.clone() {
+                let block = &row.blocks[column];
+                let mask = block.known & !block.near;
+                for i in indices(mask) {
+                    cells.push(Cell::new((column * WIDTH + i) as i32, y as i32));
+                }
+            }
+        }
+        cells
+    }
+
+    pub(super) fn is_near(&self, cell: Cell) -> bool {
+        let Some(row) = self.rows.get(cell.y as usize) else {
+            return false;
+        };
+        let x = cell.x as usize;
+        row.blocks
+            .get(x / WIDTH)
+            .is_some_and(|b| b.near & bit(x) != 0)
     }
 
     pub(super) fn known(&self, cell: Cell) -> bool {
@@ -144,7 +199,16 @@ impl Land {
 
     pub(super) fn blocked(&self, cell: Cell) -> bool {
         self.block(cell)
-            .is_some_and(|b| b.blocked & bit(cell.x as usize) != 0)
+            .is_some_and(|b| (b.blocked | b.taken) & bit(cell.x as usize) != 0)
+    }
+
+    pub(super) fn take_up(&mut self, width: usize, cell: Cell) {
+        let row = &mut self.rows[cell.y as usize];
+        if row.blocks.is_empty() {
+            row.blocks = directory(width.div_ceil(WIDTH));
+        }
+        let x = cell.x as usize;
+        row.blocks[x / WIDTH].taken |= bit(x);
     }
 
     pub(super) fn stops(&self, low: Cell, high: Cell) -> impl Iterator<Item = Cell> + Clone + '_ {
@@ -157,7 +221,7 @@ impl Land {
                     .map(move |column| (column, &row.blocks[column]))
                     .filter_map(move |(column, b)| {
                         work!(1);
-                        let open = b.known & !b.blocked;
+                        let open = b.known & !b.blocked & !b.taken;
                         (open != 0).then_some((y, column * WIDTH, open))
                     })
             })
@@ -172,6 +236,7 @@ impl Land {
     }
 
     /// Return the previous observation. A missing view means loss of sight.
+    /// `near` records that the cell was seen close by, which outlasts later looks from afar.
     pub(super) fn update(
         &mut self,
         width: usize,
@@ -179,11 +244,14 @@ impl Land {
         view: Option<LandView>,
         next: u64,
         delta: &mut Vec<LandView>,
+        near: bool,
     ) -> Option<LandView> {
         work!(1);
         let row = &mut self.rows[cell.y as usize];
-        if row.blocks.is_empty() {
+        if row.records.is_none() {
             row.first = next;
+        }
+        if row.blocks.is_empty() {
             row.blocks = directory(width.div_ceil(WIDTH));
         }
         let x = cell.x as usize;
@@ -192,7 +260,8 @@ impl Land {
         let i = x % WIDTH;
         let shared = row.records.get_or_insert_with(Arc::default);
         let old = (block.known & mask != 0).then(|| shared.views[block.index][i]);
-        if old == view {
+        let promoted = near && old.is_some() && block.near & mask == 0;
+        if old == view && !promoted {
             return old;
         }
         let data = Arc::make_mut(shared);
@@ -213,6 +282,9 @@ impl Land {
         if old.is_none() {
             block.known |= mask;
             self.len += 1;
+        }
+        if near {
+            block.near |= mask;
         }
         if current.tile.walkable(current.corners) {
             block.blocked &= !mask;
@@ -310,7 +382,7 @@ fn planning_needs_only_masks_in_observed_rows() {
         },
         visible: true,
     };
-    land.update(1536, cell, Some(view), 1, &mut Vec::new());
+    land.update(1536, cell, Some(view), 1, &mut Vec::new(), true);
     assert_eq!(
         land.rows
             .iter()

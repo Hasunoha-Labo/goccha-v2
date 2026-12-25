@@ -9,9 +9,10 @@ const ACTIONS := {
 	BagContract.ROTATE: "回転", BagContract.IDENTIFY: "自分で鑑定", BagContract.IDENTIFY_SCROLL: "巻物で鑑定",
 	BagContract.REPAIR: "修理キットで直す", BagContract.DROP: "足元に置く",
 }
-## Keys a menu entry shows and accepts.
+## The action whose key a menu entry shows and accepts.
 const HOTKEYS := {
-	BagContract.EQUIP: KEY_E, BagContract.UNEQUIP: KEY_E, BagContract.USE: KEY_U, BagContract.ROTATE: KEY_T,
+	BagContract.EQUIP: &"item_equip", BagContract.UNEQUIP: &"item_equip", BagContract.USE: &"item_use",
+	BagContract.ROTATE: &"item_rotate",
 }
 ## v1 UiStyle.SLOT_LABELS for the parts the observation names.
 const SLOTS := {"hand": "武器", "body": "胴", "head": "頭"}
@@ -74,6 +75,10 @@ static func ink(row: Contract.Row, unknown: Color) -> Color:
 ## rounded half up, without trailing zeros.
 static func metres(units: int) -> String:
 	return _hundredths(units * GocchaExplore.MILLIMETRES_PER_TILE, GocchaExplore.UNITS_PER_TILE * 1000) + " m"
+
+
+static func millimetres(hundredths: int) -> String:
+	return _hundredths(hundredths, 100) + " mm"
 
 
 static func seconds(ticks: int) -> String:

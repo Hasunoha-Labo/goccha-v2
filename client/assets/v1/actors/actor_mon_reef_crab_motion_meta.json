@@ -1,0 +1,1891 @@
+{
+  "schema": 3,
+  "asset_id": "actor_mon_reef_crab",
+  "archetype": "arthropod_crab",
+  "glb_file": "actor_mon_reef_crab_anim.glb",
+  "blender": "5.3.0",
+  "axes": {
+    "blender": "+Z up, model faces -Y, metres",
+    "gltf": "+Y up, model faces +Z, metres; gltf (x, y, z) = blender (x, z, -y)",
+    "bone_attachment_frame": "BoneAttachment3D sits at bone HEAD in glTF bone-local axes; static goccha props mount with godot_position + godot_quat_xyzw."
+  },
+  "fps": 30.0,
+  "bone_count": 25,
+  "bones": {
+    "body": {
+      "parent": null,
+      "godot_head_m": [
+        0.0,
+        0.1875,
+        0.0
+      ],
+      "blender_head_m": [
+        0.0,
+        0.0,
+        0.1875
+      ]
+    },
+    "arm_l": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.15625,
+        0.1875,
+        0.23438
+      ],
+      "blender_head_m": [
+        -0.15625,
+        -0.23438,
+        0.1875
+      ]
+    },
+    "claw_l": {
+      "parent": "arm_l",
+      "godot_head_m": [
+        -0.35938,
+        0.15625,
+        0.42188
+      ],
+      "blender_head_m": [
+        -0.35938,
+        -0.42188,
+        0.15625
+      ]
+    },
+    "pincer_l": {
+      "parent": "claw_l",
+      "godot_head_m": [
+        -0.53125,
+        0.1875,
+        0.46875
+      ],
+      "blender_head_m": [
+        -0.53125,
+        -0.46875,
+        0.1875
+      ]
+    },
+    "arm_r": {
+      "parent": "body",
+      "godot_head_m": [
+        0.15625,
+        0.1875,
+        0.23438
+      ],
+      "blender_head_m": [
+        0.15625,
+        -0.23438,
+        0.1875
+      ]
+    },
+    "claw_r": {
+      "parent": "arm_r",
+      "godot_head_m": [
+        0.28125,
+        0.15625,
+        0.42188
+      ],
+      "blender_head_m": [
+        0.28125,
+        -0.42188,
+        0.15625
+      ]
+    },
+    "pincer_r": {
+      "parent": "claw_r",
+      "godot_head_m": [
+        0.375,
+        0.1875,
+        0.46875
+      ],
+      "blender_head_m": [
+        0.375,
+        -0.46875,
+        0.1875
+      ]
+    },
+    "leg_r0_femur": {
+      "parent": "body",
+      "godot_head_m": [
+        0.28125,
+        0.15625,
+        0.09375
+      ],
+      "blender_head_m": [
+        0.28125,
+        -0.09375,
+        0.15625
+      ]
+    },
+    "leg_r0_tibia": {
+      "parent": "leg_r0_femur",
+      "godot_head_m": [
+        0.40625,
+        0.28125,
+        0.15625
+      ],
+      "blender_head_m": [
+        0.40625,
+        -0.15625,
+        0.28125
+      ]
+    },
+    "leg_l0_femur": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.28125,
+        0.15625,
+        0.09375
+      ],
+      "blender_head_m": [
+        -0.28125,
+        -0.09375,
+        0.15625
+      ]
+    },
+    "leg_l0_tibia": {
+      "parent": "leg_l0_femur",
+      "godot_head_m": [
+        -0.40625,
+        0.28125,
+        0.15625
+      ],
+      "blender_head_m": [
+        -0.40625,
+        -0.15625,
+        0.28125
+      ]
+    },
+    "leg_r1_femur": {
+      "parent": "body",
+      "godot_head_m": [
+        0.28125,
+        0.15625,
+        -0.03125
+      ],
+      "blender_head_m": [
+        0.28125,
+        0.03125,
+        0.15625
+      ]
+    },
+    "leg_r1_tibia": {
+      "parent": "leg_r1_femur",
+      "godot_head_m": [
+        0.40625,
+        0.28125,
+        0.0
+      ],
+      "blender_head_m": [
+        0.40625,
+        0.0,
+        0.28125
+      ]
+    },
+    "leg_l1_femur": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.28125,
+        0.15625,
+        -0.03125
+      ],
+      "blender_head_m": [
+        -0.28125,
+        0.03125,
+        0.15625
+      ]
+    },
+    "leg_l1_tibia": {
+      "parent": "leg_l1_femur",
+      "godot_head_m": [
+        -0.40625,
+        0.28125,
+        0.0
+      ],
+      "blender_head_m": [
+        -0.40625,
+        0.0,
+        0.28125
+      ]
+    },
+    "leg_r2_femur": {
+      "parent": "body",
+      "godot_head_m": [
+        0.28125,
+        0.15625,
+        -0.125
+      ],
+      "blender_head_m": [
+        0.28125,
+        0.125,
+        0.15625
+      ]
+    },
+    "leg_r2_tibia": {
+      "parent": "leg_r2_femur",
+      "godot_head_m": [
+        0.40625,
+        0.28125,
+        -0.15625
+      ],
+      "blender_head_m": [
+        0.40625,
+        0.15625,
+        0.28125
+      ]
+    },
+    "leg_l2_femur": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.28125,
+        0.15625,
+        -0.125
+      ],
+      "blender_head_m": [
+        -0.28125,
+        0.125,
+        0.15625
+      ]
+    },
+    "leg_l2_tibia": {
+      "parent": "leg_l2_femur",
+      "godot_head_m": [
+        -0.40625,
+        0.28125,
+        -0.15625
+      ],
+      "blender_head_m": [
+        -0.40625,
+        0.15625,
+        0.28125
+      ]
+    },
+    "leg_r3_femur": {
+      "parent": "body",
+      "godot_head_m": [
+        0.28125,
+        0.15625,
+        -0.25
+      ],
+      "blender_head_m": [
+        0.28125,
+        0.25,
+        0.15625
+      ]
+    },
+    "leg_r3_tibia": {
+      "parent": "leg_r3_femur",
+      "godot_head_m": [
+        0.40625,
+        0.28125,
+        -0.34375
+      ],
+      "blender_head_m": [
+        0.40625,
+        0.34375,
+        0.28125
+      ]
+    },
+    "leg_l3_femur": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.28125,
+        0.15625,
+        -0.25
+      ],
+      "blender_head_m": [
+        -0.28125,
+        0.25,
+        0.15625
+      ]
+    },
+    "leg_l3_tibia": {
+      "parent": "leg_l3_femur",
+      "godot_head_m": [
+        -0.40625,
+        0.28125,
+        -0.34375
+      ],
+      "blender_head_m": [
+        -0.40625,
+        0.34375,
+        0.28125
+      ]
+    },
+    "eyelids": {
+      "parent": "body",
+      "godot_head_m": [
+        0.0,
+        0.40437,
+        0.22396
+      ],
+      "blender_head_m": [
+        0.0,
+        -0.22396,
+        0.40437
+      ]
+    },
+    "ko_eyes": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.04688,
+        0.375,
+        0.20833
+      ],
+      "blender_head_m": [
+        -0.04688,
+        -0.20833,
+        0.375
+      ]
+    }
+  },
+  "runtime_sockets": {
+    "claw_l": {
+      "bone": "claw_l",
+      "godot_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "vfx_anchor"
+    },
+    "claw_r": {
+      "bone": "claw_r",
+      "godot_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "vfx_anchor"
+    }
+  },
+  "wearable_skin_contract": {},
+  "certified_equip_categories": [],
+  "actions": {
+    "Idle_Rock": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 2.053,
+      "loop_seam_deg": 0.018,
+      "max_loc_jump_cm": 0.08,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": true,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {},
+      "elevation_mode": "ground",
+      "loop_closed_frame": 91
+    },
+    "Scuttle_Sideways": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 2.27,
+      "loop_seam_deg": 2.27,
+      "max_loc_jump_cm": 0.283,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "locomotion": {
+        "v_clip_mps": 0.19968,
+        "stride_len_m": 0.29952,
+        "foot_skate_peak_cm": 0.014,
+        "foot_skate_mean_cm": 0.006,
+        "per_limb_peak_cm": {
+          "leg_r0_tibia": 0.012,
+          "leg_l0_tibia": 0.013,
+          "leg_r1_tibia": 0.008,
+          "leg_l1_tibia": 0.008,
+          "leg_r2_tibia": 0.007,
+          "leg_l2_tibia": 0.007,
+          "leg_r3_tibia": 0.014,
+          "leg_l3_tibia": 0.013
+        },
+        "per_limb_grounded_frames": {
+          "leg_r0_tibia": 64,
+          "leg_l0_tibia": 64,
+          "leg_r1_tibia": 64,
+          "leg_l1_tibia": 64,
+          "leg_r2_tibia": 64,
+          "leg_l2_tibia": 64,
+          "leg_r3_tibia": 66,
+          "leg_l3_tibia": 64
+        },
+        "ungrounded_limbs": []
+      },
+      "loop": true,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [
+        0.0,
+        0.25
+      ],
+      "events": {
+        "footstep_r": 21,
+        "footstep_l": 43
+      },
+      "elevation_mode": "ground",
+      "loop_closed_frame": 91
+    },
+    "Attack_CrusherSlam": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 4.065,
+      "loop_seam_deg": 0.0,
+      "max_loc_jump_cm": 1.996,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {
+        "telegraph_hold": 25,
+        "emit_start": 31,
+        "contact": 39,
+        "emit_stop": 45,
+        "cancel_open": 64
+      },
+      "elevation_mode": "ground",
+      "playback_speed": 3.0
+    },
+    "Search_Idle": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 1.086,
+      "loop_seam_deg": 0.028,
+      "max_loc_jump_cm": 0.082,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": true,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {},
+      "elevation_mode": "ground",
+      "loop_closed_frame": 91
+    },
+    "Threat_Display": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 6.068,
+      "loop_seam_deg": 0.0,
+      "max_loc_jump_cm": 0.225,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {},
+      "elevation_mode": "ground"
+    },
+    "Spawn_Emerge": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 0.457,
+      "loop_seam_deg": 0.0,
+      "max_loc_jump_cm": 0.176,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {},
+      "elevation_mode": "ground"
+    },
+    "Rest_Lie": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 2.758,
+      "loop_seam_deg": 0.0,
+      "max_loc_jump_cm": 0.176,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {
+        "hold_in": 24,
+        "hold_out": 66
+      },
+      "elevation_mode": "ground"
+    },
+    "Death_Flip": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": false,
+      "qa_passed": true,
+      "max_ang_accel_deg": 0.659,
+      "loop_seam_deg": 0.0,
+      "max_loc_jump_cm": 3.812,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {},
+      "elevation_mode": "ground"
+    }
+  },
+  "frame_index": "0-based baked pose index i == Blender frame i + 1 == Godot clip time i / fps",
+  "vfx_sockets": {
+    "pincer_l": {
+      "bone": "claw_l",
+      "godot_position": [
+        0.03906,
+        -0.25,
+        0.03125
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "vfx_socket"
+    },
+    "pincer_r": {
+      "bone": "claw_r",
+      "godot_position": [
+        -0.0125,
+        -0.24687,
+        0.03125
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "vfx_socket"
+    }
+  },
+  "transitions": {
+    "passed": true,
+    "sample_hz": 60.0,
+    "actor_height_m": 0.5275,
+    "thresholds": {
+      "floor_pen_m": -0.005,
+      "flip_deg": 170.0,
+      "step_core_deg": 20.0,
+      "step_fast_deg": 35.0,
+      "height_entry_m": 0.04,
+      "height_step_m": 0.02,
+      "ground_lift_max_m": 0.05
+    },
+    "case_count": 58,
+    "failed": [],
+    "graph_errors": [],
+    "timeline_errors": [],
+    "cases": {
+      "Idle_Rock@0->Scuttle_Sideways@0": {
+        "from": "Idle_Rock",
+        "to": "Scuttle_Sideways",
+        "from_frame": 0.0,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.1,
+        "ease": "ease_out",
+        "samples": 10,
+        "min_z_cm": -0.04,
+        "max_entry_rot_deg": 50.8,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 15.52,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.635,
+        "max_step_height_excess_cm": 0.194,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@0->Scuttle_Sideways@22.5": {
+        "from": "Idle_Rock",
+        "to": "Scuttle_Sideways",
+        "from_frame": 0.0,
+        "to_frame": 22.5,
+        "blend_dur_s": 0.1,
+        "ease": "ease_out",
+        "samples": 10,
+        "min_z_cm": -0.021,
+        "max_entry_rot_deg": 50.8,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 15.52,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.453,
+        "max_step_height_excess_cm": 0.138,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@22.5->Scuttle_Sideways@0": {
+        "from": "Idle_Rock",
+        "to": "Scuttle_Sideways",
+        "from_frame": 22.5,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.1,
+        "ease": "ease_out",
+        "samples": 10,
+        "min_z_cm": -0.159,
+        "max_entry_rot_deg": 52.04,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 15.9,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.608,
+        "max_step_height_excess_cm": 0.186,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@22.5->Scuttle_Sideways@22.5": {
+        "from": "Idle_Rock",
+        "to": "Scuttle_Sideways",
+        "from_frame": 22.5,
+        "to_frame": 22.5,
+        "blend_dur_s": 0.1,
+        "ease": "ease_out",
+        "samples": 10,
+        "min_z_cm": -0.051,
+        "max_entry_rot_deg": 52.04,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 15.9,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.426,
+        "max_step_height_excess_cm": 0.13,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@45->Scuttle_Sideways@0": {
+        "from": "Idle_Rock",
+        "to": "Scuttle_Sideways",
+        "from_frame": 45.0,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.1,
+        "ease": "ease_out",
+        "samples": 10,
+        "min_z_cm": -0.045,
+        "max_entry_rot_deg": 53.2,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 16.26,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.635,
+        "max_step_height_excess_cm": 0.194,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@45->Scuttle_Sideways@22.5": {
+        "from": "Idle_Rock",
+        "to": "Scuttle_Sideways",
+        "from_frame": 45.0,
+        "to_frame": 22.5,
+        "blend_dur_s": 0.1,
+        "ease": "ease_out",
+        "samples": 10,
+        "min_z_cm": -0.013,
+        "max_entry_rot_deg": 53.2,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 16.26,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.453,
+        "max_step_height_excess_cm": 0.138,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@67.5->Scuttle_Sideways@0": {
+        "from": "Idle_Rock",
+        "to": "Scuttle_Sideways",
+        "from_frame": 67.5,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.1,
+        "ease": "ease_out",
+        "samples": 10,
+        "min_z_cm": -0.035,
+        "max_entry_rot_deg": 52.04,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 15.9,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.608,
+        "max_step_height_excess_cm": 0.186,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@67.5->Scuttle_Sideways@22.5": {
+        "from": "Idle_Rock",
+        "to": "Scuttle_Sideways",
+        "from_frame": 67.5,
+        "to_frame": 22.5,
+        "blend_dur_s": 0.1,
+        "ease": "ease_out",
+        "samples": 10,
+        "min_z_cm": -0.095,
+        "max_entry_rot_deg": 52.04,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 15.9,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.426,
+        "max_step_height_excess_cm": 0.13,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Scuttle_Sideways@0->Idle_Rock@0": {
+        "from": "Scuttle_Sideways",
+        "to": "Idle_Rock",
+        "from_frame": 0.0,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.18,
+        "ease": "smoothstep",
+        "samples": 12,
+        "min_z_cm": -0.127,
+        "max_entry_rot_deg": 50.8,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 6.94,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.635,
+        "max_step_height_excess_cm": 0.032,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Scuttle_Sideways@11.25->Idle_Rock@22.5": {
+        "from": "Scuttle_Sideways",
+        "to": "Idle_Rock",
+        "from_frame": 11.25,
+        "to_frame": 22.5,
+        "blend_dur_s": 0.18,
+        "ease": "smoothstep",
+        "samples": 12,
+        "min_z_cm": -0.049,
+        "max_entry_rot_deg": 54.5,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 7.52,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.338,
+        "max_step_height_excess_cm": 0.0,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Scuttle_Sideways@22.5->Idle_Rock@45": {
+        "from": "Scuttle_Sideways",
+        "to": "Idle_Rock",
+        "from_frame": 22.5,
+        "to_frame": 45.0,
+        "blend_dur_s": 0.18,
+        "ease": "smoothstep",
+        "samples": 12,
+        "min_z_cm": -0.039,
+        "max_entry_rot_deg": 53.2,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 7.26,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.453,
+        "max_step_height_excess_cm": 0.008,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Scuttle_Sideways@33.75->Idle_Rock@67.5": {
+        "from": "Scuttle_Sideways",
+        "to": "Idle_Rock",
+        "from_frame": 33.75,
+        "to_frame": 67.5,
+        "blend_dur_s": 0.18,
+        "ease": "smoothstep",
+        "samples": 12,
+        "min_z_cm": -0.022,
+        "max_entry_rot_deg": 49.5,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 6.73,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.545,
+        "max_step_height_excess_cm": 0.024,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Scuttle_Sideways@45->Idle_Rock@0": {
+        "from": "Scuttle_Sideways",
+        "to": "Idle_Rock",
+        "from_frame": 45.0,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.18,
+        "ease": "smoothstep",
+        "samples": 12,
+        "min_z_cm": -0.127,
+        "max_entry_rot_deg": 50.8,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 6.94,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.635,
+        "max_step_height_excess_cm": 0.032,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Scuttle_Sideways@56.25->Idle_Rock@22.5": {
+        "from": "Scuttle_Sideways",
+        "to": "Idle_Rock",
+        "from_frame": 56.25,
+        "to_frame": 22.5,
+        "blend_dur_s": 0.18,
+        "ease": "smoothstep",
+        "samples": 12,
+        "min_z_cm": -0.049,
+        "max_entry_rot_deg": 54.5,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 7.52,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.338,
+        "max_step_height_excess_cm": 0.0,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Scuttle_Sideways@67.5->Idle_Rock@45": {
+        "from": "Scuttle_Sideways",
+        "to": "Idle_Rock",
+        "from_frame": 67.5,
+        "to_frame": 45.0,
+        "blend_dur_s": 0.18,
+        "ease": "smoothstep",
+        "samples": 12,
+        "min_z_cm": -0.039,
+        "max_entry_rot_deg": 53.2,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 7.26,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.453,
+        "max_step_height_excess_cm": 0.008,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Scuttle_Sideways@78.75->Idle_Rock@67.5": {
+        "from": "Scuttle_Sideways",
+        "to": "Idle_Rock",
+        "from_frame": 78.75,
+        "to_frame": 67.5,
+        "blend_dur_s": 0.18,
+        "ease": "smoothstep",
+        "samples": 12,
+        "min_z_cm": -0.022,
+        "max_entry_rot_deg": 49.5,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 6.73,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.545,
+        "max_step_height_excess_cm": 0.024,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@0->Attack_CrusherSlam@0": {
+        "from": "Idle_Rock",
+        "to": "Attack_CrusherSlam",
+        "from_frame": 0.0,
+        "to_frame": 0,
+        "blend_dur_s": 0.09,
+        "ease": "ease_out",
+        "samples": 8,
+        "min_z_cm": -0.015,
+        "max_entry_rot_deg": 4.0,
+        "entry_rot_bone": "claw_l",
+        "max_step_excess_deg": 5.18,
+        "step_bone": "arm_l",
+        "entry_height_delta_cm": 0.38,
+        "max_step_height_excess_cm": 0.241,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@22.5->Attack_CrusherSlam@0": {
+        "from": "Idle_Rock",
+        "to": "Attack_CrusherSlam",
+        "from_frame": 22.5,
+        "to_frame": 0,
+        "blend_dur_s": 0.09,
+        "ease": "ease_out",
+        "samples": 8,
+        "min_z_cm": -0.001,
+        "max_entry_rot_deg": 15.53,
+        "entry_rot_bone": "pincer_l",
+        "max_step_excess_deg": 3.75,
+        "step_bone": "arm_l",
+        "entry_height_delta_cm": 0.353,
+        "max_step_height_excess_cm": 0.235,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@45->Attack_CrusherSlam@0": {
+        "from": "Idle_Rock",
+        "to": "Attack_CrusherSlam",
+        "from_frame": 45.0,
+        "to_frame": 0,
+        "blend_dur_s": 0.09,
+        "ease": "ease_out",
+        "samples": 8,
+        "min_z_cm": -0.02,
+        "max_entry_rot_deg": 8.82,
+        "entry_rot_bone": "arm_l",
+        "max_step_excess_deg": 4.08,
+        "step_bone": "arm_l",
+        "entry_height_delta_cm": 0.38,
+        "max_step_height_excess_cm": 0.241,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@67.5->Attack_CrusherSlam@0": {
+        "from": "Idle_Rock",
+        "to": "Attack_CrusherSlam",
+        "from_frame": 67.5,
+        "to_frame": 0,
+        "blend_dur_s": 0.09,
+        "ease": "ease_out",
+        "samples": 8,
+        "min_z_cm": -0.018,
+        "max_entry_rot_deg": 18.92,
+        "entry_rot_bone": "pincer_r",
+        "max_step_excess_deg": 5.51,
+        "step_bone": "arm_l",
+        "entry_height_delta_cm": 0.353,
+        "max_step_height_excess_cm": 0.235,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Scuttle_Sideways@0->Attack_CrusherSlam@0": {
+        "from": "Scuttle_Sideways",
+        "to": "Attack_CrusherSlam",
+        "from_frame": 0.0,
+        "to_frame": 0,
+        "blend_dur_s": 0.09,
+        "ease": "ease_out",
+        "samples": 8,
+        "min_z_cm": -0.09,
+        "max_entry_rot_deg": 52.0,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 17.18,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.255,
+        "max_step_height_excess_cm": 0.115,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Scuttle_Sideways@11.25->Attack_CrusherSlam@0": {
+        "from": "Scuttle_Sideways",
+        "to": "Attack_CrusherSlam",
+        "from_frame": 11.25,
+        "to_frame": 0,
+        "blend_dur_s": 0.09,
+        "ease": "ease_out",
+        "samples": 8,
+        "min_z_cm": -0.333,
+        "max_entry_rot_deg": 54.53,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 18.03,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.691,
+        "max_step_height_excess_cm": 0.303,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Scuttle_Sideways@22.5->Attack_CrusherSlam@0": {
+        "from": "Scuttle_Sideways",
+        "to": "Attack_CrusherSlam",
+        "from_frame": 22.5,
+        "to_frame": 0,
+        "blend_dur_s": 0.09,
+        "ease": "ease_out",
+        "samples": 8,
+        "min_z_cm": -0.039,
+        "max_entry_rot_deg": 52.0,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 17.18,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.073,
+        "max_step_height_excess_cm": 0.151,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Scuttle_Sideways@33.75->Attack_CrusherSlam@0": {
+        "from": "Scuttle_Sideways",
+        "to": "Attack_CrusherSlam",
+        "from_frame": 33.75,
+        "to_frame": 0,
+        "blend_dur_s": 0.09,
+        "ease": "ease_out",
+        "samples": 8,
+        "min_z_cm": -0.019,
+        "max_entry_rot_deg": 49.54,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 16.35,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.898,
+        "max_step_height_excess_cm": 0.344,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Scuttle_Sideways@45->Attack_CrusherSlam@0": {
+        "from": "Scuttle_Sideways",
+        "to": "Attack_CrusherSlam",
+        "from_frame": 45.0,
+        "to_frame": 0,
+        "blend_dur_s": 0.09,
+        "ease": "ease_out",
+        "samples": 8,
+        "min_z_cm": -0.09,
+        "max_entry_rot_deg": 52.0,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 17.18,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.255,
+        "max_step_height_excess_cm": 0.115,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Scuttle_Sideways@56.25->Attack_CrusherSlam@0": {
+        "from": "Scuttle_Sideways",
+        "to": "Attack_CrusherSlam",
+        "from_frame": 56.25,
+        "to_frame": 0,
+        "blend_dur_s": 0.09,
+        "ease": "ease_out",
+        "samples": 8,
+        "min_z_cm": -0.333,
+        "max_entry_rot_deg": 54.53,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 18.03,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.691,
+        "max_step_height_excess_cm": 0.303,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Scuttle_Sideways@67.5->Attack_CrusherSlam@0": {
+        "from": "Scuttle_Sideways",
+        "to": "Attack_CrusherSlam",
+        "from_frame": 67.5,
+        "to_frame": 0,
+        "blend_dur_s": 0.09,
+        "ease": "ease_out",
+        "samples": 8,
+        "min_z_cm": -0.039,
+        "max_entry_rot_deg": 52.0,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 17.18,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.073,
+        "max_step_height_excess_cm": 0.151,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Scuttle_Sideways@78.75->Attack_CrusherSlam@0": {
+        "from": "Scuttle_Sideways",
+        "to": "Attack_CrusherSlam",
+        "from_frame": 78.75,
+        "to_frame": 0,
+        "blend_dur_s": 0.09,
+        "ease": "ease_out",
+        "samples": 8,
+        "min_z_cm": -0.019,
+        "max_entry_rot_deg": 49.54,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 16.35,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.898,
+        "max_step_height_excess_cm": 0.344,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Attack_CrusherSlam@89->Idle_Rock@0[end]": {
+        "from": "Attack_CrusherSlam",
+        "to": "Idle_Rock",
+        "from_frame": 89,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.22,
+        "ease": "smoothstep",
+        "samples": 15,
+        "min_z_cm": -0.0,
+        "max_entry_rot_deg": 4.0,
+        "entry_rot_bone": "claw_l",
+        "max_step_excess_deg": 0.45,
+        "step_bone": "claw_l",
+        "entry_height_delta_cm": 0.38,
+        "max_step_height_excess_cm": 0.0,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Attack_CrusherSlam@89->Idle_Rock@22.5[end]": {
+        "from": "Attack_CrusherSlam",
+        "to": "Idle_Rock",
+        "from_frame": 89,
+        "to_frame": 22.5,
+        "blend_dur_s": 0.22,
+        "ease": "smoothstep",
+        "samples": 15,
+        "min_z_cm": 0.0,
+        "max_entry_rot_deg": 15.53,
+        "entry_rot_bone": "pincer_l",
+        "max_step_excess_deg": 1.59,
+        "step_bone": "pincer_l",
+        "entry_height_delta_cm": 0.353,
+        "max_step_height_excess_cm": 0.052,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Attack_CrusherSlam@89->Idle_Rock@45[end]": {
+        "from": "Attack_CrusherSlam",
+        "to": "Idle_Rock",
+        "from_frame": 89,
+        "to_frame": 45.0,
+        "blend_dur_s": 0.22,
+        "ease": "smoothstep",
+        "samples": 15,
+        "min_z_cm": -0.0,
+        "max_entry_rot_deg": 8.82,
+        "entry_rot_bone": "arm_l",
+        "max_step_excess_deg": 1.01,
+        "step_bone": "pincer_r",
+        "entry_height_delta_cm": 0.38,
+        "max_step_height_excess_cm": 0.0,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Attack_CrusherSlam@89->Idle_Rock@67.5[end]": {
+        "from": "Attack_CrusherSlam",
+        "to": "Idle_Rock",
+        "from_frame": 89,
+        "to_frame": 67.5,
+        "blend_dur_s": 0.22,
+        "ease": "smoothstep",
+        "samples": 15,
+        "min_z_cm": 0.0,
+        "max_entry_rot_deg": 18.92,
+        "entry_rot_bone": "pincer_r",
+        "max_step_excess_deg": 0.84,
+        "step_bone": "leg_l2_femur",
+        "entry_height_delta_cm": 0.353,
+        "max_step_height_excess_cm": 0.052,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Attack_CrusherSlam@64.08->Scuttle_Sideways@0[72%]": {
+        "from": "Attack_CrusherSlam",
+        "to": "Scuttle_Sideways",
+        "from_frame": 64.08,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.14,
+        "ease": "smoothstep",
+        "samples": 10,
+        "min_z_cm": -0.335,
+        "max_entry_rot_deg": 52.16,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 9.14,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.508,
+        "max_step_height_excess_cm": 0.035,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Attack_CrusherSlam@64.08->Scuttle_Sideways@22.5[72%]": {
+        "from": "Attack_CrusherSlam",
+        "to": "Scuttle_Sideways",
+        "from_frame": 64.08,
+        "to_frame": 22.5,
+        "blend_dur_s": 0.14,
+        "ease": "smoothstep",
+        "samples": 10,
+        "min_z_cm": -0.285,
+        "max_entry_rot_deg": 52.16,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 8.76,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.326,
+        "max_step_height_excess_cm": 0.042,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Attack_CrusherSlam@64->Scuttle_Sideways@0[cancel_open]": {
+        "from": "Attack_CrusherSlam",
+        "to": "Scuttle_Sideways",
+        "from_frame": 64.0,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.14,
+        "ease": "smoothstep",
+        "samples": 10,
+        "min_z_cm": -0.338,
+        "max_entry_rot_deg": 52.17,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 9.15,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.509,
+        "max_step_height_excess_cm": 0.035,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Attack_CrusherSlam@64->Scuttle_Sideways@22.5[cancel_open]": {
+        "from": "Attack_CrusherSlam",
+        "to": "Scuttle_Sideways",
+        "from_frame": 64.0,
+        "to_frame": 22.5,
+        "blend_dur_s": 0.14,
+        "ease": "smoothstep",
+        "samples": 10,
+        "min_z_cm": -0.287,
+        "max_entry_rot_deg": 52.17,
+        "entry_rot_bone": "body",
+        "max_step_excess_deg": 8.76,
+        "step_bone": "body",
+        "entry_height_delta_cm": 0.328,
+        "max_step_height_excess_cm": 0.042,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Attack_CrusherSlam@25->Attack_CrusherSlam@0[retrigger:telegraph_hold]": {
+        "from": "Attack_CrusherSlam",
+        "to": "Attack_CrusherSlam",
+        "from_frame": 25.0,
+        "to_frame": 0,
+        "blend_dur_s": 0.1,
+        "ease": "ease_out",
+        "samples": 8,
+        "min_z_cm": -0.03,
+        "max_entry_rot_deg": 72.6,
+        "entry_rot_bone": "arm_l",
+        "max_step_excess_deg": 15.17,
+        "step_bone": "arm_l",
+        "entry_height_delta_cm": 2.043,
+        "max_step_height_excess_cm": 0.432,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Attack_CrusherSlam@39->Attack_CrusherSlam@0[retrigger:contact]": {
+        "from": "Attack_CrusherSlam",
+        "to": "Attack_CrusherSlam",
+        "from_frame": 39.0,
+        "to_frame": 0,
+        "blend_dur_s": 0.1,
+        "ease": "ease_out",
+        "samples": 8,
+        "min_z_cm": -0.156,
+        "max_entry_rot_deg": 30.02,
+        "entry_rot_bone": "arm_l",
+        "max_step_excess_deg": 5.39,
+        "step_bone": "leg_l3_femur",
+        "entry_height_delta_cm": 0.3,
+        "max_step_height_excess_cm": 0.185,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Attack_CrusherSlam@64->Attack_CrusherSlam@0[retrigger:recovery]": {
+        "from": "Attack_CrusherSlam",
+        "to": "Attack_CrusherSlam",
+        "from_frame": 64.0,
+        "to_frame": 0,
+        "blend_dur_s": 0.1,
+        "ease": "ease_out",
+        "samples": 8,
+        "min_z_cm": -0.12,
+        "max_entry_rot_deg": 24.97,
+        "entry_rot_bone": "arm_l",
+        "max_step_excess_deg": 4.39,
+        "step_bone": "leg_l3_femur",
+        "entry_height_delta_cm": 0.255,
+        "max_step_height_excess_cm": 0.176,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@0->Search_Idle@0": {
+        "from": "Idle_Rock",
+        "to": "Search_Idle",
+        "from_frame": 0.0,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.15,
+        "ease": "smoothstep",
+        "samples": 10,
+        "min_z_cm": -0.0,
+        "max_entry_rot_deg": 5.77,
+        "entry_rot_bone": "arm_l",
+        "max_step_excess_deg": 0.99,
+        "step_bone": "arm_l",
+        "entry_height_delta_cm": 0.007,
+        "max_step_height_excess_cm": 0.011,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@22.5->Search_Idle@0": {
+        "from": "Idle_Rock",
+        "to": "Search_Idle",
+        "from_frame": 22.5,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.15,
+        "ease": "smoothstep",
+        "samples": 10,
+        "min_z_cm": 0.0,
+        "max_entry_rot_deg": 11.53,
+        "entry_rot_bone": "pincer_l",
+        "max_step_excess_deg": 1.91,
+        "step_bone": "pincer_l",
+        "entry_height_delta_cm": 0.034,
+        "max_step_height_excess_cm": 0.008,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@45->Search_Idle@0": {
+        "from": "Idle_Rock",
+        "to": "Search_Idle",
+        "from_frame": 45.0,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.15,
+        "ease": "smoothstep",
+        "samples": 10,
+        "min_z_cm": -0.0,
+        "max_entry_rot_deg": 8.85,
+        "entry_rot_bone": "arm_l",
+        "max_step_excess_deg": 1.35,
+        "step_bone": "arm_l",
+        "entry_height_delta_cm": 0.007,
+        "max_step_height_excess_cm": 0.011,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@67.5->Search_Idle@0": {
+        "from": "Idle_Rock",
+        "to": "Search_Idle",
+        "from_frame": 67.5,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.15,
+        "ease": "smoothstep",
+        "samples": 10,
+        "min_z_cm": 0.0,
+        "max_entry_rot_deg": 20.92,
+        "entry_rot_bone": "pincer_r",
+        "max_step_excess_deg": 3.47,
+        "step_bone": "pincer_r",
+        "entry_height_delta_cm": 0.034,
+        "max_step_height_excess_cm": 0.008,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Search_Idle@0->Idle_Rock@0": {
+        "from": "Search_Idle",
+        "to": "Idle_Rock",
+        "from_frame": 0.0,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.18,
+        "ease": "smoothstep",
+        "samples": 12,
+        "min_z_cm": -0.0,
+        "max_entry_rot_deg": 5.77,
+        "entry_rot_bone": "arm_l",
+        "max_step_excess_deg": 0.55,
+        "step_bone": "pincer_l",
+        "entry_height_delta_cm": 0.007,
+        "max_step_height_excess_cm": 0.019,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Search_Idle@22.5->Idle_Rock@22.5": {
+        "from": "Search_Idle",
+        "to": "Idle_Rock",
+        "from_frame": 22.5,
+        "to_frame": 22.5,
+        "blend_dur_s": 0.18,
+        "ease": "smoothstep",
+        "samples": 12,
+        "min_z_cm": -0.001,
+        "max_entry_rot_deg": 13.24,
+        "entry_rot_bone": "leg_r3_femur",
+        "max_step_excess_deg": 1.62,
+        "step_bone": "leg_l3_femur",
+        "entry_height_delta_cm": 0.011,
+        "max_step_height_excess_cm": 0.018,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Search_Idle@45->Idle_Rock@45": {
+        "from": "Search_Idle",
+        "to": "Idle_Rock",
+        "from_frame": 45.0,
+        "to_frame": 45.0,
+        "blend_dur_s": 0.18,
+        "ease": "smoothstep",
+        "samples": 12,
+        "min_z_cm": -0.0,
+        "max_entry_rot_deg": 8.85,
+        "entry_rot_bone": "arm_l",
+        "max_step_excess_deg": 1.03,
+        "step_bone": "pincer_r",
+        "entry_height_delta_cm": 0.007,
+        "max_step_height_excess_cm": 0.019,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Search_Idle@67.5->Idle_Rock@67.5": {
+        "from": "Search_Idle",
+        "to": "Idle_Rock",
+        "from_frame": 67.5,
+        "to_frame": 67.5,
+        "blend_dur_s": 0.18,
+        "ease": "smoothstep",
+        "samples": 12,
+        "min_z_cm": -0.001,
+        "max_entry_rot_deg": 20.35,
+        "entry_rot_bone": "pincer_r",
+        "max_step_excess_deg": 1.62,
+        "step_bone": "leg_r3_femur",
+        "entry_height_delta_cm": 0.011,
+        "max_step_height_excess_cm": 0.018,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@0->Threat_Display@0": {
+        "from": "Idle_Rock",
+        "to": "Threat_Display",
+        "from_frame": 0.0,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.15,
+        "ease": "smoothstep",
+        "samples": 10,
+        "min_z_cm": -0.0,
+        "max_entry_rot_deg": 4.12,
+        "entry_rot_bone": "arm_l",
+        "max_step_excess_deg": 0.68,
+        "step_bone": "arm_l",
+        "entry_height_delta_cm": 0.007,
+        "max_step_height_excess_cm": 0.001,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@22.5->Threat_Display@0": {
+        "from": "Idle_Rock",
+        "to": "Threat_Display",
+        "from_frame": 22.5,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.15,
+        "ease": "smoothstep",
+        "samples": 10,
+        "min_z_cm": 0.0,
+        "max_entry_rot_deg": 15.53,
+        "entry_rot_bone": "pincer_l",
+        "max_step_excess_deg": 2.58,
+        "step_bone": "pincer_l",
+        "entry_height_delta_cm": 0.034,
+        "max_step_height_excess_cm": 0.006,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@45->Threat_Display@0": {
+        "from": "Idle_Rock",
+        "to": "Threat_Display",
+        "from_frame": 45.0,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.15,
+        "ease": "smoothstep",
+        "samples": 10,
+        "min_z_cm": -0.0,
+        "max_entry_rot_deg": 4.12,
+        "entry_rot_bone": "arm_l",
+        "max_step_excess_deg": 0.68,
+        "step_bone": "arm_l",
+        "entry_height_delta_cm": 0.007,
+        "max_step_height_excess_cm": 0.001,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@67.5->Threat_Display@0": {
+        "from": "Idle_Rock",
+        "to": "Threat_Display",
+        "from_frame": 67.5,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.15,
+        "ease": "smoothstep",
+        "samples": 10,
+        "min_z_cm": 0.0,
+        "max_entry_rot_deg": 20.92,
+        "entry_rot_bone": "pincer_r",
+        "max_step_excess_deg": 3.47,
+        "step_bone": "pincer_r",
+        "entry_height_delta_cm": 0.034,
+        "max_step_height_excess_cm": 0.006,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Threat_Display@89->Idle_Rock@0[end]": {
+        "from": "Threat_Display",
+        "to": "Idle_Rock",
+        "from_frame": 89.0,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.18,
+        "ease": "smoothstep",
+        "samples": 12,
+        "min_z_cm": -0.0,
+        "max_entry_rot_deg": 4.12,
+        "entry_rot_bone": "arm_l",
+        "max_step_excess_deg": 0.39,
+        "step_bone": "arm_r",
+        "entry_height_delta_cm": 0.007,
+        "max_step_height_excess_cm": 0.019,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Spawn_Emerge@89->Idle_Rock@0[end]": {
+        "from": "Spawn_Emerge",
+        "to": "Idle_Rock",
+        "from_frame": 89.0,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.18,
+        "ease": "smoothstep",
+        "samples": 12,
+        "min_z_cm": -0.0,
+        "max_entry_rot_deg": 2.82,
+        "entry_rot_bone": "arm_l",
+        "max_step_excess_deg": 0.36,
+        "step_bone": "leg_r3_femur",
+        "entry_height_delta_cm": 0.007,
+        "max_step_height_excess_cm": 0.019,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@0->Rest_Lie@0": {
+        "from": "Idle_Rock",
+        "to": "Rest_Lie",
+        "from_frame": 0.0,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.15,
+        "ease": "smoothstep",
+        "samples": 10,
+        "min_z_cm": 0.0,
+        "max_entry_rot_deg": 0.0,
+        "entry_rot_bone": "claw_l",
+        "max_step_excess_deg": 0.19,
+        "step_bone": "leg_l2_femur",
+        "entry_height_delta_cm": 0.0,
+        "max_step_height_excess_cm": 0.015,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@22.5->Rest_Lie@0": {
+        "from": "Idle_Rock",
+        "to": "Rest_Lie",
+        "from_frame": 22.5,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.15,
+        "ease": "smoothstep",
+        "samples": 10,
+        "min_z_cm": 0.0,
+        "max_entry_rot_deg": 15.53,
+        "entry_rot_bone": "pincer_l",
+        "max_step_excess_deg": 2.58,
+        "step_bone": "pincer_l",
+        "entry_height_delta_cm": 0.027,
+        "max_step_height_excess_cm": 0.012,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@45->Rest_Lie@0": {
+        "from": "Idle_Rock",
+        "to": "Rest_Lie",
+        "from_frame": 45.0,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.15,
+        "ease": "smoothstep",
+        "samples": 10,
+        "min_z_cm": 0.0,
+        "max_entry_rot_deg": 5.65,
+        "entry_rot_bone": "arm_l",
+        "max_step_excess_deg": 0.89,
+        "step_bone": "arm_r",
+        "entry_height_delta_cm": 0.0,
+        "max_step_height_excess_cm": 0.015,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Idle_Rock@67.5->Rest_Lie@0": {
+        "from": "Idle_Rock",
+        "to": "Rest_Lie",
+        "from_frame": 67.5,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.15,
+        "ease": "smoothstep",
+        "samples": 10,
+        "min_z_cm": 0.0,
+        "max_entry_rot_deg": 20.92,
+        "entry_rot_bone": "pincer_r",
+        "max_step_excess_deg": 3.47,
+        "step_bone": "pincer_r",
+        "entry_height_delta_cm": 0.027,
+        "max_step_height_excess_cm": 0.012,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      },
+      "Rest_Lie@89->Idle_Rock@0[end]": {
+        "from": "Rest_Lie",
+        "to": "Idle_Rock",
+        "from_frame": 89.0,
+        "to_frame": 0.0,
+        "blend_dur_s": 0.18,
+        "ease": "smoothstep",
+        "samples": 12,
+        "min_z_cm": -0.0,
+        "max_entry_rot_deg": 0.74,
+        "entry_rot_bone": "leg_l3_femur",
+        "max_step_excess_deg": 0.33,
+        "step_bone": "leg_l3_femur",
+        "entry_height_delta_cm": 0.052,
+        "max_step_height_excess_cm": 0.024,
+        "max_ground_lift_cm": 0.0,
+        "passed": true,
+        "notes": []
+      }
+    }
+  },
+  "posture_qa": {
+    "death_transition": {
+      "duration_s": 0.15,
+      "sample_hz": 120,
+      "floor_min_m": -0.005,
+      "baked_lift_cm": 15.5688,
+      "baked_lift_m": 0.15568842205290612,
+      "passed": true,
+      "edges": {
+        "Idle_Rock": {
+          "to": "Death_Flip",
+          "min_z_cm": -0.0,
+          "source_frame": 31,
+          "age_ms": 0.0,
+          "samples": 1621,
+          "passed": true
+        },
+        "Scuttle_Sideways": {
+          "to": "Death_Flip",
+          "min_z_cm": -0.0,
+          "source_frame": 23,
+          "age_ms": 0.0,
+          "samples": 1621,
+          "passed": true
+        },
+        "Attack_CrusherSlam": {
+          "to": "Death_Flip",
+          "min_z_cm": -0.0,
+          "source_frame": 29,
+          "age_ms": 0.0,
+          "samples": 1621,
+          "passed": true
+        },
+        "Search_Idle": {
+          "to": "Death_Flip",
+          "min_z_cm": -0.0,
+          "source_frame": 5,
+          "age_ms": 0.0,
+          "samples": 1621,
+          "passed": true
+        },
+        "Threat_Display": {
+          "to": "Death_Flip",
+          "min_z_cm": -0.0,
+          "source_frame": 70,
+          "age_ms": 0.0,
+          "samples": 1621,
+          "passed": true
+        },
+        "Spawn_Emerge": {
+          "to": "Death_Flip",
+          "min_z_cm": -0.0,
+          "source_frame": 37,
+          "age_ms": 0.0,
+          "samples": 1621,
+          "passed": true
+        },
+        "Rest_Lie": {
+          "to": "Death_Flip",
+          "min_z_cm": -0.0,
+          "source_frame": 54,
+          "age_ms": 0.0,
+          "samples": 1621,
+          "passed": true
+        }
+      },
+      "flinch_edges": {
+        "Idle_Rock": {
+          "to": "Death_Flip",
+          "min_z_cm": -0.0,
+          "source_frame": 28,
+          "age_ms": 0.0,
+          "samples": 12968,
+          "passed": true,
+          "direction_deg": 270,
+          "source_min_z_cm": -0.0
+        },
+        "Scuttle_Sideways": {
+          "to": "Death_Flip",
+          "min_z_cm": -0.0,
+          "source_frame": 6,
+          "age_ms": 0.0,
+          "samples": 12968,
+          "passed": true,
+          "direction_deg": 225,
+          "source_min_z_cm": -0.0
+        },
+        "Attack_CrusherSlam": {
+          "to": "Death_Flip",
+          "min_z_cm": -0.0,
+          "source_frame": 43,
+          "age_ms": 0.0,
+          "samples": 12968,
+          "passed": true,
+          "direction_deg": 135,
+          "source_min_z_cm": -0.0
+        },
+        "Search_Idle": {
+          "to": "Death_Flip",
+          "min_z_cm": -0.4475,
+          "source_frame": 65,
+          "age_ms": 0.0,
+          "samples": 12968,
+          "passed": true,
+          "direction_deg": 135,
+          "source_min_z_cm": -0.4475
+        },
+        "Threat_Display": {
+          "to": "Death_Flip",
+          "min_z_cm": -0.0,
+          "source_frame": 10,
+          "age_ms": 0.0,
+          "samples": 12968,
+          "passed": true,
+          "direction_deg": 0,
+          "source_min_z_cm": -0.0
+        },
+        "Spawn_Emerge": {
+          "to": "Death_Flip",
+          "min_z_cm": -0.0,
+          "source_frame": 11,
+          "age_ms": 0.0,
+          "samples": 12968,
+          "passed": true,
+          "direction_deg": 225,
+          "source_min_z_cm": -0.0
+        },
+        "Rest_Lie": {
+          "to": "Death_Flip",
+          "min_z_cm": -0.0,
+          "source_frame": 54,
+          "age_ms": 0.0,
+          "samples": 12968,
+          "passed": true,
+          "direction_deg": 225,
+          "source_min_z_cm": -0.0
+        }
+      },
+      "flinch_age_ms": 66.66666666666667
+    }
+  },
+  "shut_lid_qa": [
+    {
+      "passed": true,
+      "glb": "actor_mon_reef_crab_anim.glb",
+      "clips": 6,
+      "keys": 546,
+      "hits": [],
+      "max_pairs": 0,
+      "min_clearance_m": 0.05342,
+      "nearest": "arm_r Threat_Display@key19"
+    }
+  ]
+}

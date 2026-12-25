@@ -23,10 +23,10 @@ fn each_mistake_is_named_by_field_and_reason() {
             "unknown variant",
         ),
         (
-            "\"version\": 1",
             "\"version\": 2",
+            "\"version\": 1",
             "version",
-            "2 is not 1 at line 3 column 14",
+            "1 is not 2 at line 3 column 14",
         ),
         (
             "\"id\": 1",
@@ -90,7 +90,7 @@ fn each_mistake_is_named_by_field_and_reason() {
             ".",
             "missing field `tendencies`",
         ),
-        ("[]\n}", "[]\n}\n{}", ".", "trailing characters at line 14"),
+        ("[]\n}", "[]\n}\n{}", ".", "trailing characters at line 15"),
         (MINA, "", ".", "EOF"),
     ] {
         let (at, why) = refused(from, to);
@@ -194,8 +194,21 @@ fn a_start_is_an_hour_and_a_minute_of_a_day() {
     for (from, to, told) in [
         (": 8", ": 24", "start_hour: 24 is not from 0 to 23"),
         (": 8", ": \"08\"", "start_hour: invalid type: string"),
-        (": 0", ": 60", "start_minute: 60 is not from 0 to 59"),
-        (": 0", ": -1", "start_minute: invalid value: integer `-1`"),
+        (
+            "minute\": 0",
+            "minute\": 60",
+            "start_minute: 60 is not from 0 to 59",
+        ),
+        (
+            "minute\": 0",
+            "minute\": -1",
+            "start_minute: invalid value: integer `-1`",
+        ),
+        (
+            "before\": 0",
+            "before\": 1441",
+            "minutes_before: 1441 is not from 0 to 1440",
+        ),
         (
             "journey_start.schema",
             "resident.schema",

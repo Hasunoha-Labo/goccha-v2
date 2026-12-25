@@ -2,8 +2,11 @@ extends RefCounted
 ## Use the visible surfaces for pointing. The boxes below describe where to approach
 ## the whole thing once selected; they do not decide which pixels it covers.
 const Vegetation := preload("res://explore/v1_look/vegetation.gd")
+const Shaft := preload("res://explore/v1_look/shaft.gd")
+const CaveMouth := preload("res://explore/v1_look/cave_mouth.gd")
 const Buildings := preload("res://explore/v1_look/buildings.gd")
 const Blocks := preload("res://explore/v1_look/blocks.gd")
+const OwnLook := preload("res://explore/see_through/own_look.gd")
 
 
 ## One native intersection tree per shared mesh for the lifetime of this view.
@@ -13,10 +16,12 @@ var _surfaces: Dictionary[Mesh, Surface] = {}
 class Surface:
 	var tree: TriangleMesh
 	var faces: PackedVector3Array
+	var sheets: bool
 
 	func _init(mesh: Mesh) -> void:
 		tree = mesh.generate_triangle_mesh()
 		faces = tree.get_faces()
+		sheets = mesh.get_surface_count() > 0 and OwnLook.is_of_sheets(mesh.surface_get_material(0))
 
 	func _front(i: int, along: Vector3) -> bool:
 		var a := faces[i]
@@ -26,7 +31,7 @@ class Surface:
 		var hit := tree.intersect_ray(from, along)
 		if hit.is_empty():
 			return INF
-		if _front(3 * hit.face_index, along):
+		if sheets or _front(3 * hit.face_index, along):
 			return from.distance_to(hit.position)
 		# The native query is two-sided. If the near plane clips a branch
 		# its back face is invisible, but another branch may still be drawn.
@@ -110,6 +115,10 @@ static func feature(entry: Dictionary, variant: int, step: float) -> Array[AABB]
 				boxes.append(AABB(Vector3(x, 0, 1), Vector3(3, 64, 7)))
 			boxes.append(AABB(Vector3(0, 64, 1), Vector3(32, 4, 7)))
 			boxes.append(AABB(Vector3(2, 0, 2), Vector3(28, 1, 28)))
+		"shaft":
+			boxes.append_array(Shaft.boxes())
+		"cave_mouth":
+			boxes.append_array(CaveMouth.boxes(variant))
 	for i in boxes.size():
 		boxes[i] = AABB(base + boxes[i].position / 32.0, boxes[i].size / 32.0)
 	return boxes

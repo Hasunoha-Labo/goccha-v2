@@ -9,13 +9,16 @@
 //! * What a definition says is compared by value, never by its text or a hand-kept revision. A
 //!   save names the definitions its contents still depend on that way: the whole of each as it
 //!   was read, before anything is left out or worked out from it. The rest it carries as state.
-//!   Materials, items, enemies, prices, the caravan and the rescue are named, all six whole
-//!   ([`content::Rules::text`]). The dwellers and chests of the floors, loot, the departure
-//!   goods, the shopkeeper's routine, what the shop and the caravan's house begin with and the
-//!   start only begin a journey, so a save does not name them and outlives their tuning, and but
+//!   Materials, substances, items, enemies, people, what they are born able to do, prices, the caravan and the
+//!   rescue are named, all nine whole
+//!   ([`content::Rules::text`]). The dwellers, chests and things of the floors, loot, the
+//!   departure goods, the shopkeeper's routine, what the shop and the caravan's house begin with
+//!   and the start only begin a journey, so a save does not name them and outlives their tuning, and but
 //!   for loot is resumed without them ([`content::Rules`]). Neither does it name
 //!   `taking` and the looks of the materials, which only the screen uses, nor the kinds of place
-//!   ([`place::Places`]), which only bound what a journey may begin with.
+//!   ([`place::Places`]), which only bound what a journey may begin with, nor the houses
+//!   ([`house::Houses`]), which a town is built from once, nor how people talk
+//!   ([`manner::Manners`]), which is chosen anew at every page.
 //! * A field's name carries its unit. Numbers are integers and their range is in their type
 //!   ([`Bounded`]), which the reader and the schema share. Nothing is packed into a string but a
 //!   colour, which every editor and picker spells `#rrggbb` ([`Colour`]).
@@ -41,23 +44,28 @@
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{collections::BTreeSet, fmt};
 
+pub mod ability;
 pub mod caravan;
 pub mod chest;
 pub mod content;
 pub mod departure;
 pub mod dweller;
 pub mod enemy;
+pub mod house;
 pub mod item;
 pub mod journey;
 pub mod look;
 pub mod loot;
+pub mod manner;
 pub mod material;
+pub mod person;
 pub mod place;
 pub mod rescue;
 pub mod resident;
 #[cfg(feature = "schema")]
 pub mod schema;
 pub mod taking;
+pub mod thing;
 pub mod trade;
 pub use serde_json::{Value, json, to_value};
 

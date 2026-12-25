@@ -5,9 +5,10 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use super::area::{Area, Cell, Corners, EntityId, EntityKind, Pos, Tile};
-use super::spatial::Plane;
+use super::area::{Area, Cell, Corners, EntityId, EntityKind, Pos, Standing, Tile};
+use super::spatial::{Plane, clear_segment};
 use super::surface::{SiteRole, SurfaceTuning};
+use super::{UNITS_PER_TILE, noticing};
 
 pub mod appraisal;
 mod land;
@@ -29,6 +30,8 @@ struct Sight {
     /// Whether seeing a cell that sight passes through also shows the opaque
     /// cells touching it, diagonals included.
     walls: bool,
+    /// Whether anything larger is noticed from further off ([`noticing`]).
+    by_size: bool,
 }
 
 impl Sight {
@@ -36,6 +39,15 @@ impl Sight {
         Self {
             radius: tuning.sight_radius,
             walls: false,
+            by_size: false,
+        }
+    }
+
+    /// Where the land lies open and somebody looks about.
+    const fn open(tuning: SurfaceTuning) -> Self {
+        Self {
+            by_size: true,
+            ..Self::surface(tuning)
         }
     }
 
@@ -43,13 +55,19 @@ impl Sight {
     const BELOW: Self = Self {
         radius: 18,
         walls: true,
+        by_size: false,
     };
+}
+
+/// Whether nothing stands between two cells. The one looked at does not hide itself.
+fn clear(area: &Area, eye: Cell, cell: Cell) -> bool {
+    clear_segment(eye.center(), cell.center(), |c| c != cell && area.opaque(c))
 }
 
 impl Plane {
     fn sight(self, tuning: SurfaceTuning) -> Sight {
         if self == Self::default() {
-            Sight::surface(tuning)
+            Sight::open(tuning)
         } else {
             Sight::BELOW
         }
@@ -64,6 +82,14 @@ struct EntityMemory {
     last_seen_tick: u64,
 }
 
+impl EntityMemory {
+    /// Whether it is known to lead to another floor.
+    fn is_way(&self) -> bool {
+        use SiteRole::{BackWay, Entrance, Stair};
+        matches!(self.detail, Some(Entrance(_) | BackWay(_) | Stair(_)))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Knowledge {
     elsewhere: BTreeMap<Plane, Knowledge>,
@@ -75,10 +101,14 @@ pub(crate) struct Knowledge {
     land: land::Land,
     latest: Vec<LandView>,
     visible_list: Vec<usize>,
+    /// Indices in `visible_list` that have only ever been noticed from afar.
+    far_visible: Vec<usize>,
     eye: Option<Cell>,
     low: Cell,
     high: Cell,
     revision: u64,
+    /// The revision up to which the character has looked for things.
+    looked: u64,
     entities: BTreeMap<EntityId, EntityMemory>,
     visible_entities: Vec<EntityId>,
 }
@@ -99,6 +129,11 @@ impl Knowledge {
         Self::with_sight(area, Sight::surface(tuning), tuning.far_sight_radius)
     }
 
+    /// The same of the traveller, who also notices from afar what is large.
+    pub(super) fn of_traveller(area: &Area, tuning: SurfaceTuning) -> Self {
+        Self::with_sight(area, Sight::open(tuning), tuning.far_sight_radius)
+    }
+
     fn with_sight(area: &Area, sight: Sight, far_radius: i32) -> Self {
         let start = area.start();
         Self {
@@ -111,22 +146,52 @@ impl Knowledge {
             land: land::Land::new(area.height() as usize),
             latest: Vec::new(),
             visible_list: Vec::new(),
+            far_visible: Vec::new(),
             eye: None,
             low: start,
             high: start,
             revision: 0,
+            looked: 0,
             entities: BTreeMap::new(),
             visible_entities: Vec::new(),
         }
     }
 
-    pub(super) fn visible_entrances(&self) -> impl Iterator<Item = (EntityId, Pos)> + '_ {
+    /// The ways to other floors in sight.
+    pub(super) fn visible_ways(&self) -> impl Iterator<Item = (EntityId, Pos)> + '_ {
         self.visible_entities.iter().filter_map(|&id| {
             let m = self.entities[&id];
-            (m.kind == EntityKind::DungeonEntrance
-                && matches!(m.detail, Some(SiteRole::Entrance(_))))
-            .then_some((id, m.position))
+            m.is_way().then_some((id, m.position))
         })
+    }
+
+    /// Where the stairs and ladders are that the character has seen on this floor.
+    pub(super) fn known_stairs(&self) -> impl Iterator<Item = (EntityId, Pos)> + '_ {
+        let stairs = self.entities.iter();
+        stairs
+            .filter(|(_, m)| m.kind == EntityKind::Stair)
+            .map(|(&id, m)| (id, m.position))
+    }
+
+    /// The other floors this one has been on.
+    pub(super) fn elsewhere(&self) -> impl Iterator<Item = Plane> + '_ {
+        self.elsewhere.keys().copied()
+    }
+
+    /// What is remembered of the floor `on`, of another than `active` as it was on leaving it.
+    pub(super) fn recall(&self, active: Plane, on: Plane) -> Option<&Self> {
+        match active == on {
+            true => Some(self),
+            false => self.elsewhere.get(&on),
+        }
+    }
+
+    /// The ways to other floors that were seen, in sight or not.
+    pub(super) fn known_ways(&self) -> impl Iterator<Item = (EntityId, Pos)> + '_ {
+        self.entities
+            .iter()
+            .filter(|(_, m)| m.is_way())
+            .map(|(&id, m)| (id, m.position))
     }
 
     // Keep the map flat. Only the active memory owns the other planes.
@@ -158,7 +223,7 @@ impl Knowledge {
                 visible: false,
             };
             self.land
-                .update(area.width() as usize, cell, Some(view), 2, &mut delta);
+                .update(area.width() as usize, cell, Some(view), 2, &mut delta, true);
             delta.clear();
             self.high.x = self.high.x.max(cell.x);
             self.high.y = self.high.y.max(cell.y);
@@ -201,19 +266,26 @@ impl Knowledge {
         self.eye = Some(eye);
         let mut changes = TravelChanges::default();
         let detail = detail(area, eye, self.sight, &self.offsets);
-        let far = i64::from(self.far_radius).pow(2);
         work!(detail.len());
         let mut now = detail.clone();
-        for i in area.tall_near(eye, self.far_radius) {
+        let mut far_now = Vec::new();
+        for &standing in area.standing_near(eye, self.far_radius) {
             work!(1);
-            if eye.distance_squared(area.cell_at(i)) <= far {
+            if self.notices(area, eye, standing) {
                 growth!(now);
-                now.push(i);
+                now.push(standing.index);
+                if detail.binary_search(&standing.index).is_err() {
+                    far_now.push(standing.index);
+                }
             }
         }
         if now.len() != detail.len() {
             sort_visible(&mut now);
             now.dedup();
+        }
+        if !far_now.is_empty() {
+            sort_visible(&mut far_now);
+            far_now.dedup();
         }
 
         // Merge the two ordered sight lists so even losses of visibility
@@ -222,18 +294,25 @@ impl Knowledge {
         let mut delta = Vec::with_capacity(now.len() + self.visible_list.len());
         let mut previous = self.visible_list.as_slice();
         let mut current = now.as_slice();
+        let mut prev_far = self.far_visible.as_slice();
         while !previous.is_empty() || !current.is_empty() {
             let i = previous
                 .first()
                 .copied()
                 .unwrap_or(usize::MAX)
                 .min(current.first().copied().unwrap_or(usize::MAX));
+            while prev_far.first().is_some_and(|&j| j < i) {
+                prev_far = &prev_far[1..];
+            }
+            let promoted = prev_far.first() == Some(&i)
+                && (far_now.is_empty() || far_now.binary_search(&i).is_err());
             if previous.first() == Some(&i) {
                 previous = &previous[1..];
                 // A retained cell is still visible with the same terrain.
-                // Invalidation after edits forces a fresh comparison.
+                // Invalidation after edits forces a fresh comparison, and a cell
+                // coming within close sight for the first time updates its afar mark.
                 // Entity sightings are refreshed separately below.
-                if unchanged_terrain && current.first() == Some(&i) {
+                if unchanged_terrain && !promoted && current.first() == Some(&i) {
                     work!(1);
                     current = &current[1..];
                     continue;
@@ -249,9 +328,10 @@ impl Knowledge {
                     corners: area.corners(cell).expect("indexed cell"),
                 }
             });
+            let near = view.is_some() && (far_now.is_empty() || far_now.binary_search(&i).is_err());
             let old = self
                 .land
-                .update(area.width() as usize, cell, view, next, &mut delta);
+                .update(area.width() as usize, cell, view, next, &mut delta, near);
             let Some(seen) = view else { continue };
             if old == view {
                 continue;
@@ -277,23 +357,31 @@ impl Knowledge {
             self.latest = delta;
         }
         self.visible_list = now;
+        far_now.retain(|&i| !self.land.is_near(area.cell_at(i)));
+        self.far_visible = far_now;
 
         self.visible_entities.clear();
         for &i in &self.visible_list {
             work!(1);
             for place in area.places_at(i) {
                 work!(1);
-                // Only the landmark itself can be noticed beyond detail range.
                 let close = detail.binary_search(&i).is_ok();
-                if place.kind != EntityKind::Landmark && !close {
+                // What shows over the trees tells of nothing at its foot.
+                let itself = place.kind == EntityKind::Landmark;
+                if !close && !itself && !clear(area, eye, area.cell_at(i)) {
                     continue;
                 }
+                let role = area.role(place.id);
+                // From further off only what a place looks like tells what it is.
+                let shows = close || role.is_some_and(|role| noticing::site(role).is_some());
                 growth!(self.visible_entities);
                 self.visible_entities.push(place.id);
+                // A look from too far to tell takes back nothing that a closer one told.
+                let told = self.entities.get(&place.id).and_then(|m| m.detail);
                 self.entities.insert(
                     place.id,
                     EntityMemory {
-                        detail: if close { area.role(place.id) } else { None },
+                        detail: if shows { role } else { told },
                         kind: place.kind,
                         position: place.position,
                         last_seen_tick: tick,
@@ -303,6 +391,45 @@ impl Knowledge {
         }
         sort_visible(&mut self.visible_entities);
         changes
+    }
+
+    /// The memory of floor `on` of someone who is on `active`.
+    pub(super) fn of(&mut self, active: Plane, on: Plane) -> Option<&mut Self> {
+        if on == active {
+            return Some(self);
+        }
+        self.elsewhere.get_mut(&on)
+    }
+
+    /// The cells that came into sight since this was last asked.
+    pub(super) fn newly_in_sight(&mut self) -> Vec<Cell> {
+        let since = std::mem::replace(&mut self.looked, self.revision);
+        let seen = |land: &[LandView]| {
+            let seen = land.iter().filter(|view| view.visible);
+            seen.map(|view| view.cell).collect()
+        };
+        match self.revision - since {
+            0 => Vec::new(),
+            1 => seen(&self.latest),
+            _ => seen(&self.land.since(since, self.low, self.high)),
+        }
+    }
+
+    pub(super) fn look_again(&mut self) {
+        self.looked = 0;
+    }
+
+    pub(super) fn in_sight(&self, area: &Area) -> impl Iterator<Item = Cell> + '_ {
+        let width = area.width() as usize;
+        let cell = move |&i: &usize| Cell::new((i % width) as i32, (i / width) as i32);
+        self.visible_list.iter().map(cell)
+    }
+
+    /// Nobody walks over these, whatever ground they are.
+    pub(super) fn take_up(&mut self, area: &Area, cells: impl Iterator<Item = Cell>) {
+        for cell in cells {
+            self.land.take_up(area.width() as usize, cell);
+        }
     }
 
     /// All remembered land and one passable ring wherever the area continues.
@@ -326,7 +453,7 @@ impl Knowledge {
 
     /// Whether a body may stand on `cell` as far as the character knows:
     /// remembered tiles by [`Tile::walkable`], unknown tiles yes, outside
-    /// the area no.
+    /// the area no, and nowhere under what is in the way.
     pub(crate) fn walkable(&self, area: &Area, cell: Cell) -> bool {
         area.contains(cell) && !self.land.blocked(cell)
     }
@@ -341,7 +468,30 @@ impl Knowledge {
     }
 
     pub(super) fn sight_units(&self) -> i32 {
-        self.sight.radius * super::UNITS_PER_TILE
+        self.sight.radius * UNITS_PER_TILE
+    }
+
+    /// From how far off a body of this length is noticed, where anything is by its size.
+    pub(super) fn far_sight_units(&self, longest: i32) -> Option<i32> {
+        let far = self.far_radius * UNITS_PER_TILE;
+        let reach = self.sight.by_size;
+        reach.then(|| noticing::reach(longest, self.sight_units(), far))
+    }
+
+    fn notices(&self, area: &Area, eye: Cell, standing: Standing) -> bool {
+        let cell = area.cell_at(standing.index);
+        let far = i64::from(self.far_radius).pow(2);
+        let apart = eye.distance_squared(cell);
+        if standing.tall {
+            return apart <= far;
+        }
+        let Some(reach) = self.far_sight_units(standing.longest) else {
+            return false;
+        };
+        // So near, the look over everything decides, which takes nothing through unseen land.
+        apart > i64::from(self.sight.radius).pow(2)
+            && apart * i64::from(UNITS_PER_TILE).pow(2) <= i64::from(reach).pow(2)
+            && clear(area, eye, cell)
     }
 
     pub(crate) fn revision(&self) -> u64 {
@@ -350,6 +500,16 @@ impl Knowledge {
 
     pub(crate) fn land_at(&self, cell: Cell) -> Option<LandView> {
         self.land.at(cell)
+    }
+
+    /// Whether `cell` was ever seen close by, not only noticed from afar.
+    pub(crate) fn land_is_near(&self, cell: Cell) -> bool {
+        self.land.is_near(cell)
+    }
+
+    /// Known cells that were only ever noticed from afar, in row-major order.
+    pub(crate) fn land_afar(&self) -> Vec<Cell> {
+        self.land.afar()
     }
 
     /// Known land entries that changed after `since`, in row-major order.
@@ -372,7 +532,7 @@ impl Knowledge {
                 let visible = self.visible_entities.binary_search(&id).is_ok();
                 EntityView {
                     id,
-                    detail: m.detail.filter(|_| visible),
+                    detail: m.detail,
                     kind: m.kind,
                     position: m.position,
                     cell: m.position.cell(),
@@ -504,7 +664,8 @@ fn ray_clear(dx: i32, dy: i32, clear: impl Fn(i32, i32) -> bool) -> bool {
 /// where it was at `last_seen_tick`, which may no longer be true.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EntityView {
-    /// Present only while perceived in unobstructed detail sight.
+    /// What it is, as last seen in unobstructed detail sight, and `None` before that.
+    /// It stays while the entity is out of sight: only `visible` tells what is in sight.
     pub detail: Option<SiteRole>,
     pub id: EntityId,
     pub kind: EntityKind,

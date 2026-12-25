@@ -4,9 +4,13 @@ extends "res://explore/tests/glass_shot.gd"
 ## four quarters and in each look; what is only remembered stays dim; and what was never seen leaves
 ## the picture as it is to the last pixel. Through tools/offscreen/run.sh.
 ## After `--`, `--place <kind>` checks one kind of place only.
+## just pixels: -- --place abandoned_mine
+## just pixels: -- --place rock_cave
+## just pixels: -- --place crypt
+## just pixels: -- --place ruins
 
 const Below := preload("res://explore/tests/below_world.gd")
-const PLACES: Array[String] = ["abandoned_mine", "crypt", "ruins"]
+const PLACES: Array[String] = ["abandoned_mine", "rock_cave", "crypt", "ruins"]
 const ROOM := Rect2i(12, 12, 7, 7)
 const MIDDLE := Vector2(15.5, 15.5)
 

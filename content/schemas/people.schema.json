@@ -1,0 +1,242 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "People",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/people.schema.json"
+      ]
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Person"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 2,
+      "minimum": 2
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "records"
+  ],
+  "$defs": {
+    "Attack": {
+      "type": "object",
+      "properties": {
+        "form": {
+          "$ref": "#/$defs/Form"
+        },
+        "of": {
+          "description": "The id of the material or substance that strikes.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "power_points": {
+          "description": "All the force of the blow, of whatever it is made.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "reach_units": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "recovery_ticks": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "windup_ticks": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "power_points",
+        "form",
+        "of",
+        "reach_units",
+        "windup_ticks",
+        "recovery_ticks"
+      ]
+    },
+    "Body": {
+      "description": "How large it is.",
+      "type": "object",
+      "properties": {
+        "longest_units": {
+          "description": "The longest side of the body as it is drawn. From how far off it is noticed follows from\nthis and from nothing else. A client test holds it to the drawn body.",
+          "type": "integer",
+          "maximum": 16384,
+          "minimum": 1
+        },
+        "solid": {
+          "description": "Whether they and other solid bodies stand in each other's way. If not, they pass through.",
+          "type": "boolean"
+        },
+        "struck_radius_units": {
+          "description": "Half the width a blow finds. At most a tile, for a blow asks whether the middle is in sight.",
+          "type": "integer",
+          "maximum": 1024,
+          "minimum": 1
+        },
+        "walk_radius_units": {
+          "description": "Half the width it walks with. At most the traveller's, 328: no way is planned or dug for\nanyone wider.",
+          "type": "integer",
+          "maximum": 328,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "walk_radius_units",
+        "struck_radius_units",
+        "longest_units",
+        "solid"
+      ]
+    },
+    "Form": {
+      "description": "The part of a weapon, a body or a fist that touches in a blow. A thin one cuts, a thick one\nbreaks, and a small one carries little.",
+      "type": "object",
+      "properties": {
+        "thickness_mm": {
+          "description": "At the very edge, tip or head, and not of the blade behind it.",
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1
+        },
+        "width_mm": {
+          "description": "Of an edge, how much of it lands at once.",
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "width_mm",
+        "thickness_mm"
+      ]
+    },
+    "Layer": {
+      "description": "One of the things a body is made of.",
+      "type": "object",
+      "properties": {
+        "depth_hundredths_mm": {
+          "description": "How deep a blow has to go in it: the thickness of a shell.",
+          "type": "integer",
+          "maximum": 1000000,
+          "minimum": 1
+        },
+        "of": {
+          "description": "The id of a material or of a substance.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "of",
+        "depth_hundredths_mm"
+      ]
+    },
+    "Person": {
+      "description": "Lengths are in units, 1024 to a metre, and times in ticks, 64 to a second.",
+      "type": "object",
+      "properties": {
+        "attack": {
+          "description": "The blow without a weapon.",
+          "$ref": "#/$defs/Attack"
+        },
+        "body": {
+          "$ref": "#/$defs/Body"
+        },
+        "hp_points": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "id": {
+          "description": "`player` is taken, and so is the id of every enemy: a record names both alike.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "layers": {
+          "description": "What the body is made of, from the outside in. The last is the body itself.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Layer"
+          }
+        },
+        "sight_units": {
+          "description": "How near anyone is noticed who is to be gone for.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "speed_permille": {
+          "description": "Of the walking speed, when after someone.",
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1
+        },
+        "turning": {
+          "description": "`null` for a body that points at once where it goes.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Turning"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "body",
+        "turning",
+        "hp_points",
+        "layers",
+        "attack",
+        "sight_units",
+        "speed_permille"
+      ]
+    },
+    "Turning": {
+      "description": "How a body comes round to another way.",
+      "type": "object",
+      "properties": {
+        "degrees_per_second": {
+          "description": "How fast it turns at most.",
+          "type": "integer",
+          "maximum": 6000,
+          "minimum": 45
+        },
+        "degrees_per_second_squared": {
+          "description": "How fast it takes that up and gives it back.",
+          "type": "integer",
+          "maximum": 60000,
+          "minimum": 90
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "degrees_per_second",
+        "degrees_per_second_squared"
+      ]
+    }
+  }
+}

@@ -1,27 +1,27 @@
 //! Wire adapters for leaf crates. Neither rules crate depends on storage.
 use crate::explore::items::inventory::Placement;
-use goccha_items::{Bag, Catalog, GearKey, Item, Slot};
+use goccha_items::{Bag, Catalog, GearKey, Item, Slot, Wear};
 use goccha_residents::{Daily, Phase, Round, Routine, Stop};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::num::{NonZeroU32, NonZeroU64};
 
 // In memory a row keeps the original component. On disk gear and supplies
-// travel as a definition reference plus their own state: current damage and
+// travel as a definition reference plus their own state: what they have lost and
 // the label. Resolve once against the checked runtime catalog before the
-// normal reconstruction. Plain pieces carry everything they are.
+// normal reconstruction. Plain pieces, which only a
+// hand-made world has, carry everything they are.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum ItemRecord {
     Plain {
         name: String,
         grams: u32,
-        key: String,
         labelled: bool,
     },
     Equipment {
         revision: NonZeroU32,
         equipment: String,
         material: String,
-        durability: u16,
+        wear: WearRecord,
         labelled: bool,
         #[serde(skip)]
         resolved: Option<Item>,
@@ -34,6 +34,54 @@ pub(super) enum ItemRecord {
     },
 }
 
+/// What a piece has lost of its durability, by what is seen of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct WearRecord {
+    plain: u32,
+    cuts: u32,
+    holes: u32,
+    dents: u32,
+    hardest: u32,
+}
+
+impl From<Wear> for WearRecord {
+    fn from(wear: Wear) -> Self {
+        let Wear {
+            plain,
+            cuts,
+            holes,
+            dents,
+            hardest,
+        } = wear;
+        Self {
+            plain,
+            cuts,
+            holes,
+            dents,
+            hardest,
+        }
+    }
+}
+
+impl From<WearRecord> for Wear {
+    fn from(wear: WearRecord) -> Self {
+        let WearRecord {
+            plain,
+            cuts,
+            holes,
+            dents,
+            hardest,
+        } = wear;
+        Self {
+            plain,
+            cuts,
+            holes,
+            dents,
+            hardest,
+        }
+    }
+}
+
 impl From<Item> for ItemRecord {
     fn from(item: Item) -> Self {
         let labelled = item.labelled();
@@ -42,7 +90,7 @@ impl From<Item> for ItemRecord {
                 revision: key.revision,
                 equipment: key.equipment.clone(),
                 material: key.material.clone(),
-                durability: item.durability().expect("gear"),
+                wear: item.wear().expect("gear").into(),
                 labelled,
                 resolved: Some(item),
             };
@@ -57,7 +105,6 @@ impl From<Item> for ItemRecord {
         Self::Plain {
             name: item.name.clone(),
             grams: item.weight_g(),
-            key: item.plain_key().expect("plain").into(),
             labelled,
         }
     }
@@ -76,7 +123,7 @@ impl ItemRecord {
                 revision,
                 equipment,
                 material,
-                durability,
+                wear,
                 labelled,
                 resolved,
             } => {
@@ -85,9 +132,8 @@ impl ItemRecord {
                     equipment: equipment.clone(),
                     material: material.clone(),
                 };
-                let mut item = catalog?.resolve(&key).ok()?.with_label(*labelled);
-                item.damage(item.durability()?.checked_sub(*durability)?);
-                *resolved = Some(item);
+                let item = catalog?.resolve(&key).ok()?.with_label(*labelled);
+                *resolved = Some(item.with_wear((*wear).into())?);
             }
             Self::Supply {
                 id,
@@ -103,10 +149,8 @@ impl ItemRecord {
             Self::Plain {
                 name,
                 grams,
-                key,
                 labelled,
-            } => (!name.trim().is_empty())
-                .then(|| Item::plain(name, grams).keyed(&key).with_label(labelled)),
+            } => (!name.trim().is_empty()).then(|| Item::plain(name, grams).with_label(labelled)),
             Self::Equipment { resolved, .. } | Self::Supply { resolved, .. } => resolved,
         }
     }

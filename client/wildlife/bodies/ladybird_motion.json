@@ -1,0 +1,97 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "ladybird",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    89
+   ],
+   "duration_sec": 3.0,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "leg0_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "leg0_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "leg1_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "leg1_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "leg2_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "leg2_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "move": {
+   "play_range": [
+    0,
+    11
+   ],
+   "duration_sec": 0.4,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "leg0_l",
+     "start": 0.0,
+     "share": 0.6
+    },
+    {
+     "joint": "leg0_r",
+     "start": 0.5,
+     "share": 0.6
+    },
+    {
+     "joint": "leg1_l",
+     "start": 0.5,
+     "share": 0.6
+    },
+    {
+     "joint": "leg1_r",
+     "start": 0.0,
+     "share": 0.6
+    },
+    {
+     "joint": "leg2_l",
+     "start": 0.0,
+     "share": 0.6
+    },
+    {
+     "joint": "leg2_r",
+     "start": 0.5,
+     "share": 0.6
+    }
+   ],
+   "stride_cycles": 1,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.05
+    ]
+   }
+  }
+ }
+}

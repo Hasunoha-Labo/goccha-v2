@@ -7,8 +7,12 @@ extends Node3D
 ## The lid turns only for a chest this character has just opened (`lift`), and only by the time
 ## the world runs. One that was found open, or stood open when a journey was resumed or a floor
 ## entered again, is drawn open at once, without a motion or a sound.
+##
+## One that leaves its cell free is part of a wall: the wall draws it, and what is drawn here is
+## its lid from the moment it is taken off, which ends leaning before the wall.
 
 const LandView := preload("res://explore/land_view.gd")
+const Shelf := preload("res://explore/shelf_front.gd")
 const BODY := preload("res://assets/v2/props/chest_body.glb")
 const LID := preload("res://assets/v2/props/chest_lid.glb")
 
@@ -32,6 +36,8 @@ signal lifted(id: int)
 class Chest extends Node3D:
 	var lid := Node3D.new()
 	var parts: Array[MeshInstance3D] = []
+	## What it is where a wall draws it, else null.
+	var shelf: Shelf
 	var open := false
 	## The lid's turn so far, 0 to 1, and whether it is turning.
 	var turn := 0.0
@@ -54,15 +60,19 @@ func refresh(port: RefCounted, terrain: Node3D, real_delta: float) -> void:
 		var chest := _chests.get(id) as Chest
 		var fresh := chest == null
 		if fresh:
-			chest = _make(id)
+			chest = _make(id) if row.blocks else _make_shelf(id)
+		if row.opened and not chest.open:
+			chest.open = true
+			chest.turn = 1.0
+		if chest.shelf != null:
+			chest.shelf.refresh(row, port, terrain)
+			_pose(chest)
+			continue
 		var point: Vector3 = port.point(row.position, 0) + Vector3(sin(row.heading), 0.0, cos(row.heading)) * FORWARD
 		point.y = terrain.height(point)
 		chest.position = point
 		chest.rotation.y = row.heading
-		if row.opened and not chest.open:
-			chest.open = true
-			chest.turn = 1.0
-			_pose(chest)
+		_pose(chest)
 		var target := 0.0 if row.visible else 1.0
 		_fade(chest, target if fresh else move_toward(chest.memory, target, real_delta / LandView.DIM))
 	for id: int in _chests.keys():
@@ -95,7 +105,9 @@ func _begin(id: int, hero: Node3D, touched: Callable) -> void:
 			touched.call()
 	var edge := func() -> Vector3:
 		var there := _chests.get(id) as Chest
-		return there.lid.global_transform * EDGE if there != null else Vector3.INF
+		if there == null:
+			return Vector3.INF
+		return there.shelf.edge() if there.shelf != null else there.lid.global_transform * EDGE
 	if not hero.has_method("reach") or not hero.reach(edge, begin):
 		begin.call()
 
@@ -113,14 +125,17 @@ func shown(id: int) -> Node3D:
 	return _chests.get(id)
 
 
-## Every chest drawn, whether in sight or remembered.
+## Every chest drawn that stands by itself, whether in sight or remembered.
 func standing() -> Array:
-	return _chests.values()
+	return _chests.values().filter(func(chest: Chest) -> bool: return chest.shelf == null)
 
 
 ## How far the lid of `id` is up, 0 to 1, for checks; -1 for none.
 func raised(id: int) -> float:
-	return -rad_to_deg(_chests[id].lid.rotation.x) / OPEN if _chests.has(id) else -1.0
+	if not _chests.has(id):
+		return -1.0
+	var chest := _chests[id]
+	return chest.turn if chest.shelf != null else -rad_to_deg(chest.lid.rotation.x) / OPEN
 
 
 func _advance(delta: float) -> void:
@@ -139,6 +154,9 @@ func _advance(delta: float) -> void:
 
 
 static func _pose(chest: Chest) -> void:
+	if chest.shelf != null:
+		chest.shelf.pose(chest.turn)
+		return
 	# It starts with the hand's pull, runs on past upright and settles back against its hinge.
 	var left := chest.turn - 1.0
 	var share := 1.0 + (REBOUND + 1.0) * left * left * left + REBOUND * left * left
@@ -153,6 +171,16 @@ static func _fade(chest: Chest, memory: float) -> void:
 	var filter := LandView._filter(memory)
 	for part in chest.parts:
 		part.material_overlay = filter
+
+
+func _make_shelf(id: int) -> Chest:
+	var chest := Chest.new()
+	chest.name = "Shelf%d" % id
+	chest.shelf = Shelf.new()
+	chest.add_child(chest.shelf)
+	add_child(chest)
+	_chests[id] = chest
+	return chest
 
 
 func _make(id: int) -> Chest:

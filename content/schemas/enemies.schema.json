@@ -17,8 +17,8 @@
     },
     "version": {
       "type": "integer",
-      "maximum": 4,
-      "minimum": 4
+      "maximum": 6,
+      "minimum": 6
     }
   },
   "additionalProperties": false,
@@ -34,7 +34,16 @@
         "contact": {
           "$ref": "#/$defs/Contact"
         },
+        "form": {
+          "$ref": "#/$defs/Form"
+        },
+        "of": {
+          "description": "The id of the material or substance that strikes.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
         "power_points": {
+          "description": "All the force of the blow, of whatever it is made.",
           "type": "integer",
           "maximum": 65535,
           "minimum": 1
@@ -58,6 +67,8 @@
       "additionalProperties": false,
       "required": [
         "power_points",
+        "form",
+        "of",
         "reach_units",
         "windup_ticks",
         "recovery_ticks",
@@ -68,8 +79,14 @@
       "description": "How large it is, asked for three things apart. A flyer may be small to a blow and still need\nroom for its wings.",
       "type": "object",
       "properties": {
-        "stops_traveller": {
-          "description": "Whether it and the traveller stand in each other's way. If not, they pass through.",
+        "longest_units": {
+          "description": "The longest side of the body as it is drawn. From how far off it is noticed follows from\nthis and from nothing else. A client test holds it to the drawn body.",
+          "type": "integer",
+          "maximum": 16384,
+          "minimum": 1
+        },
+        "solid": {
+          "description": "Whether it and other solid bodies stand in each other's way. If not, they pass through.",
           "type": "boolean"
         },
         "struck_radius_units": {
@@ -89,7 +106,8 @@
       "required": [
         "walk_radius_units",
         "struck_radius_units",
-        "stops_traveller"
+        "longest_units",
+        "solid"
       ]
     },
     "Contact": {
@@ -156,10 +174,12 @@
           "type": "string",
           "pattern": "^[a-z0-9_]+$"
         },
-        "innate_protection_points": {
-          "type": "integer",
-          "maximum": 65535,
-          "minimum": 0
+        "layers": {
+          "description": "What a blow has to go through, from the outside in, and what it wears lies over all of it. The\nlast one is the body itself. At least one.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Layer"
+          }
         },
         "name": {
           "type": "string",
@@ -189,6 +209,17 @@
               "type": "null"
             }
           ]
+        },
+        "turning": {
+          "description": "`null` for a body that points at once where it goes.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Turning"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -196,13 +227,37 @@
         "id",
         "name",
         "body",
+        "turning",
         "hp_points",
-        "innate_protection_points",
+        "layers",
         "gear",
         "remains",
         "attack",
         "pursuit",
         "ram"
+      ]
+    },
+    "Form": {
+      "description": "The part of a weapon, a body or a fist that touches in a blow. A thin one cuts, a thick one\nbreaks, and a small one carries little.",
+      "type": "object",
+      "properties": {
+        "thickness_mm": {
+          "description": "At the very edge, tip or head, and not of the blade behind it.",
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1
+        },
+        "width_mm": {
+          "description": "Of an edge, how much of it lands at once.",
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "width_mm",
+        "thickness_mm"
       ]
     },
     "Gear": {
@@ -225,11 +280,39 @@
         "material"
       ]
     },
+    "Layer": {
+      "description": "One of the things a body is made of.",
+      "type": "object",
+      "properties": {
+        "depth_hundredths_mm": {
+          "description": "How deep a blow has to go in it: the thickness of a shell.",
+          "type": "integer",
+          "maximum": 1000000,
+          "minimum": 1
+        },
+        "of": {
+          "description": "The id of a material or of a substance.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "of",
+        "depth_hundredths_mm"
+      ]
+    },
     "Pursuit": {
       "type": "object",
       "properties": {
+        "hearing_permille": {
+          "description": "How far off it hears what an ordinary ear hears at 1000. 0 for one without ears.",
+          "type": "integer",
+          "maximum": 10000,
+          "minimum": 0
+        },
         "sight_units": {
-          "description": "How near its post an intruder is noticed.",
+          "description": "How near anyone has to come for it to see them. Everything placed near its post, and every\narrival, is kept this far away.",
           "type": "integer",
           "maximum": 65535,
           "minimum": 1
@@ -239,11 +322,19 @@
           "type": "integer",
           "maximum": 1000,
           "minimum": 1
+        },
+        "territory_units": {
+          "description": "How far from home it goes for anyone.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
         }
       },
       "additionalProperties": false,
       "required": [
         "sight_units",
+        "territory_units",
+        "hearing_permille",
         "speed_permille"
       ]
     },
@@ -308,6 +399,29 @@
         "item",
         "least_count",
         "most_count"
+      ]
+    },
+    "Turning": {
+      "description": "How a body comes round to another way.",
+      "type": "object",
+      "properties": {
+        "degrees_per_second": {
+          "description": "How fast it turns at most.",
+          "type": "integer",
+          "maximum": 6000,
+          "minimum": 45
+        },
+        "degrees_per_second_squared": {
+          "description": "How fast it takes that up and gives it back.",
+          "type": "integer",
+          "maximum": 60000,
+          "minimum": 90
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "degrees_per_second",
+        "degrees_per_second_squared"
       ]
     }
   }

@@ -26,10 +26,10 @@ fn rows(rows: &[TradeRow]) -> Array<VarDictionary> {
 
 /// The same keys whatever the refusal. All money together stays within what an i64 and a float
 /// both hold.
-pub(super) fn view(result: Result<TradeView, TradeRefusal>) -> VarDictionary {
+pub(super) fn view(result: &Result<TradeView, TradeRefusal>) -> VarDictionary {
     let (reason, view) = match result {
         Ok(view) => ("", view),
-        Err(refusal) => (refusal.code(), TradeView::default()),
+        Err(refusal) => (refusal.code(), &TradeView::default()),
     };
     vdict! {
         "reason" => reason,

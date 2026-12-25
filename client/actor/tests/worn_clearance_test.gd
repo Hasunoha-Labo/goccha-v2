@@ -1,7 +1,7 @@
 extends SceneTree
 ## Armour adds no interference to the protagonist's motion (#140, #144). The drawn cells are
-## posed by CPU skinning, as the GPU draws them, through standing, walking, running, the sword
-## and spear attacks, the throw, a hurt recoil and the collapse.
+## posed by CPU skinning, as the GPU draws them, through standing, walking, running, keeping
+## low, the sword and spear attacks, the throw, a hurt recoil and the collapse.
 ##
 ## Threshold, declared before measuring: two parts interpenetrate where a posed cell centre (or
 ## a point of the weapon's surface, sampled at half a voxel) comes closer than OVERLAP to
@@ -29,6 +29,7 @@ const CAPS: Array[int] = [SkinContract.REGION_CAP_L, SkinContract.REGION_CAP_R]
 const KINDS: Array[String] = ["arms", "weapon"]
 ## Frames of movement sampled, and how many frames apart.
 const PACES := [["walk", 0.6, 150], ["run", 3.0, 90]]
+const LOW_PACES := [["low stand", 0.0, 60], ["low walk", 0.48, 150]]
 const EVERY := 10
 ## Moments sampled through each combat phase; the swing itself is the last quarter of a windup.
 const PHASE_STEPS := 16
@@ -129,13 +130,20 @@ func _scenario(look: String, weapon: String) -> Array[Dictionary]:
 		if i % 15 == 14:
 			out.append(_count(figure, "stand", str(i)))
 	var at := Vector3.ZERO
-	for pace: Array in PACES:
+	for pace: Array in PACES + LOW_PACES:
+		figure.crouched = pace in LOW_PACES
 		for i: int in pace[2]:
 			at += Vector3(0, 0, 1) * float(pace[1]) * DT
 			figure.place(at, 0.0)
 			figure.advance(DT)
 			if i % EVERY == EVERY - 1:
 				out.append(_count(figure, pace[0], str(i)))
+	for step in PHASE_STEPS + 1:
+		var progress := float(step) / PHASE_STEPS
+		figure.present_combat({"observed_id": 0, "heading": 0.0, "phase": "hurt"}, progress, true)
+		out.append(_count(figure, "low hurt", "%.2f" % progress))
+	figure.present_combat({"observed_id": 0, "heading": 0.0}, 0.0, true)
+	figure.crouched = false
 	for i in 30:
 		figure.advance(DT)
 	if not figure.throw():

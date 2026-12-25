@@ -275,7 +275,7 @@ func _true() -> String:
 			[environment.tonemap_exposure, expected.exposure], [sun.shadow_opacity, expected.from[2]]]:
 		if not is_equal_approx(pair[0], pair[1]):
 			return "shows %s, the hour asks for %s" % pair
-	var tone: Vector3 = LandView._filter(1.0).get_shader_parameter("tone")
+	var tone: Vector3 = LandView._filter(1.0).get_shader_parameter("dusk")
 	if not tone.is_equal_approx(Vector3(expected.memory.r, expected.memory.g, expected.memory.b)):
 		return "remembers in %s, the hour asks for %s" % [tone, expected.memory]
 	if rad_to_deg(sun.global_basis.z.angle_to(_toward(expected))) > 0.1:
@@ -318,10 +318,9 @@ func _walk_to_gate() -> String:
 		return "no guide to the entrance"
 	# The beetle on the road comes to meet the walker and its body is in the way: go round it.
 	var failure := PastCreature.walk(drive, Vector2(drive.here().x, marker.z + 4.0))
-	for entity: Dictionary in port.snapshot.entities:
-		if failure == "" and entity.visible and entity.kind == "dungeon_entrance":
-			failure = PastCreature.walk(drive, Vector2(entity.position) / UNIT)
-			break
+	var gate := Driver.nearest_gate(port)
+	if failure == "" and not gate.is_empty():
+		failure = PastCreature.walk(drive, Vector2(gate.position) / UNIT)
 	return failure if port.stairs.available else "could not reach the entrance " + failure
 
 

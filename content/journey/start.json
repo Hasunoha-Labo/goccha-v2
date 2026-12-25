@@ -2,5 +2,7 @@
   "$schema": "../schemas/journey_start.schema.json",
   "version": 1,
   "start_hour": 8,
-  "start_minute": 0
+  "start_minute": 0,
+  "minutes_before": 0,
+  "cave_spacing_m": null
 }

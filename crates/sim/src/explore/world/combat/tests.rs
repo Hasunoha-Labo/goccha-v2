@@ -1,44 +1,62 @@
+use super::attention::Errand;
 use super::state::{FighterState, FighterStateError, SwingState};
 use super::*;
+use crate::explore::Dungeons;
 use crate::explore::items::shipped::{self, CLAD, CONTENT, RARE};
 use crate::explore::{BagAction, BagRefusal, ItemAction, Query, RegionInput, TICK_MICROS};
 use crate::explore::{Change, Content, Kind};
 
 mod any_foe;
+mod any_parts;
+mod attention;
 mod contact;
+mod crouch;
+mod crowd;
 mod flank;
 mod grade;
+mod hearing;
 mod horn;
 mod kinds;
+mod ladder;
+mod one_tick;
+mod outpost;
+mod people;
 mod tell;
+mod turned;
 
 const RULES: &str = include_str!("../../../../../../client/combat.tsv");
 
 const APPRAISAL: &str = include_str!("../../../../../../content/knowledge/appraisal.tsv");
 const VITALS: &str = include_str!("../../../../../../content/vitals/metabolism.tsv");
-const LAYOUTS: &str = include_str!("../../../../../../content/dungeons/layouts.tsv");
 
 mod cart;
 mod chest;
 mod drops;
 mod loot;
 mod remains;
+mod sources;
 mod wear;
 
 fn region() -> World {
     World::seeded(
         7,
         &RegionInput::from_seed(7, SurfaceTuning::for_radius(64)),
-        Some(CONTENT.shopkeeper()),
+        Some(&CONTENT),
     )
     .unwrap()
 }
 fn start() -> World {
-    region().with_encounter(RULES, &CONTENT).unwrap()
+    region()
+        .with_encounter(RULES, &CONTENT)
+        .unwrap()
+        .with_foe_ahead()
 }
 /// The same against a beetle that wears an armor.
 fn clad() -> World {
-    region().with_encounter(RULES, &CLAD).unwrap()
+    region()
+        .with_encounter(RULES, &CLAD)
+        .unwrap()
+        .with_foe_ahead()
 }
 /// The new game the port starts: departure supplies, appraisal and the encounter.
 fn expedition() -> World {
@@ -46,7 +64,17 @@ fn expedition() -> World {
 }
 fn expedition_of(content: &Content) -> World {
     let region = RegionInput::from_seed(7, SurfaceTuning::for_radius(64));
-    World::expedition(7, &region, content, APPRAISAL, RULES, VITALS, LAYOUTS).unwrap()
+    World::expedition(
+        7,
+        &region,
+        content,
+        APPRAISAL,
+        RULES,
+        VITALS,
+        Dungeons::built_in(),
+    )
+    .unwrap()
+    .with_foe_ahead()
 }
 fn tick(w: &mut World) -> Vec<Event> {
     w.advance(TICK_MICROS)
@@ -58,6 +86,11 @@ fn cue(events: &[Event], actor: u32, what: Cue) -> bool {
     events.iter().any(
         |e| matches!(e, Event::Combat{observed_id,cue,..} if *observed_id==actor && *cue==what),
     )
+}
+/// The committed blow of `id` comes down on `target`, and no other with it.
+fn lone_blow(w: &mut World, id: PersistentId, target: PersistentId, events: &mut Vec<Event>) {
+    let blow = w.blow(id, target);
+    w.land_together(vec![Due { blow, id, target }], events);
 }
 fn refused(w: &mut World, id: ObservedId, reason: Rejected) {
     let before = w.clone();
@@ -89,14 +122,14 @@ fn approach(w: &mut World) -> MoveIntent {
 
 #[test]
 fn same_telegraph_hit_or_dodge_and_withdraw() {
-    let mut w = start();
+    let mut w = start().near_sighted();
     let id = enemy(&w);
     refused(&mut w, id, Rejected::OutOfReach);
     let back = approach(&mut w);
     let mut escape = w.clone();
     let mut resumed = w.save_state().rebuild().unwrap();
     for i in 1..=48 {
-        if i == 30 {
+        if i == 18 {
             escape.apply(Command::SetMove(back)).unwrap();
         }
         let hit = tick(&mut w);
@@ -115,13 +148,16 @@ fn same_telegraph_hit_or_dodge_and_withdraw() {
     assert!(w.individuals.heal(actor, u32::MAX));
     assert!(!w.individuals.heal(actor, 1));
     assert!(!escape.individuals.heal(actor, 1));
-    for _ in 0..210 {
+    for _ in 0..400 {
         assert!(!cue(&tick(&mut escape), 0, Cue::Hurt));
+        if escape.combatants().len() == 1 {
+            break;
+        }
     }
     assert_eq!(escape.combatants().len(), 1);
     refused(&mut escape, id, Rejected::Unavailable);
     let mut gone = escape.clone();
-    let beetle = gone.individuals.fighters()[1];
+    let beetle = gone.individuals.creatures()[0];
     gone.individuals.forget_entity(beetle);
     for _ in 0..10 {
         assert_eq!(tick(&mut escape), tick(&mut gone));
@@ -131,7 +167,7 @@ fn same_telegraph_hit_or_dodge_and_withdraw() {
 
 #[test]
 fn paused_order_resumes_once_and_range_is_rechecked_at_impact() {
-    let mut w = start();
+    let mut w = start().at_once();
     let back = approach(&mut w);
     let id = enemy(&w);
     w.apply(Command::SetPaused(true)).unwrap();
@@ -172,13 +208,16 @@ fn paused_order_resumes_once_and_range_is_rechecked_at_impact() {
 
 #[test]
 fn deterministic_mitigation_and_single_recoverable_drop() {
-    for (power, expected) in [(18, 5), (25, 3)] {
+    for (health, expected) in [(45, 5), (27, 3)] {
+        let field = [("/hp_points", health)];
+        let clad = shipped::edited(&CLAD, Kind::Enemy, Some("iron_beetle"), field);
         let mut w = region()
-            .with_encounter(&RULES.replace("\t18\t", &format!("\t{power}\t")), &CLAD)
-            .unwrap();
+            .with_encounter(RULES, &clad)
+            .unwrap()
+            .with_foe_ahead();
         approach(&mut w);
         let id = enemy(&w);
-        let beetle = w.individuals.fighters()[1];
+        let beetle = w.individuals.creatures()[0];
         let armor = w.individuals.fighter(beetle).unwrap().armor.unwrap();
         let before = w.objects().items;
         let mut blows = 0;
@@ -216,7 +255,7 @@ fn deterministic_mitigation_and_single_recoverable_drop() {
         let resumed = w.save_state().rebuild().unwrap();
         assert_eq!(w.objects(), resumed.objects());
         println!(
-            "power {power}: {blows} hits, loot {:?}",
+            "health {health}: {blows} hits, loot {:?}",
             w.objects().bag.items
         );
     }
@@ -284,14 +323,16 @@ fn a_load_too_heavy_for_any_draw_is_refused_before_it() {
     // The most a body may be found with counts as well, whatever is drawn.
     let scrap = |grams: u32| {
         let field = [("/base_weight_grams", grams)];
-        shipped::edited(&CONTENT, Kind::Item, Some("chitin_scrap"), field)
+        let one = [("/remains/least_count", 1), ("/remains/most_count", 1)];
+        let one = shipped::beetle(one);
+        shipped::edited(&one, Kind::Item, Some("chitin_scrap"), field)
     };
-    region().with_encounter(RULES, &scrap(14_500)).unwrap();
-    let refused = region().with_encounter(RULES, &scrap(14_501)).unwrap_err();
+    region().with_encounter(RULES, &scrap(29_000)).unwrap();
+    let refused = region().with_encounter(RULES, &scrap(29_001)).unwrap_err();
     assert_eq!(refused.field, "records[0].remains");
     assert_eq!(
         refused.reason,
-        "2 of chitin_scrap in iron_beetle are over 29000 g"
+        "1 of chitin_scrap in iron_beetle are over 29000 g"
     );
 }
 
@@ -299,9 +340,13 @@ fn a_load_too_heavy_for_any_draw_is_refused_before_it() {
 fn reject_bad_laws_before_allocating_an_encounter() {
     let base = region();
     for bad in [
-        RULES.replace("combat\t2", "combat\t1"),
+        RULES.replace("combat\t3", "combat\t2"),
         RULES.replace("player\t36", "player\t0"),
-        RULES.replace("impact\t4", "impact\t0"),
+        RULES.replace("impact\t6", "impact\t0"),
+        RULES.replace("fist\tbone", "fist\tmissing"),
+        RULES.replace("fist\tbone\t40", "fist\tbone\t0"),
+        RULES.replace("skin\tflesh", "skin\tmissing"),
+        RULES.replace("skin\tflesh\t300", "skin\tflesh\t0"),
         RULES.replace("iron_beetle", "missing"),
         RULES.replace("beetle\t6", "beetle\t4"),
         RULES.replace("beetle\t6", "beetle\t9"),
@@ -316,9 +361,12 @@ fn reject_bad_laws_before_allocating_an_encounter() {
 
 #[test]
 fn full_block_and_one_tick_windup_are_each_published_once() {
+    let quick = RULES.replace("1440\t16", "1440\t1");
+    let thick = shipped::beetle([("/layers/0/depth_hundredths_mm", 2000)]);
     let mut w = region()
-        .with_encounter(&RULES.replace("18\t1440\t16", "9\t1440\t1"), &CONTENT)
-        .unwrap();
+        .with_encounter(&quick, &thick)
+        .unwrap()
+        .with_foe_ahead();
     approach(&mut w);
     let id = enemy(&w);
     w.apply(Command::Attack(id)).unwrap();
@@ -330,6 +378,8 @@ fn full_block_and_one_tick_windup_are_each_published_once() {
                 tick: w.tick,
                 observed_id,
                 cue,
+                weapon: (cue == Cue::Swing).then(String::new),
+                through: (cue == Cue::Block).then_some(0),
             }
         })
     );
@@ -349,22 +399,12 @@ fn walk(w: &mut World, point: Pos) {
 
 #[test]
 fn wounded_beetle_and_its_armor_survive_retreat_and_reentry() {
-    use crate::explore::{
-        EntityKind,
-        appraisal::{AppraisalRules, KnowledgeSource},
-    };
+    use crate::explore::appraisal::{AppraisalRules, KnowledgeSource};
     let rules = include_str!("../../../../../../content/knowledge/appraisal.tsv");
     let mut w = clad()
         .with_appraisal(AppraisalRules::parse(rules).unwrap())
         .unwrap();
-    let gate = w
-        .area
-        .places()
-        .iter()
-        .filter(|p| p.kind == EntityKind::DungeonEntrance)
-        .min_by_key(|p| p.position.cell().distance_squared(w.area.start()))
-        .unwrap()
-        .position;
+    let gate = crate::explore::dungeon::nearest_rooms(&w.area);
     walk(&mut w, gate);
     w.apply(Command::UseStairs).unwrap();
     let landing = w.return_stair().unwrap();
@@ -403,7 +443,9 @@ fn wounded_beetle_and_its_armor_survive_retreat_and_reentry() {
     w.apply(Command::UseStairs).unwrap();
     resume.apply(Command::UseStairs).unwrap();
     assert_eq!(w.objects(), resume.objects());
-    assert_eq!(enemy(&w), id);
+    // Out of sight it left no trace, so nothing tells that this is the same one.
+    assert_ne!(enemy(&w), id);
+    let id = enemy(&w);
     assert_eq!(w.individuals.fighter(target).unwrap().hp, wounded.hp);
     let at = w.combatants()[1].position;
     w.apply(Command::SetMove(direction(landing, at))).unwrap();
@@ -468,7 +510,7 @@ fn wounded_beetle_and_its_armor_survive_retreat_and_reentry() {
         );
         assert_eq!(
             (row.weight_g, bag.weight_g, item.weight_g()),
-            (6200, 6200, 6200)
+            (8990, 8990, 8990)
         );
     }
     println!(
@@ -530,15 +572,18 @@ fn bait_a_straight_ram_and_step_across_its_bearing() {
 fn exact_health_follows_control_after_injury_and_healing() {
     let mut w = start();
     let player = w.control.0;
-    let beetle = w.individuals.fighters()[1];
+    let beetle = w.individuals.creatures()[0];
     let health = |w: &World| {
         let views = w.objects().combatants;
-        assert_eq!(views.len(), 2);
         assert_eq!(views[0].observed_id, 0);
-        assert!(views[1].observed_id > 0);
-        assert_eq!(views[1].health, None);
+        assert!(
+            views[1..]
+                .iter()
+                .all(|v| v.observed_id > 0 && v.health.is_none())
+        );
         views[0].health.unwrap()
     };
+    assert_eq!(w.objects().combatants.len(), 2);
     assert_eq!(health(&w), (36, 36));
     approach(&mut w);
     for _ in 0..48 {
@@ -557,7 +602,7 @@ fn exact_health_follows_control_after_injury_and_healing() {
 #[test]
 fn injury_from_any_cause_is_one_mutation_without_blow_cues() {
     let mut w = clad();
-    let beetle = w.individuals.fighters()[1];
+    let beetle = w.individuals.creatures()[0];
     let armor = w.individuals.fighter(beetle).unwrap().armor.unwrap();
     let before = w.clone();
     let mut events = Vec::new();
@@ -616,7 +661,7 @@ fn worn_armor_rebuilds_through_death_loot_pickup_and_equip() {
             .unwrap()
     };
     let mut w = clad();
-    let beetle = w.individuals.fighters()[1];
+    let beetle = w.individuals.creatures()[0];
     let armor = w.individuals.fighter(beetle).unwrap().armor.unwrap();
     let weight = w.individuals.item(armor).unwrap().weight_g();
     assert_eq!(load(&w, beetle), (0, weight), "worn armor takes no cells");
@@ -706,7 +751,7 @@ fn take(w: &mut World, appearance: &str) -> ObservedId {
 fn defeat(w: &mut World) -> (PersistentId, ObservedId) {
     approach(w);
     let id = enemy(w);
-    let beetle = w.individuals.fighters()[1];
+    let beetle = w.individuals.creatures()[0];
     let armor = w.individuals.fighter(beetle).unwrap().armor.unwrap();
     for _ in 0..400 {
         if w.query(Query::Attack(id)).is_ok() {
@@ -738,7 +783,7 @@ fn defeat_and_take(w: &mut World) -> (PersistentId, ObservedId) {
 }
 
 /// The traveller's body armor goes through the same rule as the creature's:
-/// worn protection is absorbed, removing it restores the bare blow, and the
+/// what is worn takes its part, removing it restores the bare blow, and the
 /// worn type is public on the traveller's own row.
 #[test]
 fn what_the_traveller_wears_changes_the_blow_it_takes() {
@@ -779,7 +824,13 @@ fn what_the_traveller_wears_changes_the_blow_it_takes() {
 fn unidentified_loot_shows_its_type_whatever_its_material() {
     let loot = |material: &str| {
         let content = shipped::worn(&CLAD, material);
-        let mut w = region().with_encounter(RULES, &content).unwrap();
+        // With a hand that gets through every one of them.
+        let hard = RULES.replace("fist\tbone\t40\t16", "fist\tadamantite\t40\t2");
+        assert_ne!(hard, RULES);
+        let mut w = region()
+            .with_encounter(&hard, &content)
+            .unwrap()
+            .with_foe_ahead();
         let (armor, handle) = defeat_and_take(&mut w);
         let bag = w.objects().bag.items;
         let mut row = bag.into_iter().find(|i| i.observed_id == handle).unwrap();
@@ -870,14 +921,14 @@ fn a_visible_drop_is_announced_once_by_its_floor_handle() {
             .collect::<Vec<_>>()
     };
     let mut w = clad();
-    let unseen = w.individuals.fighters()[2];
+    let unseen = w.individuals.creatures()[1];
     assert!(w.visible_id(w.control.0, unseen).is_none());
     let mut events = Vec::new();
     assert_eq!(w.injure(unseen, u32::MAX, &mut events), Injury::Fell);
     assert!(drops(&events).is_empty(), "a drop out of sight: {events:?}");
     approach(&mut w);
     let id = enemy(&w);
-    let beetle = w.individuals.fighters()[1];
+    let beetle = w.individuals.creatures()[0];
     let armor = w.individuals.fighter(beetle).unwrap().armor.unwrap();
     let mut announced = Vec::new();
     for _ in 0..400 {
@@ -957,8 +1008,8 @@ fn duel(w: &mut World) -> (u32, u64, u16) {
     (blows, windup.unwrap(), first.unwrap())
 }
 
-/// The same creature on the real new-game path: the weapon's attack adds to
-/// the traveller's own power once, its reach and timing replace the unarmed
+/// The same creature on the real new-game path: the weapon's force adds to
+/// that of the traveller's own arm once, its reach and timing replace the unarmed
 /// ones, and a broken weapon fights as bare hands until it is mended.
 #[test]
 fn the_wielded_weapon_changes_blows_and_windup_against_the_same_creature() {
@@ -977,7 +1028,7 @@ fn the_wielded_weapon_changes_blows_and_windup_against_the_same_creature() {
         let target = w
             .individuals
             .read_observer(actor, |s, _| s.unwrap().records[&id].target);
-        w.individuals.wear_item(target, u16::MAX);
+        w.individuals.wear_item(target, u32::MAX);
         assert_eq!(w.equipment().weapon, "", "a broken weapon is no weapon");
     }
     let mended: fn(&mut World, ObservedId) = |w, id| {
@@ -1003,9 +1054,9 @@ fn the_wielded_weapon_changes_blows_and_windup_against_the_same_creature() {
         [
             (5, 16, 9),
             (3, 10, 21),
-            (3, 20, 19),
-            // Mithril: 3 more than iron saves a blow.
-            (2, 10, 24),
+            (2, 20, 22),
+            // Mithril: hard and light.
+            (2, 8, 27),
             (5, 16, 9),
             (3, 10, 21)
         ]
@@ -1026,6 +1077,7 @@ fn reach_follows_the_wielded_weapon_at_its_boundary() {
     )))
     .unwrap();
     let id = enemy(&w);
+    let reach = |w: &World| w.equipment().strike.unwrap().reach;
     let mut bands = [0; 2];
     for _ in 0..400 {
         tick(&mut w);
@@ -1038,8 +1090,8 @@ fn reach_follows_the_wielded_weapon_at_its_boundary() {
         let view = w.combatants();
         for (world, reach) in [
             (&w, bare),
-            (&armed[0], armed[0].equipment().reach),
-            (&armed[1], armed[1].equipment().reach),
+            (&armed[0], reach(&armed[0])),
+            (&armed[1], reach(&armed[1])),
         ] {
             let inside = within(view[0].position, view[1].position, reach);
             let answer = world.query(Query::Attack(id));
@@ -1049,9 +1101,8 @@ fn reach_follows_the_wielded_weapon_at_its_boundary() {
             }
         }
         let close = |r| within(view[0].position, view[1].position, r);
-        bands[0] += u32::from(!close(bare) && close(armed[0].equipment().reach));
-        bands[1] +=
-            u32::from(!close(armed[0].equipment().reach) && close(armed[1].equipment().reach));
+        bands[0] += u32::from(!close(bare) && close(reach(&armed[0])));
+        bands[1] += u32::from(!close(reach(&armed[0])) && close(reach(&armed[1])));
     }
     assert!(bands.iter().all(|&n| n > 0), "boundary ticks {bands:?}");
 }
@@ -1069,7 +1120,7 @@ fn a_telegraphed_blow_keeps_the_gear_it_was_accepted_with() {
         }
         approach(&mut w);
         let id = enemy(&w);
-        let beetle = w.individuals.fighters()[1];
+        let beetle = w.individuals.creatures()[0];
         while w.query(Query::Attack(id)).is_err() {
             tick(&mut w);
         }
@@ -1168,7 +1219,7 @@ fn combat_state_restores_at_every_reachable_stage() {
     // The stairs end a committed exchange on both sides.
     let mut gone = start();
     approach(&mut gone);
-    gone.disengage();
+    gone.disengage(gone.control.0);
     for s in restores(&gone, "stair disengagement") {
         assert!(s.target.is_none() && s.committed.is_none());
     }
@@ -1185,7 +1236,7 @@ fn combat_state_refuses_invalid_combinations() {
     };
     let tick = w.tick;
     let mut fallen = clad();
-    let beetle = fallen.individuals.fighters()[1];
+    let beetle = fallen.individuals.creatures()[0];
     fallen.injure(beetle, u32::MAX, &mut Vec::new());
     let dead = &restores(&fallen, "fallen")[1];
     let refused = |state: FighterState, tick: u64, error| {
@@ -1302,26 +1353,8 @@ fn combat_state_refuses_invalid_combinations() {
         tick,
         Charge,
     );
-    refused(
-        FighterState {
-            home: None,
-            ..windup.clone()
-        },
-        tick,
-        Territory,
-    );
-    refused(
-        FighterState {
-            home: windup.home,
-            ..player.clone()
-        },
-        tick,
-        Territory,
-    );
-    let zero = SwingState {
-        power: 0,
-        ..windup.committed.unwrap()
-    };
+    let mut zero = windup.committed.unwrap();
+    zero.striker.force = 0;
     refused(
         FighterState {
             committed: Some(zero),
@@ -1360,12 +1393,12 @@ fn combat_state_restores_after_a_charge_ends_however_it_ends() {
         restores(&through, &format!("{i} ticks after the charge windup"));
     }
     let mut broken = charging();
-    broken.disengage();
+    broken.disengage(broken.control.0);
     for s in restores(&broken, "stairs mid-charge") {
         assert!(!s.ramming && s.target.is_none());
     }
     let mut slain = charging();
-    let beetle = slain.individuals.fighters()[1];
+    let beetle = slain.individuals.creatures()[0];
     assert_eq!(
         slain.injure(beetle, u32::MAX, &mut Vec::new()),
         Injury::Fell
@@ -1384,7 +1417,7 @@ fn combat_state_keeps_a_blow_whose_target_fell_meanwhile() {
         tick(&mut w);
     }
     w.apply(Command::Attack(id)).unwrap();
-    let beetle = w.individuals.fighters()[1];
+    let beetle = w.individuals.creatures()[0];
     assert_eq!(w.injure(beetle, u32::MAX, &mut Vec::new()), Injury::Fell);
     let mine = &restores(&w, "pending blow at a fallen target")[0];
     assert_eq!(mine.target, Some(beetle));

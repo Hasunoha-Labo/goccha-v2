@@ -38,12 +38,17 @@ impl Plan {
                 self.site(c, SiteRole::Ford, Some(Feature::Stones));
                 self.roads.push(c);
             }
-        } else if tile.ground != Ground::Road {
+        } else if !tile.ground.is_road() {
             if tile.ground != Ground::Dirt {
                 self.roads.push(c);
             }
             self.paint(c, ground, tile.feature);
         }
+    }
+    /// A road goes on over the stones of a ford.
+    fn on_road(&self, c: Cell) -> bool {
+        let tile = self.tile(c);
+        tile.ground.is_road() || tile.feature == Some(Feature::Stones)
     }
     pub(super) fn routable(&self, c: Cell) -> bool {
         let tile = self.tile(c);
@@ -60,7 +65,7 @@ impl Plan {
             }
             let tile = self.tile(b);
             total += match tile.ground {
-                Ground::Road | Ground::Dirt => T::REUSE_COST,
+                ground if ground.is_road() || ground == Ground::Dirt => T::REUSE_COST,
                 Ground::Water if tile.feature.is_none() => T::CROSSING_COST,
                 _ => T::ROAD_COST,
             } + (self.height(b) - self.height(a)).max(0) * T::CLIMB_COST;
@@ -78,24 +83,20 @@ impl Plan {
     // Leaving its side before bending keeps the new arm from running
     // alongside the parent road, turning a fork into a block of paving.
     fn turnout(&self, near: Cell, to: Cell) -> Option<(Cell, Cell)> {
-        let lead = T::LOT_PITCH;
+        let lead = T::ROAD_LEAD;
         let clear = 2 * lead;
         let reach = (self.t.walking_tiles(self.t.destination_visible_seconds) / 2).max(clear);
         if near.distance_squared(to) <= i64::from(reach).pow(2) {
             return None;
         }
-        let road = |c: Cell| {
-            self.inside(c, 0)
-                && (self.tile(c).ground == Ground::Road
-                    || self.tile(c).feature == Some(Feature::Stones))
-        };
+        let road = |c: Cell| self.inside(c, 0) && self.on_road(c);
         let mut candidates: Vec<_> = self
             .roads
             .iter()
             .copied()
             .filter(|&c| {
                 c.distance_squared(near) <= i64::from(reach).pow(2)
-                    && self.tile(c).ground == Ground::Road
+                    && self.tile(c).ground.is_road()
                     && !self.sites.contains_key(&c)
             })
             .collect();
@@ -144,7 +145,7 @@ impl Plan {
     // a square hook. Keep two steps of clearance, then spread the last
     // lateral step over the turn. Never move a crossing or pay more.
     fn round_exit(&self, path: &mut [Cell]) {
-        let lead = T::LOT_PITCH as usize;
+        let lead = T::ROAD_LEAD as usize;
         if path.len() <= 2 * lead + 1 {
             return;
         }
@@ -154,7 +155,7 @@ impl Plan {
         let along = (after.x - corner.x, after.y - corner.y);
         if before.x == after.x
             || before.y == after.y
-            || path[2 * lead + 1] != offset(corner, along, T::LOT_PITCH + 1, 0)
+            || path[2 * lead + 1] != offset(corner, along, T::ROAD_LEAD + 1, 0)
         {
             return;
         }
@@ -168,7 +169,8 @@ impl Plan {
                 self.free(c)
                     && AXES.iter().all(|&d| {
                         let tile = self.tile(offset(c, d, 1, 0));
-                        !matches!(tile.ground, Ground::Road | Ground::Dirt)
+                        !tile.ground.is_road()
+                            && tile.ground != Ground::Dirt
                             && tile.feature != Some(Feature::Stones)
                     })
             };
@@ -189,7 +191,7 @@ impl Plan {
         if from == to {
             return;
         }
-        let (junction, from) = if ground == Ground::Road {
+        let (junction, from) = if ground.is_road() {
             self.turnout(from, to).unwrap_or((from, from))
         } else {
             (from, from)
@@ -226,9 +228,7 @@ impl Plan {
         let mut q = VecDeque::from([to]);
         let mut previous = BTreeMap::from([(to, to)]);
         while let Some(c) = q.pop_front() {
-            if matches!(self.tile(c).ground, Ground::Road | Ground::Dirt)
-                || self.tile(c).feature == Some(Feature::Stones)
-            {
+            if self.on_road(c) || self.tile(c).ground == Ground::Dirt {
                 let mut path = vec![c];
                 let mut here = c;
                 while here != to {
@@ -249,7 +249,7 @@ impl Plan {
     }
     pub(super) fn signposts(&mut self) -> Result<(), RegionError> {
         let near = i64::from(self.t.sight_radius).pow(2);
-        let far = i64::from(self.t.far_sight_radius).pow(2);
+        let far = i64::from(self.t.planned_sight_radius).pow(2);
         let mut tall: Vec<_> = self
             .sites
             .keys()
@@ -262,9 +262,7 @@ impl Plan {
                 .iter()
                 .filter(|&&d| {
                     let n = offset(c, d, 1, 0);
-                    self.inside(n, 0)
-                        && (self.tile(n).ground == Ground::Road
-                            || self.tile(n).feature == Some(Feature::Stones))
+                    self.inside(n, 0) && self.on_road(n)
                 })
                 .count();
             if branches < 3
@@ -276,7 +274,7 @@ impl Plan {
             }
             // Roads often occupy the entire cardinal ray at a junction.
             // Search the annulus, including the land between branches.
-            let max = self.t.far_sight_radius.min(self.side);
+            let max = self.t.planned_sight_radius.min(self.side);
             let at = (1..=max)
                 .rev()
                 .flat_map(|i| (-i..i).flat_map(move |j| AXES.map(|d| offset(c, d, i, j))))

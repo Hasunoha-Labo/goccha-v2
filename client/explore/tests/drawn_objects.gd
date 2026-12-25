@@ -105,19 +105,25 @@ static func _marker(view: Node3D, marker: Node3D, position: Vector2i, kind: Stri
 	if kind != "resident":
 		return ""
 
-	# A resident has 19 voxel parts and nothing else.
-	var parts := 0
-	for child: Node in marker.get_children():
-		var part := child as MeshInstance3D
-		if not part or part.get_child_count() != 0 or not _box_renders(part, view.camera, shown):
-			return "unexpected or unrenderable marker part"
-		if not AABB(at - Vector3(0.5, 0.01, 0.5), Vector3(1, 1.2, 1)).encloses(part.global_transform * part.get_aabb()):
-			return "marker geometry displaced from its sighting"
+	# One body on the hero's rig, dressed as the public look says, and nothing else to be seen.
+	var body: MeshInstance3D = marker.figure.body_mesh()
+	var look: String = marker.figure.body().drawn
+	if marker.get_child_count() != 1 or marker.figure.skeleton() == null or not look.begins_with("character:"):
+		return "a resident drawn as '%s'" % look
+	for part: GeometryInstance3D in marker.find_children("*", "GeometryInstance3D", true, false):
+		# The rig brings a body along that stays hidden under the one it is dressed in.
 		checked[part] = true
-		parts += 1
-	if parts != 19:
-		return "unexpected %d body parts for a resident" % parts
-	return ""
+		if not part.visible:
+			continue
+		if part.is_visible_in_tree() != shown or part.layers & view.camera.cull_mask == 0 \
+				or (part is MeshInstance3D and part.get("mesh") == null):
+			return "unrenderable part %s of a resident" % part.name
+	var bones: Skeleton3D = marker.figure.skeleton()
+	var stands := AABB(at - Vector3(0.5, 0.2, 0.5), Vector3(1, 1.6, 1))
+	for bone in bones.get_bone_count():
+		if not stands.has_point(bones.global_transform * bones.get_bone_global_pose(bone).origin):
+			return "bone %s of a resident is displaced from its sighting" % bones.get_bone_name(bone)
+	return "" if body.visible and checked.has(body) else "a resident without a body"
 
 
 ## A last sighting: one faint dashed trace flat on the ground, a person's larger than an

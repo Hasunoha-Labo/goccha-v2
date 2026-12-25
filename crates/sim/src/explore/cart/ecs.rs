@@ -15,7 +15,7 @@ impl Individuals {
         found
     }
 
-    pub(super) fn is_cart(&self, id: PersistentId) -> bool {
+    pub(in crate::explore) fn is_cart(&self, id: PersistentId) -> bool {
         let entity = self.by_id.get(&id);
         entity.is_some_and(|&entity| self.storage.get::<&Cart>(entity).is_ok())
     }

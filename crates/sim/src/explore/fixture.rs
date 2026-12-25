@@ -4,6 +4,7 @@
 use super::area::{
     Area, Cell, EntityId, EntityKind, Feature, Ground, Place, Pos, Tile, UNITS_PER_TILE,
 };
+use super::surface::{EntranceKind, SiteRole};
 
 use goccha_definitions::resident::{Placement, Point};
 
@@ -181,11 +182,15 @@ pub fn frontier() -> Area {
     .expect("valid fixture")
 }
 
-/// Open grass with a crypt entrance at the start, so a character can go
+/// The same land with a ruin of one floor under its entrance.
+pub fn frontier_over_a_ruin() -> Area {
+    frontier().with_roles([(DUNGEON_ENTRANCE, SiteRole::Entrance(EntranceKind::Ruins))].into())
+}
+
+/// Open grass with the entrance of a ruin at the start, so a character can go
 /// down at once and return to the same cell.
 #[cfg(test)]
 pub(crate) fn gate() -> Area {
-    use super::{EntranceKind, SiteRole};
     let start = Cell::new(4, 12);
     let id = EntityId(42);
     let grass = Tile {
@@ -205,5 +210,5 @@ pub(crate) fn gate() -> Area {
         start,
     )
     .expect("valid gate")
-    .with_roles([(id, SiteRole::Entrance(EntranceKind::Crypt))].into())
+    .with_roles([(id, SiteRole::Entrance(EntranceKind::Ruins))].into())
 }

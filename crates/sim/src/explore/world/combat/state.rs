@@ -6,10 +6,10 @@
 use super::*;
 use crate::explore::spatial::Plane;
 
-/// One blow: power, reach and timing.
+/// One blow: what comes down, and its reach and timing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::explore) struct SwingState {
-    pub power: u32,
+    pub striker: Striker,
     pub reach: i32,
     pub windup: u64,
     pub recovery: u64,
@@ -22,8 +22,6 @@ pub(in crate::explore) struct SwingState {
 pub(in crate::explore) struct FighterState {
     pub law: Arc<Law>,
     pub origin: Plane,
-    /// The middle of a creature's territory.
-    pub home: Option<Pos>,
     pub hp: u16,
     /// What it wears and drops when it falls.
     pub armor: Option<PersistentId>,
@@ -51,10 +49,8 @@ pub(in crate::explore) enum FighterStateError {
     Commitment,
     /// A phase whose start or end disagrees with its timing.
     PhaseTime,
-    /// A charge outside the windup of a kind that charges.
+    /// A charge outside a windup.
     Charge,
-    /// The traveller has no territory and a creature has one.
-    Territory,
     /// A committed blow that no definition gives.
     Blow,
 }
@@ -62,7 +58,7 @@ pub(in crate::explore) enum FighterStateError {
 impl From<Swing> for SwingState {
     fn from(s: Swing) -> Self {
         Self {
-            power: s.power,
+            striker: s.striker,
             reach: s.reach,
             windup: s.windup,
             recovery: s.recovery,
@@ -73,7 +69,7 @@ impl From<Swing> for SwingState {
 impl From<SwingState> for Swing {
     fn from(s: SwingState) -> Self {
         Self {
-            power: s.power,
+            striker: s.striker,
             reach: s.reach,
             windup: s.windup,
             recovery: s.recovery,
@@ -83,7 +79,7 @@ impl From<SwingState> for Swing {
 
 impl SwingState {
     fn positive(&self) -> bool {
-        self.power > 0 && self.reach > 0 && self.windup > 0 && self.recovery > 0
+        self.striker.force > 0 && self.reach > 0 && self.windup > 0 && self.recovery > 0
     }
 }
 
@@ -92,7 +88,6 @@ impl Fighter {
         FighterState {
             law: self.law.clone(),
             origin: self.origin,
-            home: self.home,
             hp: self.hp,
             armor: self.armor,
             phase: self.phase,
@@ -118,9 +113,6 @@ impl Fighter {
         }
         if s.hp > s.law.max_hp {
             return Err(Health);
-        }
-        if s.home.is_some() != s.law.pursuit.is_some() {
-            return Err(Territory);
         }
         let fallen = s.phase == Phase::Fallen;
         if (s.hp == 0) != fallen {
@@ -155,13 +147,12 @@ impl Fighter {
         if end != Some(s.phase_end) || s.phase_start > tick {
             return Err(PhaseTime);
         }
-        if s.ramming && !(windup && s.law.pursuit.is_some_and(|p| p.ram.is_some())) {
+        if s.ramming && !windup {
             return Err(Charge);
         }
         Ok(Fighter {
             law: s.law,
             origin: s.origin,
-            home: s.home,
             hp: s.hp,
             armor: s.armor,
             phase: s.phase,

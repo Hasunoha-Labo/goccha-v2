@@ -81,6 +81,9 @@ func restore(saved: Dictionary) -> void:
 
 ## Crossfades from from_pose by blend_alpha and adds the push-off lean. A
 ## from_pose with per-bone spin keeps turning for `coasted` seconds first.
+## Both poses move meanwhile and may pass half a turn from each other. A bone that is a key of
+## from_pose.toward then keeps to the way round that was the shorter one in the first frame shown;
+## what it was blended into there is written to that key.
 func blend_from(
 	from_pose: Dictionary,
 	blend_alpha: float,
@@ -103,6 +106,7 @@ func blend_from(
 			var live: Array = from_pose.get("live_bones", [])
 			var spins: PackedVector3Array = from_pose.get("spin", PackedVector3Array())
 			var turning := coasted > 0.0 and spins.size() == count
+			var toward: Dictionary = from_pose.get("toward", {})
 			for i in count:
 				if not live.is_empty() and live.has(str(_skeleton.get_bone_name(i))):
 					continue
@@ -113,7 +117,14 @@ func blend_from(
 				var start_rotation: Quaternion = from_rot[i]
 				if turning:
 					start_rotation = turned(spins[i], coasted) * start_rotation
-				_skeleton.set_bone_pose_rotation(i, start_rotation.slerp(to_rot, clamped))
+				if toward.has(i):
+					# A quaternion and its negative are one rotation, and the way to each is the other way round.
+					if (start_rotation if toward[i] == null else toward[i]).dot(to_rot) < 0.0:
+						to_rot = -to_rot
+					if toward[i] == null:
+						toward[i] = to_rot
+				_skeleton.set_bone_pose_rotation(i, start_rotation.slerpni(to_rot, clamped) if toward.has(i) and start_rotation.dot(to_rot) < 0.0
+					else start_rotation.slerp(to_rot, clamped))
 				_skeleton.set_bone_pose_scale(i, from_scl[i].lerp(to_scl, clamped))
 	var p := clampf(pushoff_progress, 0.0, 1.0)
 	if drive_bone != "" and _bone_index.has(drive_bone) and p > 0.001 and p < 0.999:
@@ -266,12 +277,15 @@ func base_rotation(idx: int) -> Quaternion:
 	return saved[1] if not saved.is_empty() else _skeleton.get_bone_pose_rotation(idx)
 
 
-## Transform of node relative to ancestor (the product of the nodes between).
+## Transform of node relative to ancestor (the product of the nodes between). One that is top
+## level is where its own transform says, whatever it hangs from.
 static func transform_under(node: Node, ancestor: Node) -> Transform3D:
 	var xf := Transform3D.IDENTITY
 	var cur: Node = node
 	while cur != null and cur != ancestor:
 		if cur is Node3D:
 			xf = (cur as Node3D).transform * xf
+			if (cur as Node3D).top_level:
+				break
 		cur = cur.get_parent()
 	return xf

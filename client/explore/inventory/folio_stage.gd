@@ -21,9 +21,13 @@ class FakeWorld extends Object:
 	## Called with (id, action) after an accepted command, to change the observation.
 	var on_accept := Callable()
 	var objects := {"items": [], "bag": ContractTest.good_bag([])}
+	var own := {}
 
 	func object_snapshot() -> Dictionary:
 		return objects.duplicate(true)
+
+	func person() -> Dictionary:
+		return own
 
 	func query_pick_up(_id: int) -> String:
 		return ""
@@ -92,15 +96,15 @@ func _rows() -> Array:
 			"x": 4, "y": 1, "width": 1, "height": 1}, true)
 	var sword := ContractTest.good_row(13)
 	sword.merge({"name": "鉄製の剣", "weight_g": 3600, "equipped": true, "identified": true,
-			"description": "攻撃 +12　間合い 1.5 m　予備 0.16 秒 / 硬直 0.25 秒", "appearance": "sword", "actions": ["unequip"],
+			"description": "勢い 30　硬さ 60　間合い 1.5 m　予備 0.16 秒 / 硬直 0.25 秒", "appearance": "sword", "actions": ["unequip"],
 			"durability": {"points": 28, "max": 40, "condition": "used"},
-			"gear_stats": {"attack": 12, "reach": 1536, "windup_ticks": 10, "recovery_ticks": 16},
+			"gear_stats": {"force": 30, "hardness": 60, "reach": 1536, "windup_ticks": 10, "recovery_ticks": 16},
 			"x": -1, "y": -1, "width": 1, "height": 3}, true)
 	var armor := ContractTest.good_row(14)
 	armor.merge({"name": "鉄製の鱗鎧", "weight_g": 6200, "slot": "body", "identified": true,
-			"description": "防御 12", "appearance": "scale_armor", "actions": ["move", "equip"],
+			"description": "厚さ 2.19 mm　硬さ 60", "appearance": "scale_armor", "actions": ["move", "equip"],
 			"durability": {"points": 60, "max": 60, "condition": "good"},
-			"gear_stats": {"protection": 12}, "x": 6, "y": 1, "width": 2, "height": 2}, true)
+			"gear_stats": {"thickness": 219, "hardness": 60}, "x": 5, "y": 1, "width": 3, "height": 2}, true)
 	var whetstone := ContractTest.good_row(15)
 	whetstone.merge({"name": "砥石", "count": 2, "weight_g": 300, "slot": "", "identified": true,
 			"description": "武器の耐久を 8 回復", "appearance": "whetstone", "actions": ["move"],
@@ -130,6 +134,7 @@ func _mount() -> String:
 	ui.free()
 	_observe(_rows())
 	ui = Inventory.new(port, drive.view.pickup, drive.view.get_node("JourneySave"))
+	ui.explain_abilities(drive.view.inspection)
 	parent.add_child(ui)
 	# The scene's folio is this one now, for everything that shares the screen with it.
 	drive.view.inventory = ui

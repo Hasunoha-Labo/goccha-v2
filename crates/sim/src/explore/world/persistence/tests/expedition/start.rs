@@ -2,15 +2,17 @@
 //! nothing else's.
 use super::*;
 use crate::explore::fixture::start_text;
+use crate::explore::{Given, Start, UnderWay};
 
 fn journey(texts: &Texts, start: Option<&str>) -> World {
     let region = RegionInput::from_seed(7, SurfaceTuning::for_radius(64));
-    let mut w =
-        World::expedition(7, &region, &texts.0, &texts.1, &texts.2, &texts.3, &texts.4).unwrap();
+    let dungeons = Dungeons::laid_by(&texts.4);
+    let mut given = Given::at_midnight(&texts.0, &texts.1, &texts.2, &texts.3, dungeons);
     if let Some(start) = start {
-        w.begin_at(start).unwrap();
+        given.start = Start::read(start).unwrap();
     }
-    w
+    let begun = UnderWay::on_region(7, &region, &given).unwrap();
+    begun.arrive().unwrap().with_foe_ahead()
 }
 
 fn hours(w: &World) -> (u64, u8, u8, u8, u8) {
@@ -26,7 +28,7 @@ fn the_shipped_start_is_eight_in_the_morning_of_the_first_day() {
 }
 
 #[test]
-fn a_record_keeps_its_own_minute_and_is_never_given_another() {
+fn a_record_keeps_its_own_minute() {
     let texts = texts();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("journey");
@@ -38,9 +40,8 @@ fn a_record_keeps_its_own_minute_and_is_never_given_another() {
         }
         let shown = if minutes == 0 { (21, 58) } else { (22, 1) };
         w.save_with(&path, defs(&texts)).unwrap();
-        let mut back = World::resume_with(&path, defs(&texts)).unwrap();
+        let back = World::resume_with(&path, defs(&texts)).unwrap();
         assert_eq!(hours(&back), (1, 1, 1, shown.0, shown.1));
-        assert_eq!(back.begin_at(&start_text(8, 0)), Err(StartError::Begun));
         compare(&w, &back);
         assert_eq!(back.calendar(), w.calendar());
         // A journey begun under another start may still replace the record.

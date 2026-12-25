@@ -139,13 +139,13 @@ func _play(path: String) -> String:
 	await _settle()
 	if not folio._footer.text.contains("鑑定結果　" + HeavyCache.SWORD):
 		return "the folio tells %s of the appraisal" % folio._footer.text
-	# The silver sword of the shipped cache has the numbers of the iron one. This one has its own.
-	var attacks := {}
+	# How long each takes to raise: gold is heavier than iron.
+	var raised := {}
 	for row: Dictionary in port.objects.bag.items:
-		if row.get("gear_stats", {}).has("attack"):
-			attacks[row.name] = row.gear_stats.attack
-	if attacks != {"鉄製の剣": 12, "鉄製の槍": 10, HeavyCache.SWORD: 9}:
-		return "the weapons in the bag attack with %s" % attacks
+		if row.get("gear_stats", {}).has("windup_ticks"):
+			raised[row.name] = row.gear_stats.windup_ticks
+	if raised != {"鉄製の剣": 10, "鉄製の槍": 20, HeavyCache.SWORD: 13}:
+		return "the weapons in the bag are raised in %s" % raised
 	failure = _load_shown(drive, "overburdened")
 	if failure != "":
 		return failure

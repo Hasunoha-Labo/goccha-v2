@@ -102,7 +102,7 @@ impl Plan {
         let mut queue = VecDeque::new();
         for &c in &self.roads {
             let i = self.index(c);
-            if self.tiles[i].ground == Ground::Road {
+            if self.tiles[i].ground.is_road() {
                 distance[i] = 0;
                 queue.push_back(i);
             }

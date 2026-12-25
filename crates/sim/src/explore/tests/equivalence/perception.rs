@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 struct Reference {
     tiles: Vec<Option<LandView>>,
+    near: Vec<bool>,
     changed_at: Vec<u64>,
     revision: u64,
     entities: BTreeMap<EntityId, EntityView>,
@@ -14,14 +15,16 @@ struct Reference {
 impl Reference {
     fn perceive(&mut self, area: &Area, eye: Cell, tick: u64) {
         let detail = seen_in_detail(area, eye);
-        let tall = silhouettes(area, eye);
+        let far = noticed_by_size(area, eye);
         let size = (area.width() * area.height()) as usize;
         self.tiles.resize(size, None);
+        self.near.resize(size, false);
         self.changed_at.resize(size, 0);
         let next = self.revision + 1;
         for (i, cell) in all_cells(area).enumerate() {
             let old = self.tiles[i];
-            let now = if detail.contains(&cell) || tall.contains(&cell) {
+            let close = detail.contains(&cell);
+            let now = if close || far.contains(&cell) {
                 Some(LandView {
                     cell,
                     tile: area.tile(cell).unwrap(),
@@ -34,17 +37,19 @@ impl Reference {
                     ..l
                 })
             };
-            if now != old {
+            let promoted = close && old.is_some() && !self.near[i];
+            if now != old || promoted {
                 self.tiles[i] = now;
+                if close {
+                    self.near[i] = true;
+                }
                 self.changed_at[i] = next;
                 self.revision = next;
             }
         }
         for place in area.places() {
             let cell = place.position.cell();
-            if detail.contains(&cell)
-                || (place.kind == EntityKind::Landmark && tall.contains(&cell))
-            {
+            if notices_place(area, eye, place, &detail, &far) {
                 self.entities.insert(
                     place.id,
                     EntityView {
@@ -88,6 +93,12 @@ impl Reference {
             o.tick
         );
         assert_eq!(o.land_revision, self.revision, "{context}");
+        let expected_afar: Vec<Cell> = all_cells(area)
+            .enumerate()
+            .filter(|&(i, _)| self.tiles[i].is_some() && !self.near[i])
+            .map(|(_, cell)| cell)
+            .collect();
+        assert_eq!(w.land_afar(), expected_afar, "{context}");
         assert_eq!(
             o.entities,
             self.entities.values().copied().collect::<Vec<_>>(),
@@ -110,7 +121,7 @@ fn every_revision_matches_the_dense_scan_on_return_walks() {
     for seed in SEEDS {
         for (width, height) in SHAPES {
             let area = field(seed, width, height);
-            let mut w = World::new(area.clone(), seed);
+            let mut w = World::new(area.clone(), seed).at_once();
             let mut reference = Reference::default();
             comparisons += reference.compare(&area, &w);
             let (dx, dy) = if width >= height {
@@ -177,7 +188,7 @@ fn edge_landmarks_match_an_unfiltered_scan() {
             Reference::default().compare(&area, &w);
             assert_eq!(
                 w.observe().entities.len(),
-                if distance <= r { 2 } else { 0 }
+                if distance <= r { 3 } else { 0 }
             );
         }
     }
@@ -226,22 +237,23 @@ fn editing_visible_ground_invalidates_stationary_sight() {
 
 #[test]
 fn full_block_with_mixed_revisions_matches_the_dense_scan() {
-    // The landmark is the first observation in the second block of row 1.
-    // It stays visible while ordinary cells leave and re-enter sight.
-    let mut rows = vec![".".repeat(128); 2];
-    rows[0].replace_range(50..51, "S");
-    rows[1].replace_range(119..120, "L");
+    // 1) A house hidden behind rock until seen close by is the first observation in the third
+    //    block of row 2: already near at `first`, it stays visible at `first` while ordinary
+    //    cells leave and re-enter sight, testing `since` at `first - 1`, `first` and `first + 1`.
+    let mut rows = vec![".".repeat(256); 4];
+    rows[0].replace_range(10..11, "S");
+    rows[1].replace_range(20..191, &"R".repeat(171));
+    rows[2].replace_range(191..192, "H");
     let area = build_owned(&rows);
     let mut w = World::new(area.clone(), SEED);
     let mut reference = Reference::default();
     reference.perceive(&area, area.start(), 0);
-    let block = 128 + 64..128 + 128;
+    let block = 2 * 256 + 128..2 * 256 + 192;
     assert!(reference.tiles[block.clone()].iter().all(Option::is_none));
     let mut first = None;
-    for x in [127, 80] {
-        let goal = Cell::new(x, 0);
+    for goal in [Cell::new(192, 0), Cell::new(192, 3), Cell::new(128, 3)] {
         w.apply(Command::MoveTo(goal.center())).unwrap();
-        for _ in 0..3000 {
+        for _ in 0..6000 {
             let before = w.observe().player.cell;
             w.advance(TICK_MICROS);
             let o = w.observe();
@@ -263,5 +275,44 @@ fn full_block_with_mixed_revisions_matches_the_dense_scan() {
     assert!(revisions.contains(&first));
     assert!(revisions.iter().any(|&r| r > first + 1));
     // compare includes first - 1, first and first + 1, in row order.
+    reference.compare(&area, &w);
+
+    // 2) A landmark noticed from afar first, then promoted to near when passed closely:
+    //    `block.first` stays at `first` while the promoted cell advances to a later revision.
+    let mut rows = vec![".".repeat(256); 2];
+    rows[0].replace_range(10..11, "S");
+    rows[1].replace_range(183..184, "L");
+    let area = build_owned(&rows);
+    let mut w = World::new(area.clone(), SEED);
+    let mut reference = Reference::default();
+    reference.perceive(&area, area.start(), 0);
+    let block = 256 + 128..256 + 192;
+    assert!(reference.tiles[block.clone()].iter().all(Option::is_none));
+    let mut first = None;
+    for x in [191, 144] {
+        let goal = Cell::new(x, 0);
+        w.apply(Command::MoveTo(goal.center())).unwrap();
+        for _ in 0..6000 {
+            let before = w.observe().player.cell;
+            w.advance(TICK_MICROS);
+            let o = w.observe();
+            if before != o.player.cell {
+                reference.perceive(&area, o.player.cell, o.tick);
+                if reference.tiles[block.clone()].iter().any(Option::is_some) {
+                    first.get_or_insert(reference.revision);
+                }
+            }
+            if o.player.destination.is_none() {
+                break;
+            }
+        }
+        assert_eq!(w.observe().player.position, goal.center());
+    }
+    let first = first.unwrap();
+    assert!(reference.tiles[block.clone()].iter().all(Option::is_some));
+    let revisions = &reference.changed_at[block];
+    let earliest = *revisions.iter().min().unwrap();
+    assert!(earliest > first);
+    assert!(revisions.iter().any(|&r| r > earliest + 1));
     reference.compare(&area, &w);
 }

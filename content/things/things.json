@@ -1,0 +1,3034 @@
+{
+  "$schema": "../schemas/things.schema.json",
+  "version": 1,
+  "records": [
+    {
+      "id": "alembic_table",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "altar",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "anvil",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "apothecary_shelf",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "armchair",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "armor_stand",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "automaton",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "banner_pole",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "bed",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "bone_pile",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "book_pile",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "bookshelf",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "brazier",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "broken_pillar",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "bucket_broom",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "bunk_bed",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "campfire",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "candelabra",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "candle_ring",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "canopy_bed",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 1,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "card_table",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "cargo_crate",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "cargo_stack",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "cauldron",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "censer",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "chapel_bell",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "chapel_font",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "child_bed",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "clay_dish",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": {
+        "material": "clay",
+        "weight_grams": 400,
+        "size_mm": {
+          "width": 406,
+          "height": 78,
+          "depth": 406
+        }
+      }
+    },
+    {
+      "id": "cloth_shelf",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "cloud_rug",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "clutter_alchemy",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "clutter_books",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "clutter_bottles",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "clutter_candle",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "clutter_coins",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "clutter_gears",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "clutter_jars",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "clutter_map",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "clutter_meal",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "clutter_mortar",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "clutter_scale",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "clutter_tankards",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "clutter_tomes",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "clutter_tools",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "clutter_vase",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "coal_bin",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "coat_rack",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "coir_mat",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "cooking_stove",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "counter_bell",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "counter_stool",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "cradle",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "crystal_cluster",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "cutting_table",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "damp_shelf",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "damp_shelf_b",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "damp_shelf_broken",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "damp_shelf_fallen",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "dish_cupboard",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "dish_stand",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "display_case",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "display_shelf",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "display_table",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "double_bed",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 1,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "drafting_table",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "dress_form",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "dresser",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "dried_silt",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "dried_silt_b",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "elder_shelf",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": true,
+      "body": null
+    },
+    {
+      "id": "elder_shelf_b",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": true,
+      "body": null
+    },
+    {
+      "id": "elder_shelf_broken",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "elder_shelf_cleared",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "elder_shelf_fallen",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "elder_shelf_marked",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "elder_shelf_open",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "elder_slab",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "firewood_stack",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "fishing_net",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "flower_bed",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "folding_screen",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "forge",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "forge_bellows",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "garland_rug",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "gear_wall",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "grain_basket",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "grave_marker",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "great_tomb",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 1,
+          "y": 0
+        },
+        {
+          "x": 0,
+          "y": 1
+        },
+        {
+          "x": 1,
+          "y": 1
+        },
+        {
+          "x": 0,
+          "y": 2
+        },
+        {
+          "x": 1,
+          "y": 2
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "grimoire_shelf",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "grindstone",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "guest_bed",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "gul_rug",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "hand_cart",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "hanging_lantern",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "hay_bale",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "hearth",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "herb_planter",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "herb_rack",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "hide_rug",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "horn_rug",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "ingot_stack",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "iron_cage",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "keg_rack",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "kilim_rug",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "kitchen_sink",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "kneeler",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "lattice_rug",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "lectern",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "ledger_cabinet",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "lid_rubble",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "lid_shards",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "long_bench",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "long_bone",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": {
+        "material": "bone",
+        "weight_grams": 300,
+        "size_mm": {
+          "width": 94,
+          "height": 62,
+          "depth": 219
+        }
+      }
+    },
+    {
+      "id": "long_bone_stack",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "long_table",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 1,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "loom",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "luggage_stand",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "map_table",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "market_stall",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "medallion_rug",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "mushroom_patch",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "nightstand",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "notice_board",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "oak_barrel",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "oil_lamp_bowl",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "orb_stand",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "oval_mat",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "painting",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "pantry_shelf",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "parts_bin",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "pedestal",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "pew",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 1,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "pot_rack",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "potted_plant",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "potters_wheel",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "pottery_kiln",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "produce_crate",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "pulpit",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "quench_trough",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "reagent_shelf",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "reception_desk",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "remedy_counter",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "rocking_chair",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "rope_mat",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "round_rug",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "rubble",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "rune_circle",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "rush_mat",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "sack_pile",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "sarcophagus",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "scroll_rack",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "seal_fallen_lower",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "seal_fallen_upper",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "seal_half_lower",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "seal_half_upper",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "settle",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "shop_counter",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "shrine_statue",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "signpost_guild",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "signpost_shop",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "signpost_tavern",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "skull",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": {
+        "material": "bone",
+        "weight_grams": 600,
+        "size_mm": {
+          "width": 312,
+          "height": 312,
+          "depth": 312
+        }
+      }
+    },
+    {
+      "id": "skull_broken",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": {
+        "material": "bone",
+        "weight_grams": 600,
+        "size_mm": {
+          "width": 312,
+          "height": 312,
+          "depth": 312
+        }
+      }
+    },
+    {
+      "id": "skull_cracked",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": {
+        "material": "bone",
+        "weight_grams": 600,
+        "size_mm": {
+          "width": 312,
+          "height": 312,
+          "depth": 312
+        }
+      }
+    },
+    {
+      "id": "skull_heap",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 1,
+          "y": 0
+        },
+        {
+          "x": 0,
+          "y": 1
+        },
+        {
+          "x": 1,
+          "y": 1
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "slat_crate",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "slat_mat",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "small_bone",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": {
+        "material": "bone",
+        "weight_grams": 120,
+        "size_mm": {
+          "width": 62,
+          "height": 47,
+          "depth": 141
+        }
+      }
+    },
+    {
+      "id": "small_bone_stack",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "spinning_wheel",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "stage",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 1,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "stair_rail_stone_corner",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "stair_rail_stone_end",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "stair_rail_stone_left",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "stair_rail_stone_right",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "stair_rail_stone_straight",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "stair_rail_wood_corner",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "stair_rail_wood_end",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "stair_rail_wood_left",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "stair_rail_wood_right",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "stair_rail_wood_straight",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "stairs_stone",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 0,
+          "y": -1
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "stairs_wood",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 0,
+          "y": -1
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "standing_clock",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "star_chart",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "star_rug",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "steam_boiler",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "step_stool",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "stone_block",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "stone_chip",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "stone_flake",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "street_lamp",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "strongbox",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "supply_crate",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "tanning_frame",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "tapestry",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "target_board",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "tavern_counter",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "tavern_table",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "terrace_rug",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "timber_stack",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 1,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "toll_ledger",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "tomb_ledge",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 1,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "tomb_lid",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 1,
+          "y": 0
+        },
+        {
+          "x": 0,
+          "y": 1
+        },
+        {
+          "x": 1,
+          "y": 1
+        },
+        {
+          "x": 0,
+          "y": 2
+        },
+        {
+          "x": 1,
+          "y": 2
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "tool_rack",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "torch",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "town_shelf",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "town_shelf_b",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "town_shelf_empty",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "town_shelf_half",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "town_shelf_waiting",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "toy_box",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "training_dummy",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "umbrella_stand",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "upper_floor_stone",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "upper_floor_wood",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "votive_stand",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "wall_banner",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "wall_instruments",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "wall_lantern",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "wall_mirror",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "wall_shield",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "wardrobe",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "ware_shelf",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "wash_tub",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "washstand",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "water_jar",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "weapon_barrel",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "weapon_rack",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "well",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "wet_patch",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "wet_patch_b",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "window_curtains",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "wine_rack",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "wood_chair",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "wood_stool",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "wool_basket",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "workbench",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "woven_rug",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": false,
+      "opens": false,
+      "body": null
+    },
+    {
+      "id": "writing_desk",
+      "cells": [
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "blocks": true,
+      "opens": false,
+      "body": null
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Dwellers",
-  "description": "Read once, as a journey begins and its floors are filled. The creatures are state from then on,\nso a save neither names this file nor changes when it is tuned.",
+  "description": "Read once, as a journey begins. Its floors are filled then, and it keeps what is to live in the\nplaces that are dug on entry. So a save neither names this file nor changes when it is tuned.",
   "type": "object",
   "properties": {
     "$schema": {
@@ -63,6 +63,12 @@
             "$ref": "#/$defs/Dweller"
           }
         },
+        "rock_cave": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Dweller"
+          }
+        },
         "ruins": {
           "type": "array",
           "items": {
@@ -81,6 +87,7 @@
         "abandoned_mine",
         "crypt",
         "ruins",
+        "rock_cave",
         "watchtower"
       ]
     }

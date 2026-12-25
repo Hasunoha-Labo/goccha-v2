@@ -3,7 +3,7 @@
 //! reaches.
 use super::super::super::*;
 use super::super::support::*;
-use crate::explore::dungeon::{self, FloorLaws};
+use crate::explore::dungeon::{self, Dungeons, FloorLaws};
 use crate::explore::knowledge::Knowledge;
 use crate::explore::spatial::Plane;
 use std::collections::BTreeSet;
@@ -58,7 +58,7 @@ fn meadow() -> Area {
         gate,
     )
     .unwrap()
-    .with_roles([(GATE, SiteRole::Entrance(EntranceKind::Crypt))].into())
+    .with_roles([(GATE, SiteRole::Entrance(EntranceKind::Ruins))].into())
 }
 
 fn floor(seed: u64) -> Area {
@@ -160,8 +160,9 @@ fn a_wall_two_deep_shows_only_its_face() {
 #[test]
 fn a_walk_on_the_surface_shows_exactly_what_it_did() {
     let input = RegionInput::from_seed(SEED, SurfaceTuning::for_radius(64));
-    let area = input.surface(SEED).unwrap();
-    let mut w = World::seeded(SEED, &input, Some(items::shipped::CONTENT.shopkeeper())).unwrap();
+    let mut w = World::seeded(SEED, &input, Some(&items::shipped::CONTENT)).unwrap();
+    // With the ways down that the world itself opens.
+    let area = w.area_mut().clone();
     let mut eyes = Vec::new();
     let mut hidden_walls = 0;
     for (x, y) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
@@ -176,7 +177,7 @@ fn a_walk_on_the_surface_shows_exactly_what_it_did() {
             eyes.push(eye);
             let reached = seen_in_detail(&area, eye);
             let shown = visible(&w.land_since(0));
-            assert_eq!(shown, &reached | &silhouettes(&area, eye), "{eye:?}");
+            assert_eq!(shown, &reached | &noticed_by_size(&area, eye), "{eye:?}");
             hidden_walls += reached
                 .iter()
                 .filter(|&&c| !rock(&area, c))
@@ -360,11 +361,17 @@ impl<'a> Eyes<'a> {
 /// Four rooms of 45 tiles, so that no wall is in range from the middle of one.
 fn wide_rooms() -> FloorLaws {
     let mut text = "layouts\t1\t1".to_owned();
-    for name in ["crypt", "watchtower", "abandoned_mine", "ruins"] {
+    for name in [
+        "crypt",
+        "watchtower",
+        "abandoned_mine",
+        "ruins",
+        "rock_cave",
+    ] {
         text += &format!("\nstyle\t{name}\t96\t96\t2\t2\t45\t45");
-        text += "\t1000\t1\t1\t0\t1\t0\tstone\tstone\t0";
+        text += "\t1000\t1\t1\t0\t1\t0\tstone\tstone\t0\tstart";
     }
-    FloorLaws::new(&text, None).unwrap()
+    FloorLaws::new(Dungeons::laid_by(&text), None).unwrap()
 }
 
 /// Open a record, look a number of times, save, open and look once more: the
@@ -484,7 +491,7 @@ fn a_short_far_sight_on_the_surface_does_not_keep_a_floor_from_being_saved() {
     assert_eq!(reopened(&cut).land_since(0), uncut.land_since(0));
 }
 
-/// The shipped game on a small region, on the floor below the nearest gate.
+/// The shipped game on a small region, on the floor of rooms below the nearest gate to one.
 fn gone_down(seed: u64) -> World {
     let read = |path: &str| std::fs::read_to_string(format!("../../{path}")).unwrap();
     let input = RegionInput::from_seed(seed, SurfaceTuning::for_radius(64));
@@ -495,13 +502,14 @@ fn gone_down(seed: u64) -> World {
         &read("content/knowledge/appraisal.tsv"),
         &read("client/combat.tsv"),
         &read("content/vitals/metabolism.tsv"),
-        &read("content/dungeons/layouts.tsv"),
+        Dungeons::built_in(),
     )
     .unwrap();
     let area = input.surface(seed).unwrap();
+    let rooms = |role| matches!(role, SiteRole::Entrance(kind) if kind != EntranceKind::Crypt);
     let gates = area.places().iter();
     let gate = gates
-        .filter(|p| p.kind == EntityKind::DungeonEntrance)
+        .filter(|p| area.role(p.id).is_some_and(rooms))
         .min_by_key(|p| p.position.cell().distance_squared(area.start()))
         .unwrap();
     walk_to(&mut w, gate.position);
@@ -543,11 +551,11 @@ fn walk_until(
 
 const SEEN: f64 = (RADIUS * UNITS_PER_TILE) as f64;
 
-/// The ring below seed 1's nearest gate lies at the north end of a long way.
+/// The ring below that gate of seed 28 lies at the north end of a long way.
 #[test]
 fn an_item_below_ground_comes_into_view_at_eighteen_tiles() {
-    let mut w = gone_down(1);
-    let ring = Cell::new(38, 6);
+    let mut w = gone_down(28);
+    let ring = Cell::new(36, 6);
     walk_to(&mut w, Cell::new(ring.x, ring.y + 20).center());
     let shown = |w: &World| w.objects().items.iter().any(|i| i.visible);
     let (before, now) = walk_until(&mut w, (0, -1), ring.center(), shown);

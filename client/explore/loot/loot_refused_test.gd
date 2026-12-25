@@ -25,6 +25,9 @@ func _too_heavy() -> String:
 	failure = drive.gather()
 	if failure != "":
 		return failure
+	# The vest worn leaves the room in the tray that the second armour needs, and weighs the same.
+	if drive.view.port.bag_action(_named("鉄製の胸当て"), BagContract.EQUIP) != "":
+		return "could not wear the vest"
 	await _settle()
 	# The kit holds a second salve, so 2 goes on offering it.
 	var fell: Array = await _fell(false)

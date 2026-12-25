@@ -1,13 +1,14 @@
 //! What a fallen body offers: which pieces, to whom, and what taking one does.
 use super::drops::{GRASS, body_handle, clad_arena, fell, item_handle, place, twin};
 use super::*;
+use crate::explore::Dungeons;
 use crate::explore::{
-    BurdenTier, Definitions, EntityKind, Ground, LootAction, LootItem, LootRefusal, LootVerb,
-    LootView, PickupRefusal,
+    BurdenTier, Definitions, Ground, LootAction, LootItem, LootRefusal, LootVerb, LootView,
+    PickupRefusal,
     ecs::{CarriedBy, Components},
     items::{
         inventory::Placement,
-        shipped::{cached, circulating},
+        shipped::{cached, cells_for, circulating, every_shape, gather, holds_only},
     },
     observation::PICKUP_REACH,
 };
@@ -89,7 +90,7 @@ fn handle(raw: u32) -> ObservedId {
 /// The first creature, outfitted and fallen just north of the traveller.
 fn corpse(material: &str) -> (World, PersistentId, ObservedId) {
     let mut w = clad_arena(|_| GRASS);
-    let body = w.individuals.fighters()[1];
+    let body = w.individuals.creatures()[0];
     outfit(&mut w, body, material);
     let at = offset(here(&w), 0, -NEAR);
     place(&mut w, body, at, (0, 1000));
@@ -136,12 +137,9 @@ pub(super) fn limit(w: &mut World, max_slots: u32, max_weight_g: u32) {
     let bag = w
         .individuals
         .read_observer(owner, |_, bag| bag.cloned().unwrap_or_default());
-    let bag = Bag {
-        max_slots,
-        max_weight_g,
-        ..bag
-    };
+    let bag = Bag { max_slots, ..bag };
     w.individuals.store_bag(owner, bag, std::iter::empty());
+    w.individuals.carry_at_most(owner, max_weight_g);
 }
 
 /// Every stage must be a legal save, and look the same after it.
@@ -210,12 +208,7 @@ fn armor_worn_off_a_creature_beaten_in_ordinary_combat_serves_in_the_next_fight(
 }
 
 fn gate(w: &World) -> Pos {
-    let places = w.area.places().iter();
-    places
-        .filter(|p| p.kind == EntityKind::DungeonEntrance)
-        .min_by_key(|p| p.position.cell().distance_squared(w.area.start()))
-        .unwrap()
-        .position
+    crate::explore::dungeon::nearest_rooms(&w.area)
 }
 
 /// Two bodies side by side, each with gear the floor never shows. Each opens
@@ -223,7 +216,7 @@ fn gate(w: &World) -> Pos {
 #[test]
 fn adjacent_bodies_and_loose_goods_never_mix() {
     let mut w = clad_arena(|_| GRASS);
-    let first = w.individuals.fighters()[1];
+    let first = w.individuals.creatures()[0];
     let second = twin(&mut w, first);
     let swords = [first, second].map(|body| outfit(&mut w, body, "iron"));
     let at = here(&w);
@@ -380,9 +373,9 @@ fn take_all_leaves_what_does_not_fit_by_cells_or_by_weight() {
 fn crowded(material: &str, free: &[(u8, u8)], spare_g: u32) -> (World, ObservedId) {
     let sword = gear("sword", material);
     let mut w = clad_arena(|_| GRASS);
-    let body = w.individuals.fighters()[1];
+    let body = w.individuals.creatures()[0];
     stock(&mut w, body, sword, Placement::Worn(Slot::Hand));
-    limit(&mut w, 32, u32::MAX);
+    limit(&mut w, 32, 1_000_000);
     let traveller = w.control.0;
     for (x, y) in (0..4).flat_map(|y| (0..8).map(move |x| (x, y))) {
         if !free.contains(&(x, y)) {
@@ -402,7 +395,7 @@ fn crowded(material: &str, free: &[(u8, u8)], spare_g: u32) -> (World, ObservedI
 }
 
 /// The answer is the one `take_all` would give, found without moving a
-/// thing: free cells of the wrong shape, weight, or whichever the first
+/// thing: too few free cells, weight, or whichever the first
 /// piece meets when they differ.
 #[test]
 fn a_body_says_beforehand_why_none_of_it_fits() {
@@ -410,16 +403,20 @@ fn a_body_says_beforehand_why_none_of_it_fits() {
         .flat_map(|y| (0..8).map(move |x| (x, y)))
         .filter(|(x, y)| (x + y) % 2 == 0)
         .collect();
-    let square = [(0, 0), (1, 0), (0, 1), (1, 1)];
+    let pair = [(0, 0), (1, 0)];
+    let block = [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)];
     let column = [(0, 0), (0, 1), (0, 2)];
     let heavy = 1_000;
     for (free, spare, expected) in [
-        (&scattered[..], 100_000, Some(NoSpace)),
-        (&scattered[..], heavy, Some(NoSpace)),
-        // Only the armor's shape fits, only the sword's, then both.
-        (&square, heavy, Some(NoSpace)),
+        (&pair[..], 100_000, Some(NoSpace)),
+        (&pair[..], heavy, Some(NoSpace)),
+        // Cells apart from each other are as good as cells side by side: the rest moves.
+        (&scattered, 100_000, None),
+        (&scattered, heavy, Some(TooHeavy)),
+        // Either shape fits, then only the sword's.
+        (&block, heavy, Some(TooHeavy)),
         (&column, heavy, Some(TooHeavy)),
-        (&square, 6_200, None),
+        (&block, 6_200, None),
         (&column, 3_600, None),
         (&column, 3_599, Some(TooHeavy)),
     ] {
@@ -471,7 +468,7 @@ fn a_light_kit_shows_room_for_the_armor_before_its_sword_is_known() {
         appraisal: Some(APPRAISAL),
         combat: Some(RULES),
         vitals: Some(VITALS),
-        layouts: Some(LAYOUTS),
+        dungeons: Some(Dungeons::built_in()),
     };
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("journey");
@@ -480,8 +477,15 @@ fn a_light_kit_shows_room_for_the_armor_before_its_sword_is_known() {
         if w.query(Query::PickUp(item.observed_id)).is_err() {
             walk(&mut w, item.position);
         }
-        w.apply(Command::PickUp(item.observed_id)).unwrap();
+        gather(&mut w, item.observed_id).unwrap();
     }
+    // The bag has no room for a second armor with all of it inside.
+    for name in ["鉄製の剣", "鉄製の胸当て"] {
+        let bag = w.objects().bag.items;
+        let id = bag.iter().find(|i| i.name == name).unwrap().observed_id;
+        w.bag_action(BagAction::Equip(id)).unwrap();
+    }
+    w.bag_action(BagAction::Pack).unwrap();
     approach(&mut w);
     let source = enemy(&w);
     let body = w.attack_plan(source).unwrap();
@@ -557,7 +561,7 @@ fn take_equip_is_all_or_nothing_and_needs_room_only_for_what_it_replaces() {
 /// Another fallen creature beside the first, with a spear and a vest.
 fn twin_of_the_fallen(w: &mut World, first: PersistentId) -> PersistentId {
     let alive = clad_arena(|_| GRASS);
-    let source = alive.individuals.fighters()[1];
+    let source = alive.individuals.creatures()[0];
     let parts = |w: &World, id| {
         let mut rows = w.individuals.projection().1;
         rows.find(|row| row.0 == id).unwrap().1
@@ -613,7 +617,7 @@ fn only_a_visible_body_within_reach_opens() {
 
     // It fell facing away: the armor lies beyond the body.
     let mut w = clad_arena(|_| GRASS);
-    let body = w.individuals.fighters()[1];
+    let body = w.individuals.creatures()[0];
     place(&mut w, body, offset(at, 0, -1000), (0, -1000));
     fell(&mut w, body);
     let source = handle(body_handle(&w, body).unwrap());
@@ -626,7 +630,7 @@ fn only_a_visible_body_within_reach_opens() {
 
     // It fell facing the traveller, who reaches the armor but not the body.
     let mut w = clad_arena(|_| GRASS);
-    let body = w.individuals.fighters()[1];
+    let body = w.individuals.creatures()[0];
     place(&mut w, body, offset(at, 0, -1200), (0, 1000));
     let armor = w.individuals.fighter(body).unwrap().armor.unwrap();
     fell(&mut w, body);
@@ -650,7 +654,7 @@ fn only_a_visible_body_within_reach_opens() {
 #[test]
 fn a_distant_body_gives_no_handle_to_what_it_holds() {
     let mut w = clad_arena(|_| GRASS);
-    let body = w.individuals.fighters()[1];
+    let body = w.individuals.creatures()[0];
     outfit(&mut w, body, "iron");
     let at = here(&w);
     place(&mut w, body, offset(at, 0, -PICKUP_REACH - 1), (0, 1000));
@@ -675,7 +679,7 @@ fn a_body_out_of_sight_does_not_open() {
             GRASS
         }
     });
-    let body = w.individuals.fighters()[1];
+    let body = w.individuals.creatures()[0];
     outfit(&mut w, body, "iron");
     let corner = Pos {
         x: 21 * UNITS_PER_TILE,
@@ -755,7 +759,7 @@ fn what_is_left_survives_the_stairs_and_the_disk() {
         appraisal: Some(APPRAISAL),
         combat: Some(RULES),
         vitals: Some(VITALS),
-        layouts: Some(LAYOUTS),
+        dungeons: Some(Dungeons::built_in()),
     };
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("journey");
@@ -867,6 +871,47 @@ fn a_row_goes_to_the_chosen_cell_whole_or_not_at_all() {
     denied(&mut w, source, LootAction::TakeTo(sword, 0, 0), TooHeavy);
 }
 
+/// Off `source` into an empty bag, by itself and to every cell. `row` is all of what lies there.
+pub(super) fn goes_in(w: &World, source: ObservedId, id: ObservedId, item: &Item, cells: (u8, u8)) {
+    let mut by_itself = w.clone();
+    by_itself
+        .loot_action(source, LootAction::Row(id, Take))
+        .unwrap();
+    holds_only(&by_itself, id, item, cells, None);
+    let [free, not] = cells_for(cells);
+    for (x, y) in free {
+        let mut w = w.clone();
+        w.loot_action(source, LootAction::TakeTo(id, x, y)).unwrap();
+        holds_only(&w, id, item, cells, Some((x, y)));
+    }
+    for (x, y) in not {
+        denied(
+            &mut w.clone(),
+            source,
+            LootAction::TakeTo(id, x, y),
+            NoSpace,
+        );
+    }
+}
+
+#[test]
+fn whatever_an_empty_bag_holds_goes_into_it_off_a_body() {
+    let mut bare = clad_arena(|_| GRASS);
+    let body = bare.individuals.creatures()[0];
+    let at = offset(here(&bare), 0, -NEAR);
+    place(&mut bare, body, at, (0, 1000));
+    fell(&mut bare, body);
+    let source = handle(body_handle(&bare, body).unwrap());
+    limit(&mut bare, 32, 29_000);
+    for (item, cells) in every_shape() {
+        let mut w = bare.clone();
+        stock(&mut w, body, item.clone(), Placement::Worn(Slot::Hand));
+        w.refresh_objects();
+        let id = row(&w, source, "spear");
+        goes_in(&w, source, id, &item, cells);
+    }
+}
+
 /// The two salves do not fit onto a stack one short of full, and neither goes
 /// to the free cells beside it instead.
 #[test]
@@ -882,7 +927,7 @@ fn a_row_too_large_for_the_chosen_stack_leaves_none_of_it_elsewhere() {
     let salve = row(&w, source, "salve");
     denied(&mut w, source, LootAction::TakeTo(salve, 0, 0), NoSpace);
     let doses: Vec<_> = carried(&w).into_iter().map(|(_, count, _)| count).collect();
-    assert_eq!(doses, [u32::from(most) - 1]);
+    assert_eq!(doses, [most - 1]);
     w.loot_action(source, LootAction::TakeTo(salve, 1, 0))
         .unwrap();
     rebuilds(&w, source);
@@ -894,7 +939,7 @@ fn a_row_too_large_for_the_chosen_stack_leaves_none_of_it_elsewhere() {
 #[test]
 fn a_body_names_supplies_as_the_bag_does_and_hides_what_is_unlabelled() {
     let mut w = clad_arena(|_| GRASS);
-    let body = w.individuals.fighters()[1];
+    let body = w.individuals.creatures()[0];
     outfit(&mut w, body, "iron");
     let unlabelled = crate::explore::catalog(&CONTENT)
         .supply("whetstone")

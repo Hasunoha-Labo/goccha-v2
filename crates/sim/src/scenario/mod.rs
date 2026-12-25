@@ -8,7 +8,7 @@ use crate::explore::{
     Command, DefinitionError, Event, MAX_TICKS_PER_ADVANCE, MoveIntent, ObservedId, Pos,
     RegionError, RegionInput, Rejected, SurfaceTuning, TICK_MICROS, World, fixture,
 };
-use goccha_definitions::{Refusal, resident::Placement, resident::Resident};
+use goccha_definitions::{Refusal, content::Content, resident::Placement};
 use std::str::FromStr;
 
 pub struct Scenario {
@@ -43,10 +43,10 @@ pub enum Error {
 }
 
 /// Both hosts resolve only a single scenario filename in their data root.
-/// `shopkeeper` lives in the town of a region the scenario puts nobody in itself.
+/// `content` settles a region into which the scenario puts nothing itself.
 pub fn load(
     name: &str,
-    shopkeeper: Option<&Resident>,
+    content: Option<&Content>,
     read: impl FnOnce(&str) -> Option<Vec<u8>>,
 ) -> Result<Scenario, Error> {
     if name.is_empty()
@@ -58,7 +58,7 @@ pub fn load(
     }
     let bytes = read(&format!("{name}.scenario")).ok_or(Error::Read)?;
     let text = std::str::from_utf8(&bytes).map_err(|_| Error::Read)?;
-    parse(text, shopkeeper).map_err(|e| match e {
+    parse(text, content).map_err(|e| match e {
         Error::Resident(refusal) => Error::Resident(Refusal {
             file: format!("{name}.scenario {}", refusal.file),
             ..refusal
@@ -97,7 +97,7 @@ fn input(line: usize, text: &str) -> Result<Input, Error> {
     }))
 }
 
-pub fn parse(text: &str, shopkeeper: Option<&Resident>) -> Result<Scenario, Error> {
+pub fn parse(text: &str, content: Option<&Content>) -> Result<Scenario, Error> {
     let mut lines = text
         .lines()
         .enumerate()
@@ -141,7 +141,7 @@ pub fn parse(text: &str, shopkeeper: Option<&Resident>) -> Result<Scenario, Erro
         let tuning = SurfaceTuning::for_radius(radius);
         let region = RegionInput::from_seed(seed, tuning);
         if items.is_empty() && residents.is_empty() {
-            World::seeded(seed, &region, shopkeeper).map_err(Error::Region)?
+            World::seeded(seed, &region, content).map_err(Error::Region)?
         } else {
             let area = region.surface(seed).map_err(Error::Region)?;
             World::from_definitions_with_tuning(area, seed, tuning, &items, &residents)

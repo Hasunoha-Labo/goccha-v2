@@ -1,8 +1,9 @@
 use super::{pos, velocity};
 use goccha_sim::explore::{
-    BagAction, BagRefusal, CarriedItem, CombatantKind, Cue, Defeat, Durability, FallCause,
-    GearStats, ItemAction, LootAction, LootRefusal, LootVerb, LootView, Objects, ObservedId, Phase,
-    PickupRefusal, Rejected, Rules,
+    Able, BagAction, BagRefusal, BagView, Calling, CarriedItem, CombatantKind, Cue, Defeat,
+    Durability, FallCause, GearStats, ItemAction, LootAction, LootRefusal, LootVerb, LootView,
+    MoveIntent, Objects, ObservedId, PersonView, Phase, PickupRefusal, Rejected, Rules, SackView,
+    Slot, SourceView,
 };
 use godot::prelude::*;
 
@@ -66,7 +67,7 @@ pub(super) fn rescue(
             let kind = kinds.find(|enemy| enemy.id.as_str() == &**id);
             ("blow", kind.map_or("", |enemy| enemy.name.as_str()))
         }
-        Some(FallCause::Blow(CombatantKind::Player)) => ("blow", ""),
+        Some(FallCause::Blow(CombatantKind::Player | CombatantKind::Person(_))) => ("blow", ""),
         Some(FallCause::Hunger) => ("hunger", ""),
         None => ("", ""),
     };
@@ -92,6 +93,7 @@ pub(super) fn bag_vocabulary() -> VarDictionary {
         "row_actions" => &strings(&mut ItemAction::ALL.iter().map(|a| a.code())),
         "bag_actions" => &strings(&mut BagAction::BAG_CODES.into_iter()),
         "refusals" => &strings(&mut BagRefusal::CODES.into_iter()),
+        "worn_slots" => &strings(&mut Slot::WORN.iter().map(|s| s.code())),
     }
 }
 
@@ -107,27 +109,70 @@ pub(super) fn loot_vocabulary() -> VarDictionary {
 fn gear_stats(stats: GearStats) -> VarDictionary {
     match stats {
         GearStats::Weapon {
-            attack,
+            force,
+            hardness,
             reach,
             windup_ticks,
             recovery_ticks,
         } => vdict! {
-            "attack" => i64::from(attack),
+            "force" => i64::from(force),
+            "hardness" => i64::from(hardness),
             "reach" => i64::from(reach),
             "windup_ticks" => i64::from(windup_ticks),
             "recovery_ticks" => i64::from(recovery_ticks),
         },
-        GearStats::Armor { protection } => vdict! {
-            "protection" => i64::from(protection),
+        GearStats::Armor {
+            thickness,
+            hardness,
+        } => vdict! {
+            "thickness" => i64::from(thickness),
+            "hardness" => i64::from(hardness),
         },
     }
 }
 
-fn durability(left: Durability) -> VarDictionary {
+pub(super) fn person(own: &PersonView) -> VarDictionary {
+    let Able {
+        strength,
+        dexterity,
+        vitality,
+        perception,
+        intellect,
+    } = own.able;
+    let mut told = vdict! {
+        "points" => &vdict! {
+            "strength" => i64::from(strength),
+            "dexterity" => i64::from(dexterity),
+            "vitality" => i64::from(vitality),
+            "perception" => i64::from(perception),
+            "intellect" => i64::from(intellect),
+        },
+        "most_load_g" => i64::from(own.most_load_g),
+    };
+    if let Some(health) = own.recovery_per_hour {
+        told.set("recovery_per_hour", i64::from(health));
+    }
+    if let Some((intellect, perception)) = own.appraisal {
+        let points = vdict! {
+            "intellect" => i64::from(intellect),
+            "perception" => i64::from(perception),
+        };
+        told.set("appraisal", &points);
+    }
+    for (key, stats) in [("blow", own.blow), ("cover", own.cover)] {
+        if let Some(stats) = stats {
+            told.set(key, &gear_stats(stats));
+        }
+    }
+    told
+}
+
+fn durability(gauge: Durability) -> VarDictionary {
+    let [points, max] = gauge.points().map(i64::from);
     vdict! {
-        "points" => i64::from(left.points),
-        "max" => i64::from(left.max),
-        "condition" => left.condition().code(),
+        "points" => points,
+        "max" => max,
+        "condition" => gauge.condition().code(),
     }
 }
 
@@ -136,6 +181,8 @@ pub(super) fn carried_row(
     item: &CarriedItem,
     actions: &mut dyn Iterator<Item = &'static str>,
 ) -> VarDictionary {
+    #[cfg(test)]
+    super::budget::COPIES.set(super::budget::COPIES.get() + 1);
     let actions = strings(actions);
     let mut row = vdict! {
         "count"=>i64::from(item.count),
@@ -179,7 +226,7 @@ pub(super) fn carried_row(
 }
 
 /// Every key a bag row has, with the loot verbs as its `actions`.
-pub(super) fn loot(result: Result<LootView, LootRefusal>) -> VarDictionary {
+pub(super) fn loot(result: &Result<LootView, LootRefusal>) -> VarDictionary {
     let mut rows = Array::<VarDictionary>::new();
     let (reason, blocked) = match result {
         Ok(view) => {
@@ -194,18 +241,61 @@ pub(super) fn loot(result: Result<LootView, LootRefusal>) -> VarDictionary {
     vdict! { "reason" => reason, "items" => &rows, "take_all_blocked" => blocked }
 }
 
-pub(super) fn snapshot(objects: &Objects) -> VarDictionary {
+fn calling(calling: Calling) -> &'static str {
+    match calling {
+        Calling::Shopkeeper => "shopkeeper",
+    }
+}
+
+fn heading(facing: MoveIntent) -> f64 {
+    f64::from(facing.x()).atan2(f64::from(facing.y()))
+}
+
+pub(super) fn sources(known: &[SourceView]) -> Array<VarDictionary> {
+    let rows = known.iter().map(|source| {
+        let mut row = vdict! {
+            "observed_id" => i64::from(source.observed_id.0.get()),
+            "position" => pos(source.position),
+            "opened" => source.opened,
+        };
+        if let Some((x, y)) = source.faces {
+            row.set("heading", f64::from(x).atan2(f64::from(y)));
+        }
+        row
+    });
+    rows.collect()
+}
+
+pub(super) fn bag(bag: &BagView) -> VarDictionary {
+    let mut carried = Array::<VarDictionary>::new();
+    for item in &bag.items {
+        carried.push(&carried_row(
+            item,
+            &mut item.actions.iter().map(|a| a.code()),
+        ));
+    }
+    vdict! {
+        "items" => &carried,
+        "used_slots" => i64::from(bag.used_slots),
+        "max_slots" => i64::from(bag.max_slots),
+        "weight_g" => i64::from(bag.weight_g),
+        "max_weight_g" => i64::from(bag.max_weight_g),
+    }
+}
+
+/// `bag` is what [`bag`] tells of theirs.
+pub(super) fn snapshot(objects: &Objects, bag: &VarDictionary) -> VarDictionary {
     let mut combatants = Array::<VarDictionary>::new();
     for actor in &objects.combatants {
         let kind = match &actor.kind {
             CombatantKind::Player => "player",
-            CombatantKind::Creature(id) => id,
+            CombatantKind::Person(id) | CombatantKind::Creature(id) => id,
         };
         let mut row = vdict! {
             "observed_id" => i64::from(actor.observed_id),
             "kind" => kind,
             "position" => pos(actor.position),
-            "heading" => f64::from(actor.facing.x()).atan2(f64::from(actor.facing.y())),
+            "heading" => heading(actor.facing),
             "phase" => phase_name(actor.phase),
             "phase_start_tick" => actor.phase_start_tick as i64,
             "phase_end_tick" => actor.phase_end_tick as i64,
@@ -217,7 +307,8 @@ pub(super) fn snapshot(objects: &Objects) -> VarDictionary {
             row.set("max_hp", i64::from(max_hp));
         }
         // Present only while a creature in sight winds up: the ground its
-        // committed blow covers, along `heading`, in Pos between centres.
+        // committed blow covers, in Pos between centres, along the way it has
+        // come round to by the time it strikes. `heading` is on its way there.
         if let Some(tell) = actor.tell {
             let ground = vdict! {
                 "near" => i64::from(tell.near),
@@ -232,7 +323,6 @@ pub(super) fn snapshot(objects: &Objects) -> VarDictionary {
     }
     let mut items = Array::<VarDictionary>::new();
     let mut residents = Array::<VarDictionary>::new();
-    let mut carried = Array::<VarDictionary>::new();
     for item in &objects.items {
         let mut row = vdict! {
             "observed_id" => i64::from(item.observed_id.0.get()),
@@ -252,14 +342,26 @@ pub(super) fn snapshot(objects: &Objects) -> VarDictionary {
         items.push(&row);
     }
     for person in &objects.residents {
-        residents.push(&vdict! {
+        let mut row = vdict! {
             "observed_id" => i64::from(person.observed_id.0.get()),
             "name" => person.name.as_str(),
             "position" => pos(person.position),
             "velocity" => velocity(person.velocity),
             "visible" => person.visible,
             "last_seen_tick" => person.last_seen_tick as i64,
-        });
+        };
+        // Present only while in view.
+        if let Some(look) = person.look {
+            row.set("look", i64::from(look.number));
+            row.set("calling", look.calling.map_or("", calling));
+        }
+        if let Some(pose) = person.pose {
+            row.set("heading", heading(pose.facing));
+            row.set("phase", phase_name(pose.phase));
+            row.set("phase_start_tick", pose.phase_start_tick as i64);
+            row.set("phase_end_tick", pose.phase_end_tick as i64);
+        }
+        residents.push(&row);
     }
     let mut chests = Array::<VarDictionary>::new();
     for chest in &objects.chests {
@@ -269,19 +371,12 @@ pub(super) fn snapshot(objects: &Objects) -> VarDictionary {
             "position" => pos(chest.position),
             "heading" => f64::from(x).atan2(f64::from(y)),
             "opened" => chest.opened,
+            "blocks" => chest.blocks,
             "visible" => chest.visible,
             "last_seen_tick" => chest.last_seen_tick as i64,
         });
     }
-    let mut sacks = Array::<VarDictionary>::new();
-    for sack in &objects.sacks {
-        sacks.push(&vdict! {
-            "observed_id" => i64::from(sack.observed_id.0.get()),
-            "position" => pos(sack.position),
-            "visible" => sack.visible,
-            "last_seen_tick" => sack.last_seen_tick as i64,
-        });
-    }
+    let sacks = sacks(&objects.sacks);
     let mut carts = Array::<VarDictionary>::new();
     for cart in &objects.carts {
         carts.push(&vdict! {
@@ -293,13 +388,6 @@ pub(super) fn snapshot(objects: &Objects) -> VarDictionary {
             "last_seen_tick" => cart.last_seen_tick as i64,
         });
     }
-    let bag = &objects.bag;
-    for item in &bag.items {
-        carried.push(&carried_row(
-            item,
-            &mut item.actions.iter().map(|a| a.code()),
-        ));
-    }
     #[cfg(test)]
     super::budget::COPIES.set(
         super::budget::COPIES.get()
@@ -308,8 +396,7 @@ pub(super) fn snapshot(objects: &Objects) -> VarDictionary {
             + residents.len()
             + chests.len()
             + sacks.len()
-            + carts.len()
-            + carried.len(),
+            + carts.len(),
     );
     vdict! {
         "combatants" => &combatants,
@@ -318,13 +405,7 @@ pub(super) fn snapshot(objects: &Objects) -> VarDictionary {
         "chests" => &chests,
         "sacks" => &sacks,
         "carts" => &carts,
-        "bag" => &vdict! {
-            "items" => &carried,
-            "used_slots" => i64::from(bag.used_slots),
-            "max_slots" => i64::from(bag.max_slots),
-            "weight_g" => i64::from(bag.weight_g),
-            "max_weight_g" => i64::from(bag.max_weight_g),
-        },
+        "bag" => bag,
     }
 }
 
@@ -350,4 +431,17 @@ fn phase_name(phase: Phase) -> &'static str {
         Phase::Hurt => "hurt",
         Phase::Fallen => "fallen",
     }
+}
+
+pub(super) fn sacks(seen: &[SackView]) -> Array<VarDictionary> {
+    let mut sacks = Array::new();
+    for sack in seen {
+        sacks.push(&vdict! {
+            "observed_id" => i64::from(sack.observed_id.0.get()),
+            "position" => pos(sack.position),
+            "visible" => sack.visible,
+            "last_seen_tick" => sack.last_seen_tick as i64,
+        });
+    }
+    sacks
 }

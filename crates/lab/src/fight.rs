@@ -13,7 +13,22 @@ pub const LIMIT_TICKS: u64 = 60 * TICKS_PER_SECOND;
 pub struct Hands {
     pub reaction: u64,
     hesitation: (u64, u64),
-    state: u64,
+    draw: Draw,
+}
+
+/// Seeded chance, SplitMix64.
+#[derive(Clone, Debug)]
+pub(crate) struct Draw(pub u64);
+
+impl Draw {
+    /// Both ends included.
+    pub fn within(&mut self, (low, high): (u64, u64)) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        low + (z ^ (z >> 31)) % (high - low + 1)
+    }
 }
 
 impl Hands {
@@ -23,23 +38,14 @@ impl Hands {
         let mut hands = Self {
             reaction: 0,
             hesitation,
-            state: seed,
+            draw: Draw(seed),
         };
-        hands.reaction = hands.within(reaction);
+        hands.reaction = hands.draw.within(reaction);
         hands
     }
 
-    /// SplitMix64.
-    fn within(&mut self, (low, high): (u64, u64)) -> u64 {
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        low + (z ^ (z >> 31)) % (high - low + 1)
-    }
-
     fn hesitate(&mut self) -> u64 {
-        self.within(self.hesitation)
+        self.draw.within(self.hesitation)
     }
 }
 
@@ -47,6 +53,8 @@ impl Hands {
 pub enum End {
     Felled,
     Fell,
+    /// Each felled the other in the same tick.
+    Both,
     Timeout,
 }
 
@@ -152,8 +160,13 @@ impl Policy for Fight {
                 (true, Cue::Hit) => out.blows += 1,
                 (true, Cue::Miss) => out.missed += 1,
                 (true, Cue::Hurt) => out.hits_taken += 1,
-                (true, Cue::Fall) => out.end = End::Fell,
-                (false, Cue::Fall) => out.end = End::Felled,
+                (me, Cue::Fall) => {
+                    out.end = match (me, out.end) {
+                        (true, End::Felled) | (false, End::Fell) => End::Both,
+                        (true, _) => End::Fell,
+                        (false, _) => End::Felled,
+                    }
+                }
                 _ => {}
             }
         }

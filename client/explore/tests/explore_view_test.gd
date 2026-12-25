@@ -3,8 +3,11 @@ extends SceneTree
 ## the commands it issued, the nodes it drew and the state the world reported.
 
 const Kit := preload("res://explore/v1_look/kit.gd")
+const CaveMouth := preload("res://explore/v1_look/cave_mouth.gd")
+const LandView := preload("res://explore/land_view.gd")
 const DrawnGround := preload("res://explore/tests/drawn_ground.gd")
 const DrawnObjects := preload("res://explore/tests/drawn_objects.gd")
+const DrawnOldGround := preload("res://explore/tests/drawn_old_ground.gd")
 const DrawnCombatants := preload("res://explore/tests/drawn_combatants.gd")
 const ObjectCases := preload("res://explore/tests/explore_objects_test.gd")
 const DrawnHit := preload("res://explore/tests/drawn_hit.gd")
@@ -52,6 +55,8 @@ const POINTER_COMPARED := 150
 const NEAR_TREE := Vector2i(25, 37)
 ## Directions of travel for the facing check: east, south, west, north and an oblique one.
 const TRAVEL: Array[Vector2] = [Vector2(1, 0), Vector2(0, 1), Vector2(-1, 0), Vector2(0, -1), Vector2(2, -1)]
+## What leaves the ground of its cell open.
+const OPEN := ["entrance", "cave_mouth", "shaft"]
 ## An entrance is drawn as a stair mouth on the ground under an arch at least this tall.
 const ENTRANCE_ARCH := 1.5
 ## Its flight goes at least this far down under the lowest corner of its cell.
@@ -83,6 +88,7 @@ const BINDINGS := {
 	"explore_camera_reset": [KEY_C, KEY_HOME],
 	"explore_travel": [MOUSE_BUTTON_LEFT],
 	"explore_pause": [KEY_SPACE, KEY_P],
+	"explore_crouch": [KEY_V],
 	"explore_aim": [KEY_SHIFT],
 }
 
@@ -102,6 +108,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	root.size = Driver.game_window()
 	var cases := [
 		_clicks_on_the_drawn_roof,
 		_orders_and_keys_agree_on_the_held_move, _a_click_on_a_thing_names_its_nearest_point,
@@ -115,7 +122,7 @@ func _run() -> void:
 		_pause_holds_world_and_keeps_camera, _aim_leaves_time_alone,
 		_footsteps_at_each_rate,
 		_commands_issued_and_none_refused, _a_click_names_what_the_screen_shows, _walk_draws_only_known_land, _runs_on_the_real_process_loop,
-		_the_game_starts_on_the_seeded_region,
+		_the_game_starts_on_the_seeded_region, _low_it_shows_how_far_its_steps_go,
 		_structural_coverage,
 		_public_sightings,
 	]
@@ -312,13 +319,16 @@ func _a_click_on_a_thing_names_its_nearest_point() -> String:
 			var asked := _click_asks(own, view.camera.unproject_position(ahead))
 			if asked.distance_to(Vector2(ahead.x, ahead.z)) > 0.05:
 				failure = "from inside the tree a click on %s asked for %s" % [ahead, asked]
-	# Back up 0.08 s: the near plane clips all the branches on this ray.
-	# At 0.17 s a second branch is visible beyond it and must catch the click.
-	for elapsed: float in [0.08, 0.09]:
-		if failure != "":
+	# Back up through the crown until we meet both near-plane cases: a branch clipped between eye
+	# and near plane with nothing visible beyond it (click passes to the ground), and one with a
+	# second branch still visible beyond the near plane (click must catch the tree).
+	var saw_clear := false
+	var saw_caught := false
+	for step in 80:
+		if failure != "" or (saw_clear and saw_caught):
 			break
 		own.hold(KEY_S, true)
-		own.frame(elapsed)
+		own.frame(0.01)
 		own.hold(KEY_S, false)
 		own.frame(0.0)
 		var ahead: Vector3 = view.player.position + Vector3(2.0, 0.0, 0.0)
@@ -326,16 +336,22 @@ func _a_click_on_a_thing_names_its_nearest_point() -> String:
 		var eye: Vector3 = view.camera.global_position
 		var near: Vector3 = view.camera.project_position(at, view.camera.near)
 		var clipped := drawn.thing(view.camera, at, true)
-		var visible := drawn.thing(view.camera, at)
 		if clipped.get("cell") != behind or clipped.along >= eye.distance_to(near):
-			failure = "no branch between eye and near plane at %s" % near
-		elif visible.is_empty() != (elapsed == 0.08):
-			failure = "unexpected branch visibility from %s: %s" % [near, visible]
-		else:
-			var wanted := Vector2(ahead.x, ahead.z) if visible.is_empty() else _beside_from(view.land.standing_in(behind), own.here())
+			continue
+		var visible := drawn.thing(view.camera, at)
+		if visible.is_empty() and not saw_clear:
+			saw_clear = true
+			var asked := _click_asks(own, at)
+			if asked.distance_to(Vector2(ahead.x, ahead.z)) > 0.01:
+				failure = "through a clipped crown at %s asked for %s instead of %s" % [near, asked, Vector2(ahead.x, ahead.z)]
+		elif visible.get("cell") == behind and not saw_caught:
+			saw_caught = true
+			var wanted := _beside_from(view.land.standing_in(behind), own.here())
 			var asked := _click_asks(own, at)
 			if asked.distance_to(wanted) > 0.01:
 				failure = "through a clipped crown at %s asked for %s instead of %s" % [near, asked, wanted]
+	if failure == "" and (not saw_clear or not saw_caught):
+		failure = "backing out of %s missed near-plane cases (clear=%s, caught=%s)" % [behind, saw_clear, saw_caught]
 	await own.dispose()
 	return failure
 
@@ -446,6 +462,23 @@ func _starts_at_quarter_view_on_observed_ground() -> String:
 	if not _entity("dungeon_entrance").is_empty():
 		return "the entrance is reported before it was perceived"
 	return _check_drawn()
+
+
+## V goes low and stands up again. The floor shows how far the steps go as long as it is low and they
+## go further than the ground under the body.
+func _low_it_shows_how_far_its_steps_go() -> String:
+	for low: bool in [true, false]:
+		drive.tap(KEY_V)
+		for i in 60:
+			drive.frame()
+		var shows: bool = _port().own_reach().get("reach", 0.0) > drive.view.own_reach.covered
+		if _port().snapshot.player.crouched != low or drive.view.own_reach.visible != shows:
+			return "after V it is%s low, and how far it is heard is%s shown" % [
+				"" if _port().snapshot.player.crouched else " not", "" if drive.view.own_reach.visible else " not"]
+		var failure := _covers_known_land(drive.view.own_reach, _port().known_land())
+		if failure != "":
+			return failure
+	return ""
 
 
 ## The drawn check leaves out only what renders into a World3D of its own. The mounted bag's
@@ -653,6 +686,7 @@ func _release_while_paused_stops_the_walk() -> String:
 
 func _keys_move_relative_to_camera() -> String:
 	for step in [[KEY_UP, Vector2(0, -1)], [KEY_RIGHT, Vector2(1, 0)]]:
+		drive.rest()
 		drive.drag(MOUSE_BUTTON_RIGHT, Vector2(150, 0))
 		var start := drive.here()
 		drive.hold(step[0], true)
@@ -876,7 +910,6 @@ func _a_click_names_what_the_screen_shows() -> String:
 		if failure != "":
 			return failure
 	var view: Node3D = drive.view
-	var drawn := DrawnHit.new(view)
 	var compared := 0
 	# Each view is reached from the reset one: [yaw the camera faces along, right-drag, wheel
 	# steps (up is positive), camera key held and for how many frames].
@@ -903,6 +936,8 @@ func _a_click_names_what_the_screen_shows() -> String:
 		# Land that has just come into sight finishes appearing.
 		for i in 20:
 			drive.frame()
+		# The walk to the last click has gone on meanwhile and may have found things.
+		var drawn := DrawnHit.new(view)
 		var size: Vector2 = view.get_viewport().get_visible_rect().size
 		var points: Array[Vector2] = []
 		for i in POINTER_GRID.x * POINTER_GRID.y:
@@ -919,6 +954,11 @@ func _a_click_names_what_the_screen_shows() -> String:
 			var shown := DrawnHit.under(view.terrain, view.camera, at)
 			var thing := drawn.thing(view.camera, at)
 			var asked := _click_asks(drive, at)
+			# The compass keeps its clicks from the land behind it; compass_clock_test.gd has its edge.
+			if view.compass.visible and view.compass._has_point(at - view.compass.global_position):
+				if asked != Vector2.INF:
+					return "a click on the compass at %s asked for %s" % [at, asked]
+				continue
 			# Past the edge of the land nothing is drawn.
 			if shown.is_empty() and thing.is_empty():
 				continue
@@ -1004,13 +1044,19 @@ func _footsteps_at_each_rate() -> String:
 		var lengths: Array = RATES[rate]
 		drive.face(Vector2(1, 0) if east else Vector2(-1, 0))
 		east = not east
+		# At its walking speed by then. The count begins with a step just heard, and ends between two.
+		drive.hold(KEY_UP, true)
+		for i in 30:
+			drive.frame()
 		var steps: int = sounds.observe().steps
+		while sounds.observe().steps == steps:
+			drive.frame()
+		steps += 1
 		var tick: int = _port().snapshot.tick
 		var speed := 0.0
 		var frames := 0
 		var spent := 0.0
-		drive.hold(KEY_UP, true)
-		while spent < 1.0:
+		while spent < 1.1:
 			var dt: float = lengths[frames % lengths.size()]
 			drive.frame(dt)
 			spent += dt
@@ -1023,8 +1069,7 @@ func _footsteps_at_each_rate() -> String:
 		var steps_taken: int = sounds.observe().steps - steps
 		if not is_finite(average) or absf(average - 2.4) > 0.1 or steps_taken != 5:
 			return "%s: expected 2.4 m/s and 5 steps, got %.3f and %d" % [rate, average, steps_taken]
-		for i in 15:
-			drive.frame()
+		drive.rest()
 	return _check_drawn()
 
 
@@ -1198,12 +1243,16 @@ func _runs_on_the_real_process_loop() -> String:
 				break
 		if failure != "":
 			break
-		speeds.append(travel.length() / ticks)
+		# Setting out it gains the same speed in every tick.
+		var walked := 0.0
+		for i in ticks:
+			walked += minf((i + 1) * _port().acceleration() / 64.0, 2.4) / 64.0
+		speeds.append(travel.length() / walked)
 	Engine.max_fps = 60
 	if failure != "":
 		return failure
-	if absf(speeds[0] - speeds[1]) > speeds[0] * 0.02:
-		return "the walk covered %.4f m per tick at 30 fps but %.4f at 144 fps" % speeds
+	if speeds.any(func(share: float) -> bool: return absf(share - 1.0) > 0.02):
+		return "of the way its ticks lead the walk covered %.4f at 30 fps and %.4f at 144 fps" % speeds
 	return _check_drawn()
 
 
@@ -1328,12 +1377,13 @@ func _public_sightings() -> String:
 	return DrawnObjects.check(drive.view)
 
 
-## Every visual node is the player's, part of a terrain chunk or a perceived thing. A chunk
-## holds exactly what the look kit makes of the world's terrain, which is the same for land
-## the character has not been to. A thing stands in a known cell that the world reports it
-## in, stays inside the cell and shows its visibility; every known thing has geometry that
-## can actually render; the figure's geometry stays with the player. Known land is read fresh
-## from the world. Only individually checked object visuals can pass as sightings.
+## Every visual node is the player's, part of a terrain chunk, a perceived thing or the shadow
+## of old ground in sight. A chunk holds exactly what the look kit makes of the world's
+## terrain, which is the same for land the character has not been to. A thing stands in a known
+## cell that the world reports it in, stays inside the cell and shows its visibility; every
+## known thing has geometry that can actually render; the figure's geometry stays with the
+## player. Known land is read fresh from the world. Only individually checked object visuals
+## can pass as sightings.
 func _check_drawn() -> String:
 	structural_checks += 1
 	var known: Dictionary = _port().known_land()
@@ -1358,6 +1408,20 @@ func _check_drawn() -> String:
 		if (node as VisualInstance3D).get_world_3d() != view.get_world_3d():
 			isolated_skips += 1
 			continue
+		if node == view.old_ground:
+			var failure := DrawnOldGround.check(view)
+			if failure != "":
+				return failure
+			continue
+		if node == view.holder_ring:
+			if node.visible != (view.pickup.holder != 0):
+				return "a ring lies around nothing, or none around what G would look into"
+			continue
+		if node == view.own_reach:
+			var failure := _covers_known_land(node, known)
+			if failure != "":
+				return failure
+			continue
 		if node == view.player or view.player.is_ancestor_of(node):
 			var failure := _stays_with_player(node, known)
 			if failure != "":
@@ -1372,7 +1436,7 @@ func _check_drawn() -> String:
 		if holder.get_parent() == view.terrain:
 			var failure := _made_of_terrain(holder)
 			if failure == "":
-				failure = _low_rock_is_known(holder, known)
+				failure = _seen_through_is_known(holder, known)
 			if failure != "":
 				return failure
 			continue
@@ -1421,7 +1485,7 @@ func _made_of_terrain(chunk: Node3D) -> String:
 	var bounds: Rect2i = chunk.get_meta("bounds")
 	if not bounds.has_area() or not Rect2i(Vector2i.ZERO, _port().area_size()).encloses(bounds):
 		return "%s covers %s, outside the land" % [chunk.name, bounds]
-	var terrain: Dictionary = _port().terrain(bounds.grow(1))
+	var terrain: Dictionary = _port().terrain(bounds.grow(Kit.HALO))
 	# The kit draws a ground it has no tile for as grass and leaves out a natural thing it has
 	# no model for, without a word; a name it does not know has to fail here instead.
 	for ground: String in terrain.ground_names:
@@ -1431,15 +1495,18 @@ func _made_of_terrain(chunk: Node3D) -> String:
 		if natural not in KIT_NATURAL:
 			return "the terrain of %s names \"%s\" standing on it, which the look kit does not draw" % [bounds, natural]
 	# A perceived entrance is a stair mouth: its ground is left open for the flight. Read from
-	# the world's known land, not from the view.
+	# the world's known land, not from the view. While it dissolves in, that ground is its lid.
 	var mouths := {}
 	var known: Dictionary = _port().known_land()
+	var lid := chunk.name.begins_with("Lid_")
+	if lid and (bounds.size != Vector2i.ONE or known.get(bounds.position, {}).get("feature", "") not in OPEN):
+		return "%s lies where no entrance or shaft is known" % chunk.name
 	for cell: Vector2i in known:
-		if known[cell].feature == "entrance":
-			mouths[cell] = true
+		if known[cell].feature in OPEN and not lid:
+			mouths[cell] = CaveMouth.turf(LandView.variant(cell)) if known[cell].feature == "cave_mouth" else PackedVector2Array()
 	var made: Node3D = Kit.chunk(terrain, bounds, _port().step_size(), mouths)
 	var failure := ""
-	var standing := chunk.get_children().filter(func(node: Node) -> bool: return not node.name.begins_with("Low_") and not node.name.begins_with("Thin_"))
+	var standing := chunk.get_children().filter(func(node: Node) -> bool: return not node.name.begins_with("Thin_") and node.name != &"Water")
 	if made.get_child_count() != standing.size() or not made.transform.is_equal_approx(chunk.transform):
 		failure = "%s is not laid out as the terrain of %s is" % [chunk.name, bounds]
 	for i in made.get_child_count() if failure == "" else 0:
@@ -1461,20 +1528,37 @@ func _made_of_terrain(chunk: Node3D) -> String:
 	return failure
 
 
-## What a chunk draws beside the kit's terrain is rock lowered and trees seen through in front of
-## the player or an opponent: only those, and only where the character has been shown them.
-func _low_rock_is_known(chunk: Node3D, known: Dictionary) -> String:
+## What a chunk draws beside the kit's terrain is trees and rock seen through in front of the player
+## or an opponent: only those, and only where the character has been shown them.
+func _seen_through_is_known(chunk: Node3D, known: Dictionary) -> String:
 	for node: Node3D in chunk.get_children():
-		var thin := node.name.begins_with("Thin_")
-		if not thin and not node.name.begins_with("Low_"):
+		if not node.name.begins_with("Thin_"):
 			continue
 		var cell := Vector2i(floori(node.global_position.x), floori(node.global_position.z))
 		if not known.has(cell):
-			return "what stands at %s is drawn low or seen through but not known" % cell
-		if thin and known[cell].feature != "tree":
-			return "a tree at %s is seen through where %s is known" % [cell, known[cell].feature]
-		if not thin and known[cell].ground != "rock":
-			return "%s at %s is drawn low" % [known[cell].ground, cell]
+			return "what stands at %s is seen through but not known" % cell
+		if known[cell].feature != "tree" and known[cell].ground != "rock":
+			return "something at %s is seen through where %s on %s is known" % [cell, known[cell].feature, known[cell].ground]
+	return ""
+
+
+## How far the steps are heard is told of seen land alone, of all that the world names and no more.
+func _covers_known_land(node: MeshInstance3D, known: Dictionary) -> String:
+	if not node.visible:
+		return ""
+	var named := {}
+	for cell: Vector2 in _port().own_reach().get("cells", []):
+		named[Vector2i(cell)] = true
+	var covered := {}
+	var faces := node.mesh.get_faces()
+	for i in range(0, faces.size(), 3):
+		var middle := (faces[i] + faces[i + 1] + faces[i + 2]) / 3.0
+		covered[Vector2i(floori(middle.x), floori(middle.z))] = true
+	for cell: Vector2i in covered:
+		if not known.has(cell):
+			return "how far a step is heard is drawn at %s, which was never seen" % cell
+	if not named.has_all(covered.keys()) or not covered.has_all(named.keys()) or covered.is_empty():
+		return "how far a step is heard covers %d cells, not the %d named" % [covered.size(), named.size()]
 	return ""
 
 
@@ -1510,7 +1594,7 @@ func _player_on_drawn_ground(known: Dictionary) -> String:
 			return "nothing is drawn under the observed position %s" % observed
 		if absf(ground - observed.y) > 0.001:
 			return "the observed position is at height %.4f but the ground drawn there is at %.4f" % [observed.y, ground]
-	elif known[cell].feature != "entrance":
+	elif known[cell].feature not in ["entrance", "cave_mouth"]:
 		return "the ground of %s is open, but no stair mouth is known there" % cell
 	var feet: Vector3 = drive.view.player.position
 	if Vector2(feet.x - observed.x, feet.z - observed.z).length() > FIGURE_LAG:

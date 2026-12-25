@@ -26,6 +26,7 @@
       },
       "deposit": {
         "seepage": {
+          "leaks": "every_joint",
           "masonry_mottle_millisteps": 650,
           "film_millisteps": 4000,
           "film_fade_millisteps_per_pixel": 120,
@@ -54,6 +55,7 @@
       },
       "deposit": {
         "seepage": {
+          "leaks": "every_joint",
           "masonry_mottle_millisteps": 620,
           "film_millisteps": -6000,
           "film_fade_millisteps_per_pixel": 85,
@@ -139,6 +141,12 @@
       },
       "deposit": {
         "seepage": {
+          "leaks": {
+            "apart": {
+              "least_pixels": 11,
+              "most_pixels": 74
+            }
+          },
           "masonry_mottle_millisteps": 650,
           "film_millisteps": 4000,
           "film_fade_millisteps_per_pixel": 120,
@@ -171,6 +179,12 @@
       },
       "deposit": {
         "seepage": {
+          "leaks": {
+            "apart": {
+              "least_pixels": 56,
+              "most_pixels": 144
+            }
+          },
           "masonry_mottle_millisteps": 620,
           "film_millisteps": -6000,
           "film_fade_millisteps_per_pixel": 85,
@@ -204,6 +218,36 @@
       "deposit": "none"
     }
   ],
+  "cracks": {
+    "seed": 61,
+    "across": 16,
+    "reaches": [
+      {
+        "left_metres": 0,
+        "right_metres": 0
+      },
+      {
+        "left_metres": 0,
+        "right_metres": 1
+      },
+      {
+        "left_metres": 1,
+        "right_metres": 1
+      },
+      {
+        "left_metres": 1,
+        "right_metres": 2
+      },
+      {
+        "left_metres": 2,
+        "right_metres": 2
+      },
+      {
+        "left_metres": 0,
+        "right_metres": 2
+      }
+    ]
+  },
   "places": [
     {
       "id": "ruins",
@@ -252,6 +296,21 @@
     },
     {
       "id": "abandoned_mine",
+      "face": {
+        "folder": "v1",
+        "picture": "tile_bedrock",
+        "wide_metres": 12,
+        "high_metres": 12
+      },
+      "cap": {
+        "folder": "v1",
+        "picture": "tile_bedrock",
+        "wide_metres": 12,
+        "high_metres": 12
+      }
+    },
+    {
+      "id": "rock_cave",
       "face": {
         "folder": "v1",
         "picture": "tile_bedrock",

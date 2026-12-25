@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Houses",
+  "description": "One for each kind, and no other.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/houses.schema.json"
+      ]
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/House"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 1,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "records"
+  ],
+  "$defs": {
+    "Annex": {
+      "description": "A part of its own with a wall between.",
+      "oneOf": [
+        {
+          "description": "In the middle of the front, with the door.",
+          "type": "object",
+          "properties": {
+            "tower": {
+              "$ref": "#/$defs/Tower"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "tower"
+          ]
+        },
+        {
+          "description": "Behind one end, as high as the rest.",
+          "type": "object",
+          "properties": {
+            "wing": {
+              "$ref": "#/$defs/Wing"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "wing"
+          ]
+        }
+      ]
+    },
+    "House": {
+      "type": "object",
+      "properties": {
+        "annex": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Annex"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "back_room_cells": {
+          "description": "How deep the room at the back is. A house too shallow to keep a room in front of it has\nnone.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "maximum": 12,
+          "minimum": 3
+        },
+        "exteriors": {
+          "description": "The uses of `client/exterior/catalog.json` it may look like. One is drawn for each.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$"
+          }
+        },
+        "fire": {
+          "description": "The piece of `client/furniture/catalog.json` that burns under its chimney.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "sizes": {
+          "description": "The main part. One of these is drawn for each.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Size"
+          }
+        },
+        "storeys": {
+          "type": "integer",
+          "maximum": 3,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "exteriors",
+        "sizes",
+        "storeys",
+        "back_room_cells",
+        "annex",
+        "fire"
+      ]
+    },
+    "Kind": {
+      "type": "string",
+      "enum": [
+        "house",
+        "general_store",
+        "tavern_inn",
+        "town_hall",
+        "chapel",
+        "smithy",
+        "storehouse"
+      ]
+    },
+    "Size": {
+      "type": "object",
+      "properties": {
+        "depth_cells": {
+          "type": "integer",
+          "maximum": 16,
+          "minimum": 4
+        },
+        "width_cells": {
+          "description": "Along the street.",
+          "type": "integer",
+          "maximum": 16,
+          "minimum": 4
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "width_cells",
+        "depth_cells"
+      ]
+    },
+    "Tower": {
+      "type": "object",
+      "properties": {
+        "depth_cells": {
+          "type": "integer",
+          "maximum": 12,
+          "minimum": 3
+        },
+        "storeys": {
+          "type": "integer",
+          "maximum": 3,
+          "minimum": 1
+        },
+        "width_cells": {
+          "type": "integer",
+          "maximum": 12,
+          "minimum": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "width_cells",
+        "depth_cells",
+        "storeys"
+      ]
+    },
+    "Wing": {
+      "type": "object",
+      "properties": {
+        "depth_cells": {
+          "type": "integer",
+          "maximum": 12,
+          "minimum": 3
+        },
+        "width_cells": {
+          "type": "integer",
+          "maximum": 12,
+          "minimum": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "width_cells",
+        "depth_cells"
+      ]
+    }
+  }
+}

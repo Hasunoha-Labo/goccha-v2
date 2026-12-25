@@ -69,6 +69,10 @@ pub enum Ground {
     Water,
     Rock,
     Stone,
+    /// Paved for hooves and wheels.
+    Cartway,
+    /// Paved for feet.
+    Footway,
 }
 
 impl Ground {
@@ -80,6 +84,12 @@ impl Ground {
     #[inline]
     pub fn opaque(self) -> bool {
         self == Ground::Rock
+    }
+
+    /// Whether it was laid as a road. A trodden path is none, nor is what lies beside a road.
+    #[inline]
+    pub fn is_road(self) -> bool {
+        matches!(self, Ground::Road | Ground::Cartway)
     }
 }
 
@@ -96,6 +106,14 @@ pub enum Feature {
     /// Rises above everything and is seen from far away.
     Landmark,
     Entrance,
+    /// Stands from the floor to the ceiling.
+    Pillar,
+    /// No floor: the steps of a flight, or the hole above it. One sees across.
+    Opening,
+    /// A hole with a ladder in it, that one climbs out of at the back of a place below.
+    Shaft,
+    /// A hole in the ground that nobody dug, with a small cave below.
+    CaveMouth,
 }
 
 impl Feature {
@@ -103,7 +121,12 @@ impl Feature {
     pub fn blocks_walking(self) -> bool {
         matches!(
             self,
-            Feature::Tree | Feature::House | Feature::Fence | Feature::Landmark
+            Feature::Tree
+                | Feature::House
+                | Feature::Fence
+                | Feature::Landmark
+                | Feature::Pillar
+                | Feature::Opening
         )
     }
 
@@ -114,7 +137,10 @@ impl Feature {
 
     #[inline]
     pub fn opaque(self) -> bool {
-        matches!(self, Feature::Tree | Feature::House | Feature::Landmark)
+        matches!(
+            self,
+            Feature::Tree | Feature::House | Feature::Landmark | Feature::Pillar
+        )
     }
 
     #[inline]
@@ -170,16 +196,18 @@ impl Corners {
 }
 
 /// The grounds by name. The place in this list is what an exported land holds.
-pub const GROUNDS: [(Ground, &str); 6] = [
+pub const GROUNDS: [(Ground, &str); 8] = [
     (Ground::Grass, "grass"),
     (Ground::Road, "road"),
     (Ground::Dirt, "dirt"),
     (Ground::Water, "water"),
     (Ground::Rock, "rock"),
     (Ground::Stone, "stone"),
+    (Ground::Cartway, "cartway"),
+    (Ground::Footway, "footway"),
 ];
 
-/// Bare rock is part of the land and is never painted.
+/// Bare rock is part of the land and is never painted. A town's paving comes with its houses.
 pub(crate) const PAINTED: [(Ground, &str); 5] =
     [GROUNDS[0], GROUNDS[1], GROUNDS[2], GROUNDS[3], GROUNDS[5]];
 

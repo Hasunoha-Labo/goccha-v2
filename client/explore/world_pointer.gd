@@ -42,7 +42,7 @@ func _init(view: Node3D) -> void:
 
 ## {} where the ray meets nothing, otherwise {kind, point} with `point` on the ground in scene
 ## units, and: `id` for a FOE, BODY, ITEM, PERSON, CHEST, SACK or CART, `kind_key` for the creatures, `name`
-## for an ITEM or PERSON, `down` for STAIRS, `cell` for GROUND: that of the ground, or of what
+## for an ITEM or PERSON, `way` for STAIRS, as WorldPort tells kinds of them, `cell` for GROUND: that of the ground, or of what
 ## was met standing on it.
 func at(screen: Vector2) -> Dictionary:
 	var camera: Camera3D = _view.camera
@@ -78,43 +78,62 @@ func ground(screen: Vector2) -> Vector3:
 	return Vector3.INF if land.is_empty() or land.buried else _place(land, from, along)
 
 
+## What of the land is drawn between two points, as `_follow` tells it, or {}.
+func land_between(from: Vector3, to: Vector3) -> Dictionary:
+	return _follow(from, from.direction_to(to), from.distance_to(to))
+
+
 ## The first body along the ray: {along, target}, or {}. The player's own figure counts, since
 ## it covers what is behind it.
 func _first_body(from: Vector3, along: Vector3) -> Dictionary:
 	var best := {}
 	for candidate: Array in _bodies():
-		for part: MeshInstance3D in candidate[0]:
+		for part: MeshInstance3D in _parts(candidate[0]):
 			var met := _met(part, from, along)
 			if met < best.get("along", INF):
 				best = {"along": met, "target": candidate[1]}
 	return best
 
 
-## Every body drawn now as [its mesh parts, the target it names].
+## The body that is drawn now of what the player sees as `id`: {parts, target}, with the target a
+## click on it names, or {}.
+func body_of(id: int) -> Dictionary:
+	for candidate: Array in _bodies():
+		if candidate[1].get("id", 0) == id:
+			return {"parts": _parts(candidate[0]), "target": candidate[1]}
+	return {}
+
+
+## Every body drawn now as [its node, the target it names].
 func _bodies() -> Array[Array]:
 	var port: RefCounted = _view.port
 	var found: Array[Array] = []
 	for row: Dictionary in port.objects.get("combatants", []):
 		var drawn: Node3D = _view.combat.creatures.get(row.observed_id) if row.observed_id > 0 else null
 		if drawn != null:
-			found.append([_parts(drawn), {"kind": BODY if row.phase == "fallen" else FOE,
+			found.append([drawn, {"kind": BODY if row.phase == "fallen" else FOE,
 				"id": row.observed_id, "kind_key": row.kind, "point": port.point(row.position, 0)}])
 	for rows: Array in [[port.objects.items, ITEM], [port.objects.residents, PERSON]]:
 		for row: Dictionary in rows[0]:
 			var marker: Node3D = _view.objects.shown(row.observed_id)
 			if row.visible and marker != null:
-				found.append([_parts(marker), {"kind": rows[1], "id": row.observed_id, "name": row.name,
+				found.append([marker, {"kind": rows[1], "id": row.observed_id, "name": called(rows[1], row),
 					"point": port.point(row.position, 0)}])
 	# None of these moves by itself, so a remembered one that is drawn is as good a target as one in sight.
 	for rows: Array in [["chests", _view.chests, CHEST], ["sacks", _view.sacks, SACK], ["carts", _view.carts, CART]]:
 		for row: Dictionary in port.objects.get(rows[0], []):
 			var holder: Node3D = rows[1].shown(row.observed_id)
 			if holder != null:
-				found.append([_parts(holder), {"kind": rows[2], "id": row.observed_id, "point": port.point(row.position, 0)}])
-	if _view.return_stair() != null:
-		found.append([_parts(_view.return_stair()), _return_stair()])
-	found.append([_parts(_view.player), {"kind": SELF, "point": port.player_point()}])
+				found.append([holder, {"kind": rows[2], "id": row.observed_id, "point": port.point(row.position, 0)}])
+	for way: RefCounted in _view.land.ways():
+		found.append([way.node, _way(way)])
+	found.append([_view.player, {"kind": SELF, "point": port.player_point()}])
 	return found
+
+
+## What a person or a thing on the ground is called: by its name, or from too far to tell, by what it is.
+static func called(kind: StringName, row: Dictionary) -> String:
+	return row.name if row.name != "" else "人" if kind == PERSON else "落ちている品"
 
 
 ## The selection ring lies on the ground around an item and is no part of it.
@@ -171,23 +190,18 @@ static func _met_posed(part: MeshInstance3D, skeleton: Skeleton3D, from: Vector3
 	return nearest
 
 
-## The stairs whose cell is `cell`: an entrance the character knows, or the way back up.
+## The stairs that fill `cell`: an entrance the character knows, or a way off a floor below.
 func _stair_in(cell: Vector2i) -> Dictionary:
 	var port: RefCounted = _view.port
 	for entity: Dictionary in port.snapshot.entities:
 		if entity.kind == "dungeon_entrance" and entity.cell == cell:
-			return {"kind": STAIRS, "down": true, "point": port.point(entity.position, 0)}
-	var back := _return_stair()
-	if not back.is_empty() and Vector2i(floori(back.point.x), floori(back.point.z)) == cell:
-		return back
-	return {}
+			return {"kind": STAIRS, "way": port.way_in(entity), "point": port.point(entity.position, 0)}
+	var way: RefCounted = _view.land.way_in(cell)
+	return {} if way == null else _way(way)
 
 
-func _return_stair() -> Dictionary:
-	var port: RefCounted = _view.port
-	if port.stairs.return_at == null:
-		return {}
-	return {"kind": STAIRS, "down": false, "point": port.point(port.stairs.return_at, 0)}
+func _way(way: RefCounted) -> Dictionary:
+	return {"kind": STAIRS, "way": _view.port.way_kind(way.row), "point": way.place.origin}
 
 
 ## Follows the ray over the land for `reach`: {} when it meets nothing, otherwise {cell: of what

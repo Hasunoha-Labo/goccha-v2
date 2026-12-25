@@ -1,13 +1,18 @@
 extends SceneTree
-## The v1 stairs on the real generated adventure, read from what is drawn. Started exactly as
-## `just run` starts; every state change comes from game input. With --capture, close stills
-## of both flights go to /out.
+## The stairs on the real generated adventure, read from what is drawn: v1's at the entrance, and
+## the longer flight up in the crypt below. Started exactly as `just run` starts; every state
+## change comes from game input. With --capture, close stills of both go to /out. v1's flight up
+## is read in the fixture world's ruin.
 
+const ScriptedWorld := preload("res://explore/tests/scripted_world.gd")
 const Driver := preload("res://explore/tests/driver.gd")
 const CaseRunner := preload("res://explore/tests/case_runner.gd")
+const Look := preload("res://explore/cave/cave_look.gd")
 const DrawnGround := preload("res://explore/tests/drawn_ground.gd")
 const PastCreature := preload("res://explore/tests/past_creature.gd")
 const MotionMeta := preload("res://actor/motion_meta.gd")
+const FixtureRuin := preload("res://explore/tests/fixture_ruin.gd")
+const FlightView := preload("res://explore/flight_view.gd")
 const Figure := preload("res://actor/protagonist_figure.gd")
 const UNIT := GocchaExplore.UNITS_PER_TILE
 ## v1 stairs_down reaches 0.68 m under its frame; stairs_up 1.02 m over its floor.
@@ -17,6 +22,8 @@ const ASIDE := 1.4
 const ZOOM_STEPS := 6
 ## Half the width between the rails or lining of both v1 flights, which run along z.
 const TREAD_HALF := 0.34
+## Every tread of the longer flight is met at least once at this distance [m].
+const FINE := 0.05
 
 var drive: Driver
 var saves := DirAccess.create_temp("stairs_look")
@@ -35,7 +42,7 @@ func _run() -> void:
 	current_scene = view
 	view.set_process(false)
 	drive = Driver.new(self, null, null, view)
-	await CaseRunner.run(self, [_journey, _reloaded_mouth, _unseen_mouth_stays_shut], _finish, func(ran: int) -> String:
+	await CaseRunner.run(self, [_journey, _reloaded_mouth, _unseen_mouth_stays_shut, _in_a_ruin], _finish, func(ran: int) -> String:
 		if OS.get_cmdline_user_args().has("--capture"):
 			print("GOCCHA_EXPLORE_STAIRS_LOOK_TEST_OK")
 		return "explore stairs look: %d cases, %s" % [ran, _summary])
@@ -116,9 +123,9 @@ func _journey() -> String:
 	var failed := PastCreature.walk(drive, Vector2(drive.here().x, marker.z + 4.0))
 	if failed != "":
 		return failed
-	for e: Dictionary in port.snapshot.entities:
-		if e.visible and e.kind == "dungeon_entrance":
-			_gate = Vector2(e.position) / UNIT
+	var seen := Driver.nearest_gate(port)
+	if not seen.is_empty():
+		_gate = Vector2(seen.position) / UNIT
 	if not _gate.is_finite():
 		return "no entrance seen"
 	var cell := Vector2i(_gate.floor())
@@ -153,16 +160,14 @@ func _journey() -> String:
 		return "did not descend"
 	var landing := Vector2(port.stairs.return_at) / UNIT
 	drive.frame()
-	failed = _on_return_flight()
-	if failed == "":
-		failed = _between_rails(landing.floor() + Vector2.ONE * 0.5, "landing")
+	failed = _before_the_flight_up()
 	if failed != "":
 		return failed
 	if _open_cells(view) != 0:
 		return "the basement keeps ground open from the surface"
 	failed = await _reload()
 	if failed == "":
-		failed = _on_return_flight()
+		failed = _before_the_flight_up()
 	if failed != "":
 		return "read back below: " + failed
 	view = drive.view
@@ -229,11 +234,62 @@ func _down_the_flight(cell: Vector2i) -> String:
 	return ""
 
 
+## In the crypt the figure stands on the floor where it came down, and the flight up is drawn
+## whole from the edge of that cell on: a tread for every step up to where the walls are cut.
+func _before_the_flight_up() -> String:
+	var view := drive.view
+	var ways: Array = view.land.ways().filter(func(way: RefCounted) -> bool: return way.row.leads == "up")
+	if ways.size() != 1 or not FlightView.is_flight(ways[0].row):
+		return "%d flights up are drawn on arrival" % ways.size()
+	var way: RefCounted = ways[0]
+	var feet: Vector3 = view.player.position
+	var ground := DrawnGround.height(view.terrain, feet)
+	if Vector2i(floori(feet.x), floori(feet.z)) != way.cell or absf(ground - feet.y) > 0.002:
+		return "below, the feet are at %s, the floor drawn there at %.3f" % [feet, ground]
+	var faces := DrawnGround.upward_faces(way.node.get_child(0))
+	var along := Vector2(way.row.towards)
+	var middle := Vector2(way.cell) + Vector2.ONE * 0.5
+	if not DrawnGround.heights_under(faces, middle + along * 0.4).is_empty():
+		return "the flight up starts inside the cell one stands in"
+	var last := ground
+	var treads := 0
+	for i in range(1, int(way.row.cells / FINE)):
+		var heights := DrawnGround.heights_under(faces, middle + along * (0.5 + i * FINE))
+		var top: float = heights.max() if not heights.is_empty() else -INF
+		if top < last - 0.001 or top > last + FlightView.RISER + 0.001:
+			return "the flight up goes from %.3f to %.3f m at %.2f m along it" % [last, top, i * FINE]
+		treads += int(top > last + 0.001)
+		last = top
+	if absf(last - ground - Look.HEIGHT) > 0.001:
+		return "the flight up ends at %.3f m, the walls at %.3f" % [last - ground, Look.HEIGHT]
+	_summary += ", %d treads up in the crypt" % treads
+	return ""
+
+
+## The one-cell flight up below a dungeon of one floor, on arrival and read back.
+func _in_a_ruin() -> String:
+	await drive.dispose()
+	drive = FixtureRuin.open(self, saves.get_current_dir().path_join("ruin"))
+	drive.frame()
+	var failed := FixtureRuin.reach(drive)
+	if failed != "":
+		return failed
+	_stairs(62)
+	drive.frame()
+	if drive.view.port.stairs.return_at == null:
+		return "did not descend into the ruin"
+	var landing := Vector2(drive.view.port.stairs.return_at) / UNIT
+	failed = _on_return_flight()
+	if failed == "":
+		failed = _between_rails(landing.floor() + Vector2.ONE * 0.5, "landing")
+	return failed
+
+
 ## Below, the return flight is v1's stairs_up with its textured stone, and the figure stands on
 ## one of its treads, not in it.
 func _on_return_flight() -> String:
 	var view := drive.view
-	var flight := view.get_node_or_null("ReturnStair/Flight") as MeshInstance3D
+	var flight := view.land.get_node_or_null("ReturnStair/Flight") as MeshInstance3D
 	if flight == null:
 		return "no return flight"
 	var box := flight.get_aabb()
@@ -345,20 +401,25 @@ func _reload() -> String:
 	return ""
 
 
-## A fresh game on the same world has not seen the entrance: its ground is drawn whole.
+## An entrance too far off to be noticed: its ground is drawn whole until it is seen.
 func _unseen_mouth_stays_shut() -> String:
 	await drive.dispose()
-	drive = null
-	var view: Node3D = load(Driver.SCENE).instantiate()
-	root.add_child(view)
-	view.set_process(false)
-	drive = Driver.new(self, null, null, view)
+	var cells := ScriptedWorld.meadow(Vector2i(40, 40))
+	var cell := Vector2i(12, 12)
+	cells[cell].feature = "entrance"
+	var world := ScriptedWorld.new(cells, Vector2(30.5, 30.5))
+	drive = Driver.new(self, world)
 	drive.frame()
-	var cell := Vector2i(_gate.floor())
-	if view.port.known_land().has(cell) and view.port.known_land()[cell].feature == "entrance":
-		return "a fresh game already knows the entrance"
+	var view: Node3D = drive.view
+	if view.port.known_land().has(cell):
+		return "the entrance is known from the start"
 	if DrawnGround.chunk_over(view.terrain, cell) == null:
 		return "the ground at the unseen entrance %s is not drawn to check" % cell
 	if DrawnGround.open(view, cell) or view.land.get_node_or_null("Cell_%d_%d" % [cell.x, cell.y]):
 		return "the unseen entrance at %s shows through the ground" % cell
+	world.warp(Vector2(12.5, 16.5))
+	for i in 4:
+		drive.frame(0.5)
+	if not DrawnGround.open(view, cell):
+		return "the entrance at %s stays shut once seen" % cell
 	return ""

@@ -130,9 +130,10 @@ func _title() -> String:
 	await _tap(KEY_ESCAPE)
 	if root.gui_get_focus_owner().name != "New":
 		return "Esc does not go back"
-	# As it will be once there is a screen behind it (#285).
-	current_scene._put("", [["Resume", "つづきから", print], ["New", "ニューゲーム", print],
-			["Settings", "設定", print], ["Quit", "ゲームを終了する", print]])
+	await _tap(KEY_DOWN)
+	await _tap(KEY_ENTER)
+	if not current_scene.settings.visible:
+		return "the settings did not open"
 	await _still("1f_with_settings")
 	return ""
 

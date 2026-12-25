@@ -9,11 +9,15 @@ use super::identity::PersistentId;
 use super::protocol::target_cell;
 use super::{CarriedItem, ObservedId, PickupRefusal, UNITS_PER_TILE};
 use goccha_definitions::content::Rules;
-use goccha_items::{Item, Slot};
+use goccha_items::Item;
 use std::{collections::BTreeMap, sync::Arc};
 
 pub(super) mod caravan;
 use caravan::{Caravan, Range};
+mod worth;
+#[cfg(test)]
+pub(super) use worth::STRIKE;
+use worth::{WHOLE, Worth, Worths, worths};
 
 /// v1 traded with a neighbour, diagonals included, which are 1.41 tiles away.
 pub const TRADE_REACH: i32 = UNITS_PER_TILE * 3 / 2;
@@ -61,38 +65,22 @@ pub(super) struct Prices {
     /// By the public key of the type. `None` for what no shop deals in.
     worths: BTreeMap<String, Option<u64>>,
     /// No shop deals in an identified piece of any other material.
-    materials: BTreeMap<String, Factors>,
-}
-
-/// In thousandths of what the same piece of iron is worth.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Factors {
-    weapon: u64,
-    armor: u64,
+    gear: Worths,
 }
 
 impl Prices {
     pub(super) fn new(content: &Rules) -> Self {
         let prices = content.prices();
-        let items = prices.items.iter().map(|w| (&w.item, w.worth_money));
-        let finds = prices.finds.iter().map(|w| (&w.find, w.worth_money));
-        let worths = items.chain(finds);
-        let materials = prices.materials.iter().map(|w| {
-            let factors = Factors {
-                weapon: w.weapon_permille.get().into(),
-                armor: w.armor_permille.get().into(),
-            };
-            (w.material.to_string(), factors)
-        });
+        let money = prices.items.iter().map(|w| (&w.item, w.worth_money));
         Self {
             asks: prices.shop_asks_permille.get().into(),
             pays: prices.shop_pays_permille.get().into(),
             unidentified: prices.unidentified_permille.get().into(),
             worn_out: prices.worn_out_permille.get().into(),
-            worths: worths
+            worths: money
                 .map(|(key, money)| (key.to_string(), money.map(|money| money.get().into())))
                 .collect(),
-            materials: materials.collect(),
+            gear: worths(content),
         }
     }
 
@@ -108,15 +96,26 @@ impl Prices {
         Some(match item.source() {
             None => worth,
             Some(_) if !known => worth * self.unidentified / 1000,
-            Some(gear) => {
-                let own = self.materials.get(&gear.material)?;
-                let permille = match item.slot()? {
-                    Slot::Hand => own.weapon,
-                    Slot::Body | Slot::Head => own.armor,
-                };
-                self.worn(worth * permille / 1000, item)
+            Some(_) => {
+                let whole = worth * self.gear(item)?.in_all + WHOLE / 2;
+                self.worn(whole / WHOLE, item)
             }
         })
+    }
+
+    fn gear(&self, item: &Item) -> Option<Worth> {
+        let source = item.source()?;
+        self.gear
+            .get(&source.equipment)?
+            .get(&source.material)
+            .copied()
+    }
+
+    /// What a piece whose material is known is good for, whatever its state and its type is worth.
+    /// More is better, also between a weapon and an armor. `None` for what is of no material or has
+    /// no price.
+    pub(super) fn merit(&self, item: &Item) -> Option<u64> {
+        Some(self.gear(item)?.of_use)
     }
 
     /// What is left of the `worth` of a whole piece: all of it, down to `worn_out` with no
@@ -126,7 +125,7 @@ impl Prices {
         let Some(gauge) = item.gauge() else {
             return worth;
         };
-        let (left, whole) = (u64::from(gauge.points), u64::from(gauge.max));
+        let (left, whole) = (u64::from(gauge.left), u64::from(gauge.whole));
         let share = self.worn_out * whole + (1000 - self.worn_out) * left;
         (worth * share).div_ceil(1000 * whole)
     }

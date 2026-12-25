@@ -1,0 +1,615 @@
+{
+  "schema": 3,
+  "asset_id": "steppe_harpy",
+  "glb_file": "steppe_harpy_anim.glb",
+  "drawn_by": [
+    "tools/art/creatures/harpy.py",
+    "tools/art/creatures/harpy_moves.py",
+    "tools/art/creatures/beat.py"
+  ],
+  "axes": "godot: +x left, +y up, +z ahead",
+  "fps": 30,
+  "bone_count": 32,
+  "bones": {
+    "root": {
+      "parent": null,
+      "godot_head_m": [
+        0.0,
+        0.625,
+        0.0
+      ]
+    },
+    "neck": {
+      "parent": "root",
+      "godot_head_m": [
+        0.0,
+        0.78125,
+        0.21875
+      ]
+    },
+    "head": {
+      "parent": "neck",
+      "godot_head_m": [
+        0.0,
+        0.96875,
+        0.28125
+      ]
+    },
+    "jaw": {
+      "parent": "head",
+      "godot_head_m": [
+        0.0,
+        0.98438,
+        0.34375
+      ]
+    },
+    "crest": {
+      "parent": "head",
+      "godot_head_m": [
+        0.0,
+        1.0625,
+        0.20312
+      ]
+    },
+    "tail": {
+      "parent": "root",
+      "godot_head_m": [
+        0.0,
+        0.625,
+        -0.21875
+      ]
+    },
+    "arm_l": {
+      "parent": "root",
+      "godot_head_m": [
+        0.1875,
+        0.75,
+        0.1875
+      ]
+    },
+    "arm_r": {
+      "parent": "root",
+      "godot_head_m": [
+        -0.1875,
+        0.75,
+        0.1875
+      ]
+    },
+    "fore_l": {
+      "parent": "arm_l",
+      "godot_head_m": [
+        0.20312,
+        0.73438,
+        0.0
+      ]
+    },
+    "fore_r": {
+      "parent": "arm_r",
+      "godot_head_m": [
+        -0.20312,
+        0.73438,
+        0.0
+      ]
+    },
+    "tert_l": {
+      "parent": "arm_l",
+      "godot_head_m": [
+        0.20312,
+        0.625,
+        0.10938
+      ]
+    },
+    "tert_r": {
+      "parent": "arm_r",
+      "godot_head_m": [
+        -0.20312,
+        0.625,
+        0.10938
+      ]
+    },
+    "sec_l": {
+      "parent": "fore_l",
+      "godot_head_m": [
+        0.20312,
+        0.625,
+        -0.125
+      ]
+    },
+    "sec_r": {
+      "parent": "fore_r",
+      "godot_head_m": [
+        -0.20312,
+        0.625,
+        -0.125
+      ]
+    },
+    "hand_l": {
+      "parent": "fore_l",
+      "godot_head_m": [
+        0.21875,
+        0.78125,
+        0.15625
+      ]
+    },
+    "hand_r": {
+      "parent": "fore_r",
+      "godot_head_m": [
+        -0.21875,
+        0.78125,
+        0.15625
+      ]
+    },
+    "inner_l": {
+      "parent": "hand_l",
+      "godot_head_m": [
+        0.23438,
+        0.78125,
+        -0.0625
+      ]
+    },
+    "inner_r": {
+      "parent": "hand_r",
+      "godot_head_m": [
+        -0.23438,
+        0.78125,
+        -0.0625
+      ]
+    },
+    "outer_l": {
+      "parent": "inner_l",
+      "godot_head_m": [
+        0.23438,
+        0.75,
+        -0.25
+      ]
+    },
+    "outer_r": {
+      "parent": "inner_r",
+      "godot_head_m": [
+        -0.23438,
+        0.75,
+        -0.25
+      ]
+    },
+    "thigh_l": {
+      "parent": "root",
+      "godot_head_m": [
+        0.09375,
+        0.57812,
+        0.0
+      ]
+    },
+    "thigh_r": {
+      "parent": "root",
+      "godot_head_m": [
+        -0.09375,
+        0.57812,
+        0.0
+      ]
+    },
+    "shin_l": {
+      "parent": "thigh_l",
+      "godot_head_m": [
+        0.09375,
+        0.34375,
+        -0.09375
+      ]
+    },
+    "shin_r": {
+      "parent": "thigh_r",
+      "godot_head_m": [
+        -0.09375,
+        0.34375,
+        -0.09375
+      ]
+    },
+    "foot_l": {
+      "parent": "shin_l",
+      "godot_head_m": [
+        0.09375,
+        0.0625,
+        -0.03125
+      ]
+    },
+    "foot_r": {
+      "parent": "shin_r",
+      "godot_head_m": [
+        -0.09375,
+        0.0625,
+        -0.03125
+      ]
+    },
+    "toe_l": {
+      "parent": "foot_l",
+      "godot_head_m": [
+        0.125,
+        0.01562,
+        0.0
+      ]
+    },
+    "toe_r": {
+      "parent": "foot_r",
+      "godot_head_m": [
+        -0.125,
+        0.01562,
+        0.0
+      ]
+    },
+    "spur_l": {
+      "parent": "foot_l",
+      "godot_head_m": [
+        0.125,
+        0.01562,
+        -0.09375
+      ]
+    },
+    "spur_r": {
+      "parent": "foot_r",
+      "godot_head_m": [
+        -0.125,
+        0.01562,
+        -0.09375
+      ]
+    },
+    "ko_eyes": {
+      "parent": "head",
+      "godot_head_m": [
+        0.0,
+        1.0625,
+        0.25
+      ]
+    },
+    "eyelids": {
+      "parent": "head",
+      "godot_head_m": [
+        0.0,
+        1.09395,
+        0.25
+      ]
+    }
+  },
+  "ranges_deg": {
+    "neck": [
+      [
+        -25.0,
+        30.0
+      ],
+      [
+        -10.0,
+        10.0
+      ],
+      [
+        -30.0,
+        30.0
+      ]
+    ],
+    "head": [
+      [
+        -25.0,
+        30.0
+      ],
+      [
+        -15.0,
+        15.0
+      ],
+      [
+        -45.0,
+        45.0
+      ]
+    ],
+    "jaw": [
+      [
+        0.0,
+        20.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "tail": [
+      [
+        -25.0,
+        25.0
+      ],
+      [
+        -15.0,
+        15.0
+      ],
+      [
+        -15.0,
+        15.0
+      ]
+    ],
+    "thigh_l": [
+      [
+        -80.0,
+        35.0
+      ],
+      [
+        -12.0,
+        12.0
+      ],
+      [
+        -12.0,
+        12.0
+      ]
+    ],
+    "shin_l": [
+      [
+        -60.0,
+        60.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "foot_l": [
+      [
+        -45.0,
+        45.0
+      ],
+      [
+        -8.0,
+        8.0
+      ],
+      [
+        -8.0,
+        8.0
+      ]
+    ],
+    "toe_l": [
+      [
+        -28.0,
+        40.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "spur_l": [
+      [
+        -40.0,
+        25.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "thigh_r": [
+      [
+        -80.0,
+        35.0
+      ],
+      [
+        -12.0,
+        12.0
+      ],
+      [
+        -12.0,
+        12.0
+      ]
+    ],
+    "shin_r": [
+      [
+        -60.0,
+        60.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "foot_r": [
+      [
+        -45.0,
+        45.0
+      ],
+      [
+        -8.0,
+        8.0
+      ],
+      [
+        -8.0,
+        8.0
+      ]
+    ],
+    "toe_r": [
+      [
+        -28.0,
+        40.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "spur_r": [
+      [
+        -40.0,
+        25.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "crest": [
+      [
+        -35.0,
+        30.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ]
+  },
+  "runtime_sockets": {},
+  "vfx_sockets": {
+    "strike": {
+      "bone": "toe_r",
+      "godot_position": [
+        0.0,
+        0.0,
+        0.20312
+      ],
+      "godot_quat_xyzw": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  },
+  "actions": {
+    "Idle_Watch": {
+      "frames": 270,
+      "duration_sec": 9.0,
+      "grounded": true,
+      "loop": true,
+      "play_range": [
+        0,
+        269
+      ],
+      "elevation_mode": "ground",
+      "events": {}
+    },
+    "Walk_Strider": {
+      "frames": 56,
+      "duration_sec": 1.866667,
+      "grounded": true,
+      "loop": true,
+      "play_range": [
+        0,
+        55
+      ],
+      "elevation_mode": "ground",
+      "events": {},
+      "stride_cycles": 2,
+      "locomotion": {
+        "per_limb_peak_cm": {
+          "foot_l": 10.03,
+          "foot_r": 10.13
+        },
+        "cycle_distances_m": [
+          0.72,
+          0.72
+        ]
+      }
+    },
+    "Run_Chase": {
+      "frames": 36,
+      "duration_sec": 1.2,
+      "grounded": true,
+      "loop": true,
+      "play_range": [
+        0,
+        35
+      ],
+      "elevation_mode": "ground",
+      "events": {},
+      "stride_cycles": 2,
+      "locomotion": {
+        "per_limb_peak_cm": {
+          "foot_l": 11.69,
+          "foot_r": 11.61
+        },
+        "cycle_distances_m": [
+          1.04,
+          1.04
+        ]
+      }
+    },
+    "Alert_Notice": {
+      "frames": 44,
+      "duration_sec": 1.466667,
+      "grounded": true,
+      "loop": false,
+      "play_range": [
+        0,
+        44
+      ],
+      "elevation_mode": "ground",
+      "events": {}
+    },
+    "Attack_StompKick": {
+      "frames": 60,
+      "duration_sec": 2.0,
+      "grounded": true,
+      "loop": false,
+      "play_range": [
+        0,
+        60
+      ],
+      "elevation_mode": "ground",
+      "events": {
+        "telegraph_hold": {
+          "frame": 20
+        },
+        "emit_start": {
+          "frame": 24
+        },
+        "contact": {
+          "frame": 28
+        },
+        "emit_stop": {
+          "frame": 33
+        }
+      },
+      "contact_part": "toe_r",
+      "contact_at_m": [
+        0.02863,
+        0.29749,
+        0.56957
+      ]
+    },
+    "Death_Collapse": {
+      "frames": 48,
+      "duration_sec": 1.6,
+      "grounded": true,
+      "loop": false,
+      "play_range": [
+        0,
+        48
+      ],
+      "elevation_mode": "ground",
+      "events": {}
+    }
+  }
+}

@@ -16,7 +16,7 @@ func _run() -> void:
 ## In the cell of ROOM farthest that way, its back to a wall.
 func _chest(way: Vector2, visible := true) -> Dictionary:
 	return {"observed_id": CHEST, "position": Vector2i((MIDDLE + way * 2.0) * UNIT), "heading": 0.0 if way.y < 0.0 else PI,
-		"opened": false, "visible": visible, "last_seen_tick": 0}
+		"opened": false, "blocks": true, "visible": visible, "last_seen_tick": 0}
 
 
 func _towards_camera() -> Vector2:

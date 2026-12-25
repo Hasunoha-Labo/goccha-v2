@@ -4,6 +4,7 @@ extends RefCounted
 ## made from the meshes themselves and sharing nothing with the pointer's own search.
 
 const Kit := preload("res://explore/v1_look/kit.gd")
+const OwnLook := preload("res://explore/see_through/own_look.gd")
 const DrawnGround := preload("res://explore/tests/drawn_ground.gd")
 const DrawnCave := preload("res://explore/tests/drawn_cave.gd")
 ## How far the ray is followed [m], and in what steps the cells under it are gathered [m].
@@ -54,7 +55,9 @@ const UNSURE := 0.01
 
 func _init(view: Node3D) -> void:
 	for node: MeshInstance3D in view.land.get_children():
-		_add(node.mesh, node.global_transform, node.get_meta("cell"))
+		var cell: Vector2i = node.get_meta("cell")
+		var foot := _foot_mesh(node, cell)
+		_add(foot if foot else node.mesh, node.global_transform, cell)
 	if view.terrain.cave != null:
 		_veil = DrawnCave.veil_of(view)
 		var walls := DrawnCave.read(view)
@@ -76,16 +79,23 @@ func _init(view: Node3D) -> void:
 				var p: Vector2i = cell - data.origin
 				var i: int = p.y * data.size.x + p.x
 				if data.natural[i] != 0 or data.ground_names[data.ground[i]] == "rock":
-					# Rock in front of a fight is taken out of its batch and drawn as its foot.
-					var low := chunk.get_node_or_null("Low_%d_%d/Foot" % [cell.x, cell.y]) as MeshInstance3D
-					# So is a tree, whose upper part shows less than half once it has stopped going.
-					var thin := chunk.get_node_or_null("Thin_%d_%d" % [cell.x, cell.y])
-					var cut: MeshInstance3D = thin.get_node("Foot") if thin and not thin.get_node("Leaving").visible else null
-					_add(low.mesh if low and data.natural[i] == 0 else cut.mesh if cut and data.natural[i] != 0 else mesh, pose, cell)
+					var foot := _foot_mesh(chunk, cell)
+					_add(foot if foot else mesh, pose, cell)
+
+
+## What is solid of the thing in `cell` that is seen through, or null: its upper part shows less than
+## half once it has stopped going.
+static func _foot_mesh(holder: Node3D, cell: Vector2i) -> Mesh:
+	var thin := holder.get_node_or_null("Thin_%d_%d" % [cell.x, cell.y])
+	if thin == null or thin.get_node("Leaving").visible:
+		return null
+	var foot := thin.get_node("Foot")
+	return foot.multimesh.mesh if foot is MultiMeshInstance3D and foot.multimesh != null else (foot as MeshInstance3D).mesh
 
 
 func _add(mesh: Mesh, pose: Transform3D, cell: Vector2i) -> void:
-	_models.append({"bounds": pose * mesh.get_aabb(), "faces": pose * mesh.get_faces(), "cell": cell})
+	var sheets := mesh.get_surface_count() > 0 and OwnLook.is_of_sheets(mesh.surface_get_material(0))
+	_models.append({"bounds": pose * mesh.get_aabb(), "faces": pose * mesh.get_faces(), "cell": cell, "sheets": sheets})
 
 
 static func _around(faces: PackedVector3Array) -> AABB:
@@ -106,7 +116,7 @@ func thing(camera: Camera3D, screen: Vector2, from_eye := false) -> Dictionary:
 		var bounds: AABB = model.bounds
 		if not bounds.has_point(from) and bounds.intersects_ray(from, along) == null:
 			continue
-		var point := first_face(model.faces, from, along)
+		var point := first_face(model.faces, from, along, model.get("sheets", false))
 		# The upper part of a wall that is low shows only towards one that stands.
 		if model.get("upper", false) and point.is_finite():
 			var shows := DrawnCave.shows(_veil, model.cell, point)
@@ -119,13 +129,13 @@ func thing(camera: Camera3D, screen: Vector2, from_eye := false) -> Dictionary:
 	return best
 
 
-static func first_face(faces: PackedVector3Array, from: Vector3, along: Vector3) -> Vector3:
+static func first_face(faces: PackedVector3Array, from: Vector3, along: Vector3, sheets := false) -> Vector3:
 	var nearest := Vector3.INF
 	for i in range(0, faces.size(), 3):
 		var a := faces[i]
 		var b := faces[i + 1]
 		var c := faces[i + 2]
-		if (b - a).cross(c - a).dot(along) <= 0.0:
+		if not sheets and (b - a).cross(c - a).dot(along) <= 0.0:
 			continue
 		var hit: Variant = Geometry3D.ray_intersects_triangle(from, along, a, b, c)
 		if hit != null and from.distance_squared_to(hit) < from.distance_squared_to(nearest):

@@ -5,6 +5,8 @@ use super::area::{Cell, MILLIMETRES_PER_TILE, Pos, UNITS_PER_TILE};
 use super::time::TICKS_PER_SECOND;
 
 mod contact;
+pub(super) use contact::squeezes;
+pub(super) mod turn;
 
 /// Length of a full-speed `MoveIntent`.
 pub const MOVE_FULL: i32 = 1000;
@@ -102,8 +104,89 @@ pub(super) fn shown(at: Exact) -> Pos {
     }
 }
 
+/// What the body set out to do in a tick, and what it did of it. The two differ where something
+/// was in its way.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Gone {
+    tried: Exact,
+    done: Exact,
+}
+
+impl Gone {
+    /// One that stands against something has gone nowhere: how it came there neither turns its
+    /// next step aside nor makes it leap once that gives way.
+    pub(super) fn new(tried: Exact, done: Exact) -> Self {
+        let length = |v: Exact| length_up(v.0, v.1);
+        if length(done) * 256 < length(tried) {
+            return Self::default();
+        }
+        Self { tried, done }
+    }
+
+    /// What it carries on with once told to stop.
+    pub(super) fn momentum(self) -> Exact {
+        self.done
+    }
+
+    /// How far it tried to go along `way` where something held it back. The way to a goal turns a
+    /// little with every step round a body.
+    fn held(self, way: Exact) -> Option<u128> {
+        let (dot, cross) = turn(self.tried, way);
+        (self.tried != self.done && dot > 0 && cross.abs() * 20 <= dot)
+            .then(|| length_up(self.tried.0, self.tried.1))
+    }
+
+    /// How long the next step along `way` may be, its speed growing by `rate`. Held back on that
+    /// way before, a body goes on as it did there: what it loses against a wall costs no time.
+    fn quickened(self, way: Exact, rate: u128) -> u128 {
+        let done = length_up(self.done.0, self.done.1);
+        match self.held(way) {
+            None => done + rate,
+            Some(tried) => tried + rate * tried / done,
+        }
+    }
+
+    /// The next step of a body that is to go `wanted` in every tick.
+    pub(super) fn steered(self, wanted: Exact, rate: u128) -> Exact {
+        if self.held(wanted).is_some() {
+            return towards((0, 0), wanted, self.quickened(wanted, rate)).0;
+        }
+        let gap = (wanted.0 - self.done.0, wanted.1 - self.done.1);
+        let lost = (self.tried.0 - self.done.0, self.tried.1 - self.done.1);
+        let (into, _) = turn(lost, gap);
+        if into <= 0 {
+            return towards(self.done, gap, rate).0;
+        }
+        // Pushing on against what held it back takes nothing from how fast it changes its way
+        // along that.
+        let part = |g: i64| (i128::from(g) * into / turn(lost, lost).0) as i64;
+        let into = (part(lost.0), part(lost.1));
+        let by = towards(self.done, (gap.0 - into.0, gap.1 - into.1), rate).0;
+        let by = towards(by, into, rate).0;
+        let most = length_up(wanted.0, wanted.1).max(length_up(self.done.0, self.done.1));
+        towards((0, 0), by, most).0
+    }
+
+    /// The next step along a route with `left` to go: it slows by `rate` in time to come to rest
+    /// at the end, and harder only where that is too near for it.
+    pub(super) fn braked(self, way: Exact, left: u128, rate: u128) -> u128 {
+        let quickest = self.quickened(way, rate);
+        let now = quickest.saturating_sub(rate);
+        let brake = rate.max(now * now / (2 * left + now).max(1));
+        // The step v with v + (v - brake) + (v - 2 * brake) + ... = left, `more` of them after it.
+        let more = ((8 * left / brake + 1).isqrt() - 1) / 2;
+        quickest.min((left + brake * more * (more + 1) / 2).div_ceil(more + 1))
+    }
+}
+
+/// How far `b` points along `a` and how far aside, both times their lengths.
+pub(super) fn turn(a: Exact, b: Exact) -> (i128, i128) {
+    let [ax, ay, bx, by] = [a.0, a.1, b.0, b.1].map(i128::from);
+    (ax * bx + ay * by, ax * by - ay * bx)
+}
+
 /// The length of `(x, y)` rounded up.
-fn length_up(x: i64, y: i64) -> u128 {
+pub(super) fn length_up(x: i64, y: i64) -> u128 {
     let squared = u128::from(x.unsigned_abs()).pow(2) + u128::from(y.unsigned_abs()).pow(2);
     let root = squared.isqrt();
     root + u128::from(root * root < squared)
@@ -406,7 +489,10 @@ mod tests {
         let gate = [(-1, 0), (1, 0)];
         let solids: [&[(i32, i32)]; 5] = [&lone, &wall, &nook, &diagonal, &gate];
         let (mut faces, mut wedged, mut rounded) = (0, 0, 0);
-        for solid in solids {
+        // At walking speed at once, and speeding up to it over 0.4 s: a body
+        // that sets out takes far shorter steps.
+        let rates = [2000 * 128, 1000 * 5];
+        for (solid, rate) in solids.into_iter().flat_map(|s| rates.map(|r| (s, r))) {
             let ground = Collision {
                 radius: BODY_RADIUS_UNITS,
                 walkable: |c: Cell| !solid.contains(&(c.x, c.y)),
@@ -431,15 +517,20 @@ mod tests {
                     if !ground.clear(at, at) {
                         continue;
                     }
-                    let case = format!("{solid:?} from {start:?} holding {intent:?}");
+                    let case = format!("{solid:?} from {start:?} holding {intent:?} by {rate}");
                     let (mut touched, mut settled) = (false, true);
                     let mut then = start;
+                    let mut gone = Gone::default();
                     for tick in 0..300 {
                         if tick == 240 {
                             then = shown(at);
                         }
+                        let wanted = by;
+                        let by = gone.steered(wanted, (pace * rate / 128) as u128);
+                        assert!(length(by) <= length(wanted).max(1), "{case}: too fast");
                         let to = ground.walk(at, by);
                         assert_eq!(to, ground.walk(at, by), "{case}");
+                        gone = Gone::new(by, (to.0 - at.0, to.1 - at.1));
                         assert!(ground.clear(at, to), "{case}: through a solid");
                         if let Some(slid) = ground.slide(at, by) {
                             let step = (slid.0 - at.0, slid.1 - at.1);

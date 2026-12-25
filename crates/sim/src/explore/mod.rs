@@ -40,6 +40,7 @@ macro_rules! vec {
     ($($items:tt)*) => { std::vec![$($items)*] };
 }
 
+mod ability;
 mod area;
 mod cart;
 mod chest;
@@ -48,13 +49,17 @@ mod dungeon;
 mod ecs;
 mod edited_map;
 pub mod fixture;
+pub mod house;
 mod identity;
 mod knowledge;
+pub mod manner;
 mod motion;
+mod noticing;
 mod observation;
 mod sack;
 mod spatial;
 mod surface;
+mod thing;
 mod time;
 mod trade;
 mod travel;
@@ -66,8 +71,11 @@ mod protocol;
 mod residents;
 mod step;
 
+pub use ability::Able;
 pub use content::{catalog, departure, supply_name};
+pub use dungeon::{Dungeons, Masonry, Steps, Stone};
 pub use edited_map::{MapRefusal, map_land};
+pub use goccha_deeds as deeds;
 pub use goccha_definitions as definitions;
 pub use goccha_definitions::content::{Change, Content, Kind, Rules};
 pub use goccha_definitions::{Fault, Refusal, look::Looks, resident, taking::Taking};
@@ -76,12 +84,18 @@ pub use goccha_vitals::{Load as BurdenTier, Tier as HungerTier};
 pub use protocol::{
     BagAction, BagRefusal, BagView, CarriedItem, CartView, ChestView, Condition, Durability,
     GearStats, ItemAction, ItemView, LootAction, LootItem, LootRefusal, LootVerb, LootView,
-    Objects, ObservedId, PickupRefusal, Query, ResidentView, SackView, target_cell,
+    Objects, ObservedId, PickupRefusal, Query, ResidentView, SackView, Slot, SourceView,
+    target_cell,
 };
+pub use residents::{Calling, PersonLook};
 pub use step::DefinitionError;
+pub use thing::ThingView;
 pub use trade::{TRADE_REACH, Terms, TradeAction, TradeRefusal, TradeRow, TradeView};
-pub use world::combat::{CombatantKind, CombatantView, Cue, Phase, Tell};
+pub use world::combat::{CombatantKind, CombatantView, Cue, Phase, Pose, Tell};
+pub use world::person::PersonView;
 pub use world::rescue::{Defeat, FallCause, Refuge, RescueRefusal};
+pub use world::sound::Reach;
+pub use world::under_way::{Given, UnderWay};
 pub use world::vitals::VitalsView;
 #[cfg(any(test, feature = "audit"))]
 pub use {
@@ -97,16 +111,19 @@ pub use area::{
 pub use knowledge::appraisal;
 pub use knowledge::{EntityView, FAR_SIGHT_RADIUS, LandView, SIGHT_RADIUS};
 pub use motion::{BODY_RADIUS_UNITS, MOVE_FULL, MoveIntent, Velocity};
+pub use noticing::sizes as noticed_sizes;
 pub use surface::{
-    BuildingRole, Chain, Climate, Crossing, EntranceKind, Livelihood, RegionError, RegionInput,
-    Resource, Settlement, SiteRole, SurfaceTuning,
+    BuildingRole, Chain, Climate, Crossing, EntranceKind, Leads, Livelihood, OLD_MINUTES,
+    OLD_SIGHT_M, OldBank, OldKind, RegionError, RegionInput, Resource, Settlement, SiteRole,
+    SurfaceTuning,
 };
 pub use time::{
-    CalendarTime, MAX_TICKS_PER_ADVANCE, StartError, TICK_MICROS, TICKS_PER_SECOND, TimeScale,
+    CalendarTime, MAX_TICKS_PER_ADVANCE, Start, TICK_MICROS, TICKS_PER_SECOND, TimeScale,
 };
 pub use world::{
-    CameraView, Command, Definitions, Event, JourneyView, Observation, PlayerView, QuickSlot,
-    QuickSlots, Rejected, SAVE_VERSION, SaveError, Shortcut, WALK_MILLIMETRES_PER_SECOND, World,
+    CameraView, Command, Definitions, Event, Floor, JourneyView, Observation, PlayerView,
+    QuickSlot, QuickSlots, Rejected, SaveError, Shortcut, Stair, WALK_MILLIMETRES_PER_SECOND,
+    World,
 };
 
 #[cfg(test)]

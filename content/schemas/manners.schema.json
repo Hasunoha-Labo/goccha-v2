@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Manners",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/manners.schema.json"
+      ]
+    },
+    "anger": {
+      "description": "Complaining of what happened, by the strongest feeling about it.",
+      "$ref": "#/$defs/Feeling"
+    },
+    "ask": {
+      "description": "Asking the listener for something.",
+      "$ref": "#/$defs/Ways"
+    },
+    "care": {
+      "description": "Worry about the listener.",
+      "$ref": "#/$defs/Feeling"
+    },
+    "fear": {
+      "$ref": "#/$defs/Feeling"
+    },
+    "halting_below_percent": {
+      "description": "Below this much of the whole health, speech halts.",
+      "type": "integer",
+      "maximum": 100,
+      "minimum": 0
+    },
+    "loss": {
+      "$ref": "#/$defs/Feeling"
+    },
+    "strong_from_percent": {
+      "description": "From this much of the whole health on, faces are the strong ones and speech is as usual.",
+      "type": "integer",
+      "maximum": 100,
+      "minimum": 0
+    },
+    "thanks": {
+      "$ref": "#/$defs/Thanks"
+    },
+    "there": {
+      "description": "Showing where something is or went.",
+      "$ref": "#/$defs/Ways"
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 1,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "there",
+    "ask",
+    "anger",
+    "fear",
+    "loss",
+    "care",
+    "thanks",
+    "strong_from_percent",
+    "halting_below_percent"
+  ],
+  "$defs": {
+    "Face": {
+      "description": "The figure's own faces that someone awake and talking can wear. `sinister` is left out: the\nowner does not want it on people.",
+      "type": "string",
+      "enum": [
+        "neutral",
+        "alert",
+        "focused",
+        "angry",
+        "fear",
+        "smile",
+        "happy",
+        "tired",
+        "surprised",
+        "pain",
+        "proud",
+        "confused",
+        "annoyed",
+        "sad",
+        "relieved",
+        "curious",
+        "shy"
+      ]
+    },
+    "Faces": {
+      "type": "object",
+      "properties": {
+        "strong": {
+          "$ref": "#/$defs/Face"
+        },
+        "weak": {
+          "$ref": "#/$defs/Face"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "strong",
+        "weak"
+      ]
+    },
+    "Feeling": {
+      "type": "object",
+      "properties": {
+        "asking": {
+          "description": "While asking for something.",
+          "$ref": "#/$defs/Faces"
+        },
+        "telling": {
+          "description": "While telling what happened.",
+          "$ref": "#/$defs/Faces"
+        },
+        "ways": {
+          "$ref": "#/$defs/Ways"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ways",
+        "telling",
+        "asking"
+      ]
+    },
+    "Thanks": {
+      "type": "object",
+      "properties": {
+        "moved": {
+          "$ref": "#/$defs/Face"
+        },
+        "moved_from_pity": {
+          "description": "Whoever has at least this much pity is moved.",
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 0
+        },
+        "unmoved": {
+          "$ref": "#/$defs/Face"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "moved_from_pity",
+        "moved",
+        "unmoved"
+      ]
+    },
+    "Ways": {
+      "description": "The share of the whole health that each size of one movement takes. The largest one that the\nhealth left pays for is made.",
+      "type": "object",
+      "properties": {
+        "middling_percent": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 1
+        },
+        "strong_percent": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 1
+        },
+        "weak_percent": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "strong_percent",
+        "middling_percent",
+        "weak_percent"
+      ]
+    }
+  }
+}

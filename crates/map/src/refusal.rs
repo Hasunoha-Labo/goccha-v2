@@ -15,6 +15,18 @@ pub enum Reason {
     Name,
     /// Buildings with rooms, which the game cannot show yet.
     NotYet,
+    /// A mark in the rows of a building that is not one of the format's.
+    PlanMark,
+    /// A building wider, deeper or higher than one may be.
+    BuildingSize,
+    /// A building or a storey without a cell.
+    BuildingEmpty,
+    /// A storey that reaches past the one below it.
+    Overhang,
+    /// A use, a piece of furniture or a choice for the outside that is in no catalogue.
+    UnknownPart,
+    /// Furniture or stairs outside the building, inside a wall or on what does not carry them.
+    PartPlace,
     /// A cell outside the land, given twice or with a name that is not one of the format's.
     Invalid,
     /// The same for a height. The refusal's cell is then a corner: the north-west one of the tile
@@ -44,6 +56,12 @@ impl Reason {
             Self::OtherLand => "other_land",
             Self::Name => "name",
             Self::NotYet => "not_yet",
+            Self::PlanMark => "plan_mark",
+            Self::BuildingSize => "building_size",
+            Self::BuildingEmpty => "building_empty",
+            Self::Overhang => "overhang",
+            Self::UnknownPart => "unknown_part",
+            Self::PartPlace => "part_place",
             Self::Invalid => "invalid",
             Self::Height => "height",
             Self::Protected => "protected",

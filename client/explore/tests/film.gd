@@ -3,6 +3,10 @@ extends RefCounted
 ## times as long as drawing it. The film is /out/film.mp4; with `--png` after `--` it is
 ## /out/frames/frame_*.png instead, for a comparison by pixel or for parts drawn side by side,
 ## which tools/offscreen/frames_to_video.sh then joins.
+## To pass the way to what is filmed without drawing it, set RenderingServer.render_loop_enabled to
+## false, and back to true before the first picture, or the film waits for ever. A run ends after 300 s:
+## make the film shorter, never that limit longer.
+## With two films in one script, finish the one begun later first, or both encoders wait for each other.
 ## Hand over every picture with add() and end with finish(), also after a failure: what was drawn
 ## until then can still be watched.
 

@@ -1,6 +1,7 @@
 extends "save_stage.gd"
 ## A piece in a quick slot is sold: its slot lets it go, the journey is still saved and loaded, and
 ## bought back it is the same piece. The orders go through the port, as the shop's window sends them.
+## The shopkeeper is known by their calling and drawn in the same look after loading.
 
 
 func _cases() -> Array:
@@ -19,6 +20,15 @@ func _money() -> int:
 	return drive.view.port._world.money()
 
 
+## What the world tells of the looks of the person and what they are drawn in, [] if either is missing.
+func _look_of(id: int) -> Array:
+	for person: Dictionary in drive.view.port.objects.residents:
+		var body: Node3D = drive.view.objects.shown(id)
+		if person.observed_id == id and person.has_all(["look", "calling"]) and body != null:
+			return [person.look, person.calling, body.figure.body().drawn]
+	return []
+
+
 func _sold_from_a_slot() -> String:
 	await _open("sold")
 	await _take_all()
@@ -26,6 +36,9 @@ func _sold_from_a_slot() -> String:
 	if keeper == 0:
 		return "no trade at the store"
 	await _settle()
+	var look := _look_of(keeper)
+	if look.is_empty() or look[1] != "shopkeeper" or not str(look[2]).begins_with("character:"):
+		return "the shopkeeper is drawn as %s" % [look]
 	var bound := _bound()
 	var slotted := _sellable(keeper).filter(func(row: Dictionary) -> bool: return bound.has(row.observed_id))
 	var pieces := slotted.filter(func(row: Dictionary) -> bool: return not row.has("refill_key"))
@@ -51,6 +64,8 @@ func _sold_from_a_slot() -> String:
 		if failure != "":
 			return "settled %s: %s" % [settled, failure]
 		await _settle()
+		if _look_of(keeper) != look:
+			return "the shopkeeper was %s and is %s after loading" % [look, _look_of(keeper)]
 		if _money() != money or _bound().has(piece):
 			return "loaded with %s in %s" % [_money(), _bound()]
 	while drive.view.port.trade_action(keeper, piece, "buy") != "":

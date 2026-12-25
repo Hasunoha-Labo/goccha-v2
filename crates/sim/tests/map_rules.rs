@@ -21,14 +21,16 @@ const RECORDING: &str = "da491378757b9a17";
 /// What a map calls it, and the number the older saves of the studio have for it.
 type Word = Option<(&'static str, i64)>;
 
-/// No map paints rock.
-const GROUNDS: [(Ground, Word); 6] = [
+/// No map paints rock or a town's paving.
+const GROUNDS: [(Ground, Word); 8] = [
     (Ground::Grass, Some(("grass", 0))),
     (Ground::Road, Some(("road", 1))),
     (Ground::Dirt, Some(("dirt", 2))),
     (Ground::Water, Some(("water", 3))),
     (Ground::Stone, Some(("stone", 5))),
     (Ground::Rock, None),
+    (Ground::Cartway, None),
+    (Ground::Footway, None),
 ];
 /// No map makes an entrance.
 const THINGS: [(Option<Feature>, Word); 7] = [
@@ -165,6 +167,7 @@ fn bears(there: Tile) -> bool {
         Ground::Water => there.feature == Some(Feature::Stones),
         Ground::Rock => false,
         Ground::Grass | Ground::Road | Ground::Dirt | Ground::Stone => true,
+        Ground::Cartway | Ground::Footway => true,
     };
     let clear = matches!(
         there.feature,
@@ -1069,6 +1072,12 @@ fn every_reason_has_the_name_the_client_knows() {
         (OtherLand, "other_land"),
         (Name, "name"),
         (NotYet, "not_yet"),
+        (PlanMark, "plan_mark"),
+        (BuildingSize, "building_size"),
+        (BuildingEmpty, "building_empty"),
+        (Overhang, "overhang"),
+        (UnknownPart, "unknown_part"),
+        (PartPlace, "part_place"),
         (Invalid, "invalid"),
         (Height, "height"),
         (Protected, "protected"),

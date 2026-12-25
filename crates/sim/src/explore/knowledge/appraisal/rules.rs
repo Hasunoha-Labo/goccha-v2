@@ -1,11 +1,13 @@
-//! Runtime TSV. Schema 1 uses integer percentage points and simulation ticks.
+//! Runtime TSV. Schema 2 uses integer percentage points and simulation ticks.
 //! Keep the parsed revision AND values with the learner across reconstruction.
+use crate::explore::ability::Able;
 use std::num::NonZeroU32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppraisalRules {
     pub(super) revision: NonZeroU32,
-    pub(super) actor: Stats,
+    /// The magic level everybody begins with.
+    pub(super) first_magic: u8,
     pub(super) base: u8,
     pub(super) intellect: u8,
     pub(super) threshold: u8,
@@ -26,20 +28,19 @@ pub struct AppraisalRules {
     pub(super) ranks: Vec<Rank>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Stats {
-    pub intellect: u8,
-    pub dexterity: u8,
-    pub perception: u8,
-    pub magic: u8,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Rank {
     pub intellect: u8,
     pub dexterity: u8,
     pub magic: u8,
     pub bonus: u8,
+}
+
+impl Rank {
+    /// Whether somebody that able, at that level of magic, can hold it.
+    pub fn within(&self, able: Able, magic: u8) -> bool {
+        able.intellect >= self.intellect && able.dexterity >= self.dexterity && magic >= self.magic
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,21 +64,15 @@ impl AppraisalRules {
             Ok((fields.collect::<Vec<_>>(), err))
         };
         let (header, err) = row("appraisal")?;
-        let ["1", revision] = header[..] else {
+        let ["2", revision] = header[..] else {
             return Err(err);
         };
         let revision = revision.parse().map_err(|_| err)?;
-        let (stats, err) = row("actor")?;
-        let [intellect, dexterity, perception, magic] = numbers(&stats, err)?;
-        if magic == 0 {
+        let (novice, err) = row("novice")?;
+        let [first_magic] = numbers(&novice, err)?;
+        if first_magic == 0 {
             return Err(err);
         }
-        let actor = Stats {
-            intellect,
-            dexterity,
-            perception,
-            magic,
-        };
         let (chance, err) = row("chance")?;
         let [base, intellect, threshold, perception, magic, min, max] = numbers(&chance, err)?;
         if min > max {
@@ -91,7 +86,7 @@ impl AppraisalRules {
         let retry = ticks.parse().map_err(|_| err)?;
         let (practice, err) = row("practice")?;
         let [success, divisor, failure, level_cost, magic_cap] = numbers(&practice, err)?;
-        if divisor == 0 || level_cost == 0 || magic_cap < actor.magic {
+        if divisor == 0 || level_cost == 0 || magic_cap < first_magic {
             return Err(err);
         }
         let (focus, err) = row("focus")?;
@@ -117,7 +112,7 @@ impl AppraisalRules {
         }
         Ok(Self {
             revision,
-            actor,
+            first_magic,
             base,
             intellect,
             threshold,
@@ -141,19 +136,15 @@ impl AppraisalRules {
 }
 
 impl AppraisalRules {
-    /// Canonical schema 1 rows without comments. `parse` accepts the result
+    /// Canonical schema 2 rows without comments. `parse` accepts the result
     /// and re-applies every check, so a checkpoint never bypasses them.
     pub fn to_tsv(&self) -> String {
-        let a = &self.actor;
         let mut text = format!(
-            "appraisal\t1\t{}\nactor\t{}\t{}\t{}\t{}\n\
+            "appraisal\t2\t{}\nnovice\t{}\n\
              chance\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n\
              attempt\t{}\t{}\t{}\npractice\t{}\t{}\t{}\t{}\t{}\nfocus\t{}\t{}\n",
             self.revision,
-            a.intellect,
-            a.dexterity,
-            a.perception,
-            a.magic,
+            self.first_magic,
             self.base,
             self.intellect,
             self.threshold,
@@ -186,7 +177,7 @@ impl AppraisalRules {
     }
 }
 
-// All scalar stats, XP coefficients and percentages in schema 1 are 0..=100.
+// All levels, XP coefficients and percentages in schema 2 are 0..=100.
 fn numbers<const N: usize>(
     fields: &[&str],
     err: InvalidAppraisalRow,
@@ -200,3 +191,22 @@ fn numbers<const N: usize>(
     }
     Ok(values)
 }
+
+/// A table of the tests' own: the shipped one may be tuned.
+#[cfg(test)]
+pub(in crate::explore) const OWN_TABLE: &str = "\
+appraisal\t2\t1
+# magic level everybody begins with
+novice\t1
+# base %, per intellect, perception threshold, per excess perception, per magic level above 1, min %, max %
+chance\t40\t4\t10\t1\t4\t5\t95
+# base difficulty, additional difficulty for broken gear, retry ticks
+attempt\t20\t15\t1920
+# success XP, difficulty per bonus XP, failure XP, XP per magic level, maximum magic level
+practice\t8\t5\t0\t20\t10
+# body and equipped focus bonuses in percentage points
+focus\t5\t8
+# rank, required intellect, dexterity, magic level, total bonus in percentage points
+arcane_appraiser\t1\t11\t10\t1\t12
+arcane_appraiser\t2\t14\t12\t2\t24
+";

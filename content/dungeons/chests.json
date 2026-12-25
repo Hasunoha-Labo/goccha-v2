@@ -70,5 +70,79 @@
         }
       ]
     }
+  },
+  "shelves": {
+    "per_dungeon": [
+      {
+        "shelves": 2,
+        "weight": 1
+      },
+      {
+        "shelves": 3,
+        "weight": 2
+      },
+      {
+        "shelves": 4,
+        "weight": 1
+      }
+    ],
+    "holds": [
+      {
+        "weight": 5,
+        "contents": null
+      },
+      {
+        "weight": 4,
+        "contents": {
+          "gear": {
+            "count": 0,
+            "scarce": {
+              "from_tier": 2,
+              "kept_permille": 0
+            },
+            "kinds": []
+          },
+          "supplies": {
+            "count": 1,
+            "kinds": [
+              {
+                "item": "whetstone",
+                "weight": 1,
+                "at_least": 1,
+                "at_most": 1
+              }
+            ]
+          }
+        }
+      },
+      {
+        "weight": 1,
+        "contents": {
+          "gear": {
+            "count": 1,
+            "scarce": {
+              "from_tier": 2,
+              "kept_permille": 0
+            },
+            "kinds": [
+              {
+                "item": "sword",
+                "material": "bronze",
+                "weight": 1
+              },
+              {
+                "item": "spear",
+                "material": "bronze",
+                "weight": 1
+              }
+            ]
+          },
+          "supplies": {
+            "count": 0,
+            "kinds": []
+          }
+        }
+      }
+    ]
   }
 }

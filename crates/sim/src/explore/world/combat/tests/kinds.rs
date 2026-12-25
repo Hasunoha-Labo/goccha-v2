@@ -10,7 +10,8 @@ const BEETLE: &str = "iron_beetle";
 
 fn posted(kind: &str, content: &Content) -> World {
     let rules = RULES.replace(BEETLE, kind);
-    region().with_encounter(&rules, content).unwrap()
+    let w = region().with_encounter(&rules, content).unwrap();
+    w.with_foe_ahead()
 }
 
 fn foe(w: &World) -> CombatantView {
@@ -80,10 +81,10 @@ fn each_kind_comes_and_strikes_in_its_own_way() {
     assert!((20..=21).contains(&speed), "{speed}");
     assert_eq!((ticks, rushed), (48, true));
     assert!((2048..=2400).contains(&range), "{range}");
-    // The bat comes all the way, half as fast again, and strikes on half the warning.
+    // The bat comes all the way, half as fast again, and strikes on two thirds of the warning.
     let (speed, range, ticks, rushed) = run(BAT);
     assert!((28..=30).contains(&speed), "{speed}");
-    assert_eq!((ticks, rushed), (24, false));
+    assert_eq!((ticks, rushed), (34, false));
     assert!(range <= 980, "{range}");
 }
 
@@ -134,7 +135,7 @@ fn a_bat_is_searched_for_what_its_record_gives_it() {
 /// What the body of a struck down bat holds, asked of the world and of its record.
 fn found_in_a_bat(content: &Content) -> Vec<CarriedItem> {
     let mut w = posted(BAT, content);
-    let bat = w.individuals.fighters()[1];
+    let bat = w.individuals.creatures()[0];
     assert_eq!(w.individuals.fighter(bat).unwrap().armor, None);
     let source = ObservedId(foe(&w).observed_id.try_into().unwrap());
     let items = w.objects().items.len();
@@ -170,4 +171,57 @@ fn a_kind_the_rules_never_heard_of_needs_only_its_record() {
     assert!((1500..=1800).contains(&range), "{range}");
     let raised = foe(&w);
     assert_eq!(raised.phase_end_tick - raised.phase_start_tick, 80);
+}
+
+/// How long someone who sees a blow raised takes to answer it: a quarter of a second.
+const REACTION: u64 = 16;
+
+/// Whether one who stands `off` a creature as it raises its blow, and sets out some way `REACTION`
+/// later, is missed.
+fn leaves_in_time(w: &World, off: i32) -> bool {
+    let mut w = w.clone();
+    let (me, it) = (w.control.0, w.individuals.creatures()[0]);
+    let from = w.position(it);
+    let aim = direction(from, w.position(me));
+    let at = |part: i32| (i64::from(part) * i64::from(off) / 1000) as i32;
+    let to = Pos {
+        x: from.x + at(aim.x()),
+        y: from.y + at(aim.y()),
+    };
+    w.individuals.move_character(me, |p, m, _| {
+        *p = to;
+        m.plant();
+    });
+    let (swing, now) = (w.swing(it), w.tick);
+    let aim = direction(from, to);
+    let foe_of = w.individuals.fighter_mut(it);
+    foe_of.wind_up(me, aim, 0, now, false, swing);
+    w.individuals.character_mut(it).1.halt();
+    let lands = foe(&w).phase_end_tick;
+    (0..360).step_by(15).any(|turn| {
+        let (sin, cos) = f64::from(turn).to_radians().sin_cos();
+        let (x, y) = (f64::from(aim.x()), f64::from(aim.y()));
+        let way = MoveIntent::new((x * cos - y * sin) as i64, (x * sin + y * cos) as i64);
+        let mut w = w.clone();
+        (now..lands).all(|t| {
+            if t == now + REACTION {
+                w.apply(Command::SetMove(way)).unwrap();
+            }
+            !cue(&tick(&mut w), 0, Cue::Hurt)
+        })
+    })
+}
+
+/// A blow that is seen coming can be walked away from, also by one who takes the time to set out:
+/// each creature's, from three quarters of a metre on. Nearer than that a bat's is too quick for
+/// anyone who has to see it first.
+#[test]
+fn every_warning_leaves_time_to_walk_away() {
+    for record in CONTENT.enemies() {
+        let mut w = posted(record.id.as_str(), &CONTENT);
+        walk_until(&mut w, |w| apart(w) < 3200);
+        for off in (780..=record.attack.reach_units.get() as i32).step_by(50) {
+            assert!(leaves_in_time(&w, off), "{} from {off}", record.id.as_str());
+        }
+    }
 }

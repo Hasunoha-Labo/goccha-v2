@@ -10,6 +10,8 @@ extends Node3D
 const RigPose := preload("res://actor/rig_pose.gd")
 const FaceMotion := preload("res://actor/face_motion.gd")
 const FaceDetails := preload("res://actor/face_details.gd")
+const PartsContract := preload("res://actor/parts_contract.gd")
+const PartsSway := preload("res://actor/parts_sway.gd")
 const WornBody := preload("res://actor/worn_body.gd")
 const SkinContract := preload("res://actor/skin_contract.gd")
 const WearPose := preload("res://actor/wear_pose.gd")
@@ -25,7 +27,7 @@ const LID_FOLD_CLOSURE := 0.25
 const EXPRESSIONS: Array[String] = [
 	"neutral", "alert", "focused", "angry", "fear", "smile", "happy", "tired", "sleep",
 	"surprised", "pain", "proud", "confused", "annoyed", "sad", "relieved", "curious",
-	"sinister", "shy", "ko",
+	"sinister", "shy", "ko", "earnest",
 ]
 const EXPRESSION_BONES: Array[String] = ["brow_angry", "brow_fear", "eyes_happy"]
 const FACIAL_HIDDEN := KO_EYES_HIDDEN
@@ -61,6 +63,8 @@ var _dyed := ["", false]
 var arm_room := Vector2i.ZERO
 var body: MeshInstance3D
 var wear_pose := WearPose.new()
+## Moves the tail and the ears of a composed character.
+var sway := PartsSway.new()
 var _baked: MeshInstance3D
 var _face: MeshInstance3D
 var _contract: RefCounted
@@ -72,8 +76,9 @@ var _skin_unposed := false
 static var _worn_meshes: Dictionary = {}
 
 
-## Builds the body from a GLB scene and its motion meta.
-func build(scene: PackedScene, motion_meta: RefCounted) -> void:
+## Builds the body from a GLB scene and its motion meta. `clips` is another rig's library for the
+## same two, clips added to it included; without one it is made from the GLB's.
+func build(scene: PackedScene, motion_meta: RefCounted, clips: AnimationLibrary = null) -> void:
 	meta = motion_meta
 	identity = scene.resource_path
 	var model := scene.instantiate()
@@ -96,15 +101,22 @@ func build(scene: PackedScene, motion_meta: RefCounted) -> void:
 	arm_l_fist_bone = meta.fist_bone("l")
 	arm_r_fist_bone = meta.fist_bone("r")
 	anim_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	_apply_loop_modes()
+	if clips == null:
+		_apply_loop_modes()
+	else:
+		anim_player.remove_animation_library("")
+		anim_player.add_animation_library("", clips)
 	pose = RigPose.new(self, skeleton, bone_index, meta)
 	if bone_index.has("head"):
 		face_details = FaceDetails.new()
 		face_details.name = "FaceDetails"
 		face_details.mount(skeleton, meta.leg_extension_cells())
 		_inset_lids()
+		_lift_head(1.0)
 	set_expression("neutral")
-	_contract = SkinContract.from_meta(meta.data)
+	_contract = PartsContract.bound(SkinContract.from_meta(meta.data))
+	add_child(sway)
+	sway.mount(self, _contract)
 	body = MeshInstance3D.new()
 	body.name = "WornBody"
 	skeleton.add_child(body)
@@ -137,7 +149,7 @@ func _put_on(key: String, broken: bool) -> void:
 		key = character
 		broken = false
 	drawn = key
-	var cache := identity + "|" + key + ("|broken" if broken else "")
+	var cache := _mesh_name(key, broken)
 	if not _worn_meshes.has(cache):
 		_worn_meshes[cache] = WornBody.mesh(key, broken, _contract, WornBody.binds(_baked.skin, skeleton), _baked.mesh)
 	var lids := WornBody.lids(key, _baked.mesh)
@@ -147,11 +159,30 @@ func _put_on(key: String, broken: bool) -> void:
 	var room := WornBody.room(key)
 	body.mesh = _worn_meshes[cache]
 	body.skin = WornBody.skin(_baked.skin, skeleton, room)
+	sway.wear(WornBody.data().looks[key].get("hang", {}))
 	_skin_unposed = true
 	wear_pose.undo(skeleton)
 	wear_pose.bind(bone_index, WornBody.data().looks[key].fit)
 	_move_arms(room - arm_room)
 	arm_room = room
+
+
+func _mesh_name(key: String, broken: bool) -> String:
+	return identity + "|" + key + ("|broken" if broken else "")
+
+
+func has_mesh(key: String) -> bool:
+	return _worn_meshes.has(_mesh_name(key, false))
+
+
+## What look_surfaces.gd needs of this rig: [contract, bone numbers].
+func skinning() -> Array:
+	return [_contract, WornBody.binds(_baked.skin, skeleton)]
+
+
+## The surfaces of the added look `key`, worked out for this rig's skinning() (look_work.gd).
+func take_mesh(key: String, surfaces: Dictionary) -> void:
+	_worn_meshes[_mesh_name(key, false)] = WornBody.committed(surfaces, WornBody.materials(key), _baked.mesh)
 
 
 ## Draws the composed character `key` (character_parts.gd look()) in place of the wanderer;
@@ -196,6 +227,18 @@ func _move_arms(cells: Vector2i) -> void:
 		skeleton.set_bone_pose_position(index, skeleton.get_bone_pose_position(index) + shift)
 
 
+## Stands the head and all it carries `share` of the neck of worn_looks.json (tools/art/wear.py
+## NECK_RISE) higher over the chest than the GLB has it. No clip moves the head but by turning it.
+func _lift_head(share: float) -> void:
+	var head: int = bone_index.head
+	var doc := WornBody.data()
+	var chest := skeleton.get_bone_global_rest(skeleton.get_bone_parent(head)).basis
+	var rest := skeleton.get_bone_rest(head)
+	rest.origin += chest.inverse() * Vector3.UP * float(doc.neck_rise) * float(doc.voxel_size) * share
+	skeleton.set_bone_rest(head, rest)
+	skeleton.set_bone_pose_position(head, rest.origin)
+
+
 ## The GLB imports every clip without looping; copy the meta's loop flags onto
 ## duplicates so the shared imported animations stay untouched.
 func _apply_loop_modes() -> void:
@@ -218,6 +261,14 @@ func _apply_loop_modes() -> void:
 ## were posed on one skeleton: on any other body, or beside a clip of the same name, nothing
 ## is added and the reason comes back.
 func add_clips(doc: Dictionary) -> String:
+	# They were posed on the GLB's skeleton.
+	_lift_head(-1.0)
+	var refused := _add_clips(doc)
+	_lift_head(1.0)
+	return refused
+
+
+func _add_clips(doc: Dictionary) -> String:
 	if doc.get("schema") != 1.0 or not doc.get("skeleton") is Dictionary:
 		return "not a v2 clip document of schema 1"
 	var drift := _skeleton_drift(doc.skeleton.get("bones", []))
@@ -407,6 +458,7 @@ func extra_leg_height() -> float:
 ## or smile eyes (others hidden), the knocked-out eyes only for "ko".
 func set_expression(expr: String, blink_suppress: bool = false, motion: RefCounted = null) -> void:
 	assert(expr in EXPRESSIONS, "unknown expression '%s'" % expr)
+	sway.limp = expr == "ko"
 	if motion == null:
 		motion = FaceMotion.new()
 		motion.update(expr, bone_index.has("eyes_happy"), 0.0, false, false, true)

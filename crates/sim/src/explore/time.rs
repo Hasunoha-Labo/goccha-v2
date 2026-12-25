@@ -1,7 +1,8 @@
 //! Integer clock: real microseconds in, whole simulation ticks out.
 //! Slicing time into calls within the per-call bound preserves the result.
 
-use goccha_definitions::{Refusal, journey::JourneyStart};
+use goccha_definitions::Refusal;
+use goccha_definitions::journey::{FILE, JourneyStart, LONGEST_RUN_MINUTES};
 
 /// Ticks per simulated second.
 pub const TICKS_PER_SECOND: u64 = 64;
@@ -158,7 +159,7 @@ const TICKS_PER_YEAR: u64 = TICKS_PER_MONTH * MONTHS_PER_YEAR;
 /// is the origin as in v1. Whole minutes only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CalendarTime {
-    /// From 1. Every u64 tick fits.
+    /// From 1, or 0 before the traveller came. Every u64 tick fits.
     pub year: u64,
     /// 1..=12.
     pub month: u8,
@@ -174,15 +175,16 @@ impl CalendarTime {
     /// The start is whole minutes, so minutes turn on the same ticks
     /// whatever it is, and rules counted in ticks never see it. The caravan
     /// goes by the hour.
-    pub(super) fn at(start_minute: u16, tick: u64) -> Self {
+    pub(super) fn at(start_minute: i32, tick: u64) -> Self {
         // Wide enough for every tick after any start.
         let elapsed =
-            u128::from(tick) + u128::from(start_minute) * u128::from(TICKS_PER_GAME_MINUTE);
+            i128::from(tick) + i128::from(start_minute) * i128::from(TICKS_PER_GAME_MINUTE);
         // Each quotient counts units within the next larger one (at most 60),
         // so the narrowing casts are exact.
-        let part = |unit: u64, of: u64| (elapsed % u128::from(of) / u128::from(unit)) as u8;
+        let part = |unit: u64, of: u64| (elapsed.rem_euclid(of.into()) / i128::from(unit)) as u8;
         Self {
-            year: (elapsed / u128::from(TICKS_PER_YEAR)) as u64 + 1,
+            // The day before the first is of year 0.
+            year: (elapsed.div_euclid(TICKS_PER_YEAR.into()) + 1) as u64,
             month: part(TICKS_PER_MONTH, TICKS_PER_YEAR) + 1,
             day: part(TICKS_PER_GAME_DAY, TICKS_PER_MONTH) + 1,
             hour: part(TICKS_PER_HOUR, TICKS_PER_GAME_DAY),
@@ -191,23 +193,42 @@ impl CalendarTime {
     }
 }
 
-/// Minutes of day 1 a journey can begin at.
-pub(super) const START_MINUTES: std::ops::Range<u16> = 0..(MINUTES_PER_HOUR * HOURS_PER_DAY) as u16;
-
-/// Why a journey was not given its start.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StartError {
-    Refused(Refusal),
-    /// The world has moved or already has a start.
-    Begun,
+/// When a new journey begins, and how long its world has run by then. The default is midnight, in
+/// a world that begins with its traveller.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Start {
+    /// Of day 1, at which the traveller arrives.
+    minute: i32,
+    pub(super) minutes_before: u32,
+    /// How far apart the small caves of its land are at least [m]. None for a land without any.
+    pub(super) cave_spacing: Option<i32>,
 }
 
-/// The minute of day 1 that the text of `content/journey/start.json` names.
-pub(super) fn start_minute(text: &str) -> Result<u16, StartError> {
-    let start: JourneyStart = goccha_definitions::read("content/journey/start.json", text)
-        .map_err(StartError::Refused)?;
-    let minute = start.start_hour.get() * MINUTES_PER_HOUR as u32 + start.start_minute.get();
-    Ok(minute.try_into().expect("a minute of one day"))
+impl Start {
+    /// From the text of `content/journey/start.json`.
+    pub fn read(text: &str) -> Result<Self, Refusal> {
+        let start: JourneyStart = goccha_definitions::read(FILE, text)?;
+        let minute = start.start_hour.get() * MINUTES_PER_HOUR as u32 + start.start_minute.get();
+        Ok(Self {
+            minute: minute as i32,
+            minutes_before: start.minutes_before.get(),
+            cave_spacing: start.cave_spacing_m.map(|m| m.get() as i32),
+        })
+    }
+
+    /// The minute of day 1 at tick 0.
+    pub(super) fn first_minute(self) -> i32 {
+        self.minute - self.minutes_before as i32
+    }
+}
+
+/// Whether [`Start`] can have begun a journey so: the traveller came on day 1, after a run of whole
+/// minutes no longer than one may be.
+pub(super) fn can_have_begun(start_minute: i32, arrived: u64) -> bool {
+    let came = i128::from(start_minute) * i128::from(TICKS_PER_GAME_MINUTE) + i128::from(arrived);
+    (0..i128::from(TICKS_PER_GAME_DAY)).contains(&came)
+        && arrived.is_multiple_of(TICKS_PER_GAME_MINUTE)
+        && arrived <= u64::from(LONGEST_RUN_MINUTES) * TICKS_PER_GAME_MINUTE
 }
 
 #[cfg(test)]
@@ -418,7 +439,7 @@ mod calendar_tests {
     #[test]
     fn a_start_shifts_every_date_and_changes_no_arithmetic() {
         for start in [1, 480, 1439] {
-            let shift = u64::from(start) * M;
+            let shift = start as u64 * M;
             let mut ticks = vec![0, 1, M - 1, M, 123_456_789];
             for unit in [H, D, MO, Y] {
                 // Around each unit's end as seen from the start, and as counted from tick 0.
@@ -439,8 +460,7 @@ mod calendar_tests {
 
     #[test]
     fn a_morning_start_reaches_the_second_day_sixteen_hours_later() {
-        let mut w = World::new(fixture::frontier(), 3);
-        w.begin_at(&start_text(8, 0)).unwrap();
+        let mut w = World::new(fixture::frontier(), 3).opening_at(8, 0);
         assert_eq!((w.observe().tick, clock(&w)), (0, date(1, 1, 1, 8, 0)));
         while w.observe().tick < 16 * H - 1 {
             w.advance(TICK_MICROS * MAX_TICKS_PER_ADVANCE.min(16 * H - 1 - w.observe().tick));
@@ -451,26 +471,33 @@ mod calendar_tests {
     }
 
     #[test]
-    fn only_a_well_formed_start_in_range_is_taken_and_only_once() {
-        let mut w = World::new(fixture::frontier(), 3);
+    fn only_a_well_formed_start_in_range_is_taken() {
         for bad in [String::new(), start_text(24, 0), start_text(8, 60)] {
-            let Err(StartError::Refused(refusal)) = w.begin_at(&bad) else {
-                panic!("{bad:?} was not refused");
-            };
-            assert_eq!(refusal.file, "content/journey/start.json");
-            assert_eq!(w, World::new(fixture::frontier(), 3));
+            assert_eq!(Start::read(&bad).unwrap_err().file, FILE);
         }
-        for (hour, minute) in [(0, 0), (5, 7), (23, 59)] {
-            let mut w = World::new(fixture::frontier(), 3);
-            let text = start_text(hour, minute);
-            assert_eq!(w.begin_at(&text), Ok(()));
-            assert_eq!(clock(&w), date(1, 1, 1, hour, minute));
-            assert_eq!(w.begin_at(&text), Err(StartError::Begun));
+    }
+
+    /// Whatever the run, the traveller comes at the hour named, on the first day.
+    #[test]
+    fn a_run_begins_so_much_before_the_hour_of_arrival() {
+        for before in [0, 1, 59, 340, 341, 360, 1439, 1440] {
+            for (hour, minute) in [(0, 0), (5, 40), (8, 0), (23, 59)] {
+                let text = start_text(hour, minute).replace(
+                    "\"minutes_before\": 0",
+                    &format!("\"minutes_before\": {before}"),
+                );
+                let first = Start::read(&text).unwrap().first_minute();
+                let tick = u64::from(before as u32) * M;
+                assert_eq!(CalendarTime::at(first, tick), date(1, 1, 1, hour, minute));
+                assert!(can_have_begun(first, tick));
+                assert!(!can_have_begun(first, tick + 1));
+                let of_day = (i32::from(hour) * 60 + i32::from(minute) - before).rem_euclid(1440);
+                let began = CalendarTime::at(first, 0);
+                assert_eq!(i32::from(began.hour) * 60 + i32::from(began.minute), of_day);
+            }
         }
-        let mut moved = World::new(fixture::frontier(), 3);
-        moved.advance(TICK_MICROS);
-        assert_eq!(moved.begin_at(&start_text(8, 0)), Err(StartError::Begun));
-        assert_eq!(clock(&moved), date(1, 1, 1, 0, 0));
+        assert_eq!(CalendarTime::at(-20, 0), date(0, 12, 30, 23, 40));
+        assert!(!can_have_begun(-1441, 1441 * M));
     }
 
     #[test]

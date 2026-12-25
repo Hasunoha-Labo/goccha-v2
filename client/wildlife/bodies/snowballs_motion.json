@@ -1,0 +1,67 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "snowballs",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    149
+   ],
+   "duration_sec": 5.0,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot0",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot1",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot2",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "move": {
+   "play_range": [
+    0,
+    44
+   ],
+   "duration_sec": 1.5,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot0",
+     "start": 0.0,
+     "share": 0.666667
+    },
+    {
+     "joint": "foot1",
+     "start": 0.666667,
+     "share": 0.666667
+    },
+    {
+     "joint": "foot2",
+     "start": 0.333333,
+     "share": 0.666667
+    }
+   ],
+   "stride_cycles": 1,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.65625
+    ]
+   }
+  }
+ }
+}

@@ -7,10 +7,13 @@ const Field := preload("res://explore/cave/cave_field.gd")
 const Look := preload("res://explore/cave/cave_look.gd")
 const SeeThrough := preload("res://explore/see_through/see_through.gd")
 const Walls := preload("res://explore/cave/cave_walls.gd")
+const SetIn := preload("res://explore/cave/cave_set_in.gd")
 const Kit := preload("res://explore/v1_look/kit.gd")
 const DARKNESS := preload("res://explore/cave/darkness.gdshader")
 const GROUND := preload("res://explore/cave/ground.gdshader")
 const BODY := preload("res://explore/cave/body_dark.gdshader")
+const PLACED := preload("res://explore/cave/placed.gdshader")
+const FILM := preload("res://explore/cave/placed_film.gdshader")
 
 var field: Field
 var walls: Walls
@@ -19,6 +22,9 @@ var _body := ShaderMaterial.new()
 ## The same over opponents in sight.
 var _foe := ShaderMaterial.new()
 var _darkness := SubViewport.new()
+## What lies on the floor, by piece, and its paint, by that of the piece.
+var _placed: Dictionary[String, ArrayMesh] = {}
+var _paints: Dictionary[Material, ShaderMaterial] = {}
 ## Bodies the dark lies over now, by instance.
 var _darkened: Dictionary[int, bool] = {}
 
@@ -50,17 +56,66 @@ func _init(area: Vector2i, place: String) -> void:
 	_foe.set_shader_parameter("kept", Look.FOE_LIGHT)
 	for laid: ShaderMaterial in [_body, _foe]:
 		laid.render_priority = SeeThrough.LAID_PRIORITY
+	ground.set_shader_parameter("water", Look.WATER)
 	for material: ShaderMaterial in [ground, _body, _foe]:
-		material.set_shader_parameter("veil", field.texture)
-		material.set_shader_parameter("darkness", _darkness.get_texture())
-		material.set_shader_parameter("dark_colour", Look.DARK)
+		_darken(material)
 	dress(place)
+
+
+func _darken(material: ShaderMaterial) -> void:
+	material.set_shader_parameter("veil", field.texture)
+	material.set_shader_parameter("darkness", _darkness.get_texture())
+	material.set_shader_parameter("dark_colour", Look.DARK)
 
 
 ## Walls as in `place`, for what is built from now on.
 func dress(place: String) -> void:
 	walls = Walls.new(field, Look.walls(place))
 	walls.set_darkness(_darkness.get_texture())
+
+
+## `piece` stands in place of the wall in `cell`, its front the way `turn` turns +z. It has to be told
+## before the floor in front of it is.
+func furnish(cell: Vector2i, piece: String, turn: Basis) -> void:
+	field.furnished[cell] = true
+	walls.set_in[cell] = [piece, turn]
+
+
+## A piece as it is drawn on the floor here: in its own colours, under the dark of the floor.
+func placed(piece: String) -> ArrayMesh:
+	if not _placed.has(piece):
+		var made: ArrayMesh = load(SetIn.FURNITURE).mesh(piece).duplicate()
+		for i in made.get_surface_count():
+			made.surface_set_material(i, _paint(made.surface_get_material(i)))
+		_placed[piece] = made
+	return _placed[piece]
+
+
+func _paint(own: StandardMaterial3D) -> ShaderMaterial:
+	if not _paints.has(own):
+		var paint := ShaderMaterial.new()
+		var film := own.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED
+		paint.shader = FILM if film else PLACED
+		if film:
+			paint.set_shader_parameter("film", own.albedo_color.a)
+			# Under what is laid over bodies, and under all that is seen through.
+			paint.render_priority = SeeThrough.LAID_PRIORITY - 1
+		else:
+			paint.set_shader_parameter("metal", own.metallic)
+			paint.set_shader_parameter("shine", 0.0 if own.specular_mode == BaseMaterial3D.SPECULAR_DISABLED else own.metallic_specular)
+			paint.set_shader_parameter("glow", own.emission_energy_multiplier if own.emission_enabled else 0.0)
+		paint.set_shader_parameter("rough", own.roughness)
+		_darken(paint)
+		_paints[own] = paint
+	return _paints[own]
+
+
+## Takes perceived land as CaveField.learn() does. Returns the cells whose walls or ground are
+## to be drawn again.
+func learn(changed: Dictionary) -> Dictionary[Vector2i, bool]:
+	var other := field.learn(changed)
+	other.merge(walls.cracks.learn(other))
+	return other
 
 
 ## `yaw` is the camera's [radians], `bodies` where those stand who are to be read past the walls.
@@ -70,13 +125,13 @@ func advance(yaw: float, bodies: Array[Vector2], delta: float) -> void:
 		_darkness.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
-## `data` with the ground under the enclosed rock the field fills in.
+## `data` with rock wherever the field has a wall: also where it fills it in, and for a pillar.
 func filled(data: Dictionary) -> Dictionary:
 	var rock: int = data.ground_names.find("rock")
 	var kinds: PackedByteArray = data.ground
 	for i in kinds.size():
 		var cell: Vector2i = data.origin + Vector2i(i % data.size.x, i / data.size.x)
-		if field.kind(cell) == Field.ENCLOSED:
+		if field.is_wall(cell):
 			kinds[i] = rock
 	data.ground = kinds
 	return data

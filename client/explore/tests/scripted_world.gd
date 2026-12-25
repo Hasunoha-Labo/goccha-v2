@@ -26,12 +26,16 @@ var _revision := 0
 var _tick := 0
 var _carry := 0
 var _paused := false
+var _crouched := false
 var _move := Vector2.ZERO
 ## Where an order leads, in units, or null. The stand-in keeps the order but does not walk it.
 var _destination: Variant = null
 var _moving_ticks := 0
 var _position := Vector2.ZERO
+var _velocity := Vector2.ZERO
 var _facing := 0.0
+## Within what everything is noticed [m].
+var near := 1000.0
 
 
 static func meadow(size: Vector2i) -> Dictionary:
@@ -52,6 +56,18 @@ static func set_corner(cells: Dictionary, corner: Vector2i, steps: int) -> void:
 			var corners: Vector4i = cells[cell].corners
 			corners[i] = steps
 			cells[cell].corners = corners
+
+
+## Every shape a cell can have that one can walk on, by its corners over the lowest: along no side
+## more than one step (crates/map/src/tile.rs SLOPE_LIMIT_STEPS).
+static func walkable_slopes() -> Array[Vector4i]:
+	var all: Array[Vector4i] = []
+	for i in 81:
+		var c := Vector4i(i / 27, i / 9 % 3, i / 3 % 3, i % 3)
+		if maxi(maxi(absi(c.x - c.y), absi(c.z - c.w)), maxi(absi(c.x - c.z), absi(c.y - c.w))) <= 1 \
+				and mini(mini(c.x, c.y), mini(c.z, c.w)) == 0:
+			all.append(c)
+	return all
 
 
 ## Lifts the four corners of `cell` by `steps`.
@@ -76,6 +92,11 @@ func warp(to: Vector2) -> void:
 ## Nobody trades.
 func query_trade(_partner_id: Variant) -> Dictionary:
 	return {"reason": "unavailable", "money": 0, "shop_money": 0, "shop": [], "bag": []}
+
+
+## Nothing holds goods.
+func query_sources() -> Array[Dictionary]:
+	return []
 
 
 ## Nothing lies about.
@@ -113,6 +134,17 @@ func stop() -> String:
 	return ""
 
 
+func set_crouched(low: bool) -> String:
+	var answer := _answer()
+	if answer == "":
+		_crouched = low
+	return answer
+
+
+func own_reach() -> Dictionary:
+	return {}
+
+
 func set_paused(paused: bool) -> String:
 	var answer := _answer()
 	if answer == "":
@@ -128,6 +160,7 @@ func advance(usec: int) -> Array[Dictionary]:
 	_carry -= ticks * GocchaExplore.TICK_USEC
 	for i in ticks:
 		_tick += 1
+		_velocity = Vector2.ZERO
 		_moving_ticks = _moving_ticks + 1 if _move != Vector2.ZERO else 0
 		if _move != Vector2.ZERO:
 			var speed := SPEED if ramp_ticks == 0 else SPEED * minf(float(_moving_ticks) / ramp_ticks, 1.0)
@@ -135,6 +168,7 @@ func advance(usec: int) -> Array[Dictionary]:
 			var cell := Vector2i(floori(next.x), floori(next.y))
 			if truth.has(cell) and truth[cell].ground != "rock":
 				_position = next
+				_velocity = _move * speed
 			_facing = atan2(_move.x, _move.y)
 	look()
 	return []
@@ -158,13 +192,19 @@ func snapshot() -> Dictionary:
 		"clock": clock,
 		"time_scale": time_scale,
 		"land_revision": _revision,
+		"near_units": roundi(near * GocchaExplore.UNITS_PER_TILE),
 		"player": {
 			"position": Vector2i((_position * GocchaExplore.UNITS_PER_TILE).round()),
+			"velocity": _velocity,
+			"momentum": _velocity,
 			"cell": cell,
 			"elevation": roundi(steps * GocchaExplore.ELEVATION_UNITS_PER_STEP),
 			"facing": _facing,
+			"bound": _facing,
 			"move": _move,
 			"destination": _destination,
+			"crouched": _crouched,
+			"step_permille": 0 if _velocity.is_zero_approx() else 1000,
 		},
 		"entities": [],
 	}

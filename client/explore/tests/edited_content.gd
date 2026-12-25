@@ -2,9 +2,9 @@ extends RefCounted
 ## A copy of the JSON definitions with some text replaced, for the world to read in their place.
 
 const WorldPort := preload("res://explore/world_port.gd")
-const FILES := ["materials/materials", "items/items", "enemies/enemies", "dungeons/dwellers", "dungeons/chests", "loot/loot",
+const FILES := ["materials/materials", "materials/substances", "items/items", "enemies/enemies", "people/people", "people/abilities", "dungeons/dwellers", "dungeons/chests", "loot/loot",
 	"departure/departure", "residents/shopkeeper", "trade/prices", "trade/shop", "trade/caravan", "trade/trading_house", "rescue/rescue",
-	"places/abandoned_mine", "places/crypt", "places/ruins", "places/watchtower"]
+	"places/abandoned_mine", "places/crypt", "places/ruins", "places/watchtower", "things/things"]
 
 
 ## Has every new game, save and resume read the copy, put in `folder`. `edits` maps a file of

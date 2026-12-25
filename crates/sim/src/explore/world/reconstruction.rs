@@ -133,7 +133,7 @@ fn carried_item_and_deleted_last_id_do_not_update_a_witness_or_steal_an_id() {
     let mut b = resume(&w);
     assert!(b.objects().bag.items.is_empty());
     assert!(!b.objects().items[0].visible);
-    assert!(!b.objects().residents[0].visible);
+    assert!(b.objects().residents.is_empty());
     for world in [&mut w, &mut b] {
         world.control = player;
         assert_eq!(world.objects().bag.items[0].observed_id, id(1));
@@ -151,7 +151,7 @@ fn generated_land_preserves_deltas_and_places() {
         tuning: SurfaceTuning::for_radius(64),
         ..Default::default()
     };
-    let mut w = World::seeded(7, &input, Some(CONTENT.shopkeeper())).unwrap();
+    let mut w = World::seeded(7, &input, Some(&CONTENT)).unwrap();
     add_item(&mut w, "銅");
     walk(&mut w, 1000);
     for _ in 0..128 {
@@ -180,7 +180,8 @@ fn hidden_movement_and_velocity_stay_private_until_seen_again() {
         "",
         &[fixture::resident(1, (12799, 35328), "旅人")],
     )
-    .unwrap();
+    .unwrap()
+    .near_sighted();
     let player = w.control;
     let traveler = Control(w.individuals.residents()[0]);
     let first = w.objects().residents.remove(0);
@@ -191,10 +192,7 @@ fn hidden_movement_and_velocity_stay_private_until_seen_again() {
         w.advance(TICK_MICROS);
     }
     let mut b = resume(&w);
-    let old = &b.objects().residents[0];
-    assert!(!old.visible);
-    assert_eq!((old.position, old.last_seen_tick), (first.position, 0));
-    assert_eq!(old.velocity, Velocity::default());
+    assert!(b.objects().residents.is_empty());
     for world in [&mut w, &mut b] {
         world.control = traveler;
         walk(world, -1000);
@@ -206,7 +204,7 @@ fn hidden_movement_and_velocity_stay_private_until_seen_again() {
     }
     let back = &b.objects().residents[0];
     assert!(back.visible && back.velocity.x < 0);
-    assert_eq!(back.observed_id, first.observed_id);
+    assert_ne!(back.observed_id, first.observed_id);
 }
 
 fn replay(a: &mut World, b: &mut World, input: Input) -> Result<Vec<Event>, Rejected> {
@@ -221,7 +219,7 @@ fn replay(a: &mut World, b: &mut World, input: Input) -> Result<Vec<Event>, Reje
 #[test]
 fn named_walk_resumes_after_each_input_including_held_motion_and_refusals() {
     let scenario::Scenario { mut world, inputs } =
-        scenario::load("region_walk", Some(CONTENT.shopkeeper()), |file| {
+        scenario::load("region_walk", Some(&CONTENT), |file| {
             std::fs::read(format!("../../client/scenarios/{file}")).ok()
         })
         .unwrap();
@@ -250,7 +248,9 @@ fn last_fraction_and_both_clock_remainders_survive_a_paused_order() {
         walk_mm_per_second: 2461,
         ..SurfaceTuning::STANDARD
     };
-    let mut a = World::with_tuning(fixture::frontier(), 9, tuning).unwrap();
+    let mut a = World::with_tuning(fixture::frontier(), 9, tuning)
+        .unwrap()
+        .at_once();
     let goal = Cell::new(3, 34).center();
     a.apply(Command::MoveTo(goal)).unwrap();
     for _ in 0..26 {
@@ -292,7 +292,7 @@ fn last_fraction_and_both_clock_remainders_survive_a_paused_order() {
 #[test]
 fn generated_route_uses_the_actual_surface_and_reaches_on_the_same_tick() {
     let input = RegionInput::from_seed(7, SurfaceTuning::for_radius(64));
-    let mut a = World::seeded(7, &input, Some(CONTENT.shopkeeper())).unwrap();
+    let mut a = World::seeded(7, &input, Some(&CONTENT)).unwrap().at_once();
     let start = a.observe().player.cell;
     let goal = Cell::new(start.x + 1, start.y).center();
     a.apply(Command::MoveTo(goal)).unwrap();

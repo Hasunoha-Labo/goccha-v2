@@ -1,0 +1,48 @@
+key	walk	stopped	bag	bag, pointing	item menu	status page	body	body's menu	body and bag	ground	shop	shop alone	map	talk	talk, answering	world menu	pause menu	settings	settings, volume	settings, size	settings, sizes	fallen	fallen, looking	fallen, bag	dark
+↑	set_move	set_move	set_move	set_move	set_move	set_move	goods off, set_move	goods menu off, goods off, set_move	goods off, set_move	goods off, set_move	bag off, set_move, shop off	set_move, shop off	set_move	reply	reply	set_move, world menu off	-	focus	focus	focus	size pointed at	set_move	set_move	set_move	-
+↓	set_move	set_move	set_move	set_move	set_move	set_move	goods off, set_move	goods menu off, goods off, set_move	goods off, set_move	goods off, set_move	bag off, set_move, shop off	set_move, shop off	set_move	reply	reply	set_move, world menu off	line	focus	focus	focus	size pointed at	set_move	set_move	set_move	-
+←	set_move	set_move	set_move	set_move	set_move	set_move	goods off, set_move	goods menu off, goods off, set_move	goods off, set_move	goods off, set_move	bag off, set_move, shop off	set_move, shop off	set_move	-	-	set_move, world menu off	-	focus	volume	-	-	set_move	set_move	set_move	-
+→	set_move	set_move	set_move	set_move	set_move	set_move	goods off, set_move	goods menu off, goods off, set_move	goods off, set_move	goods off, set_move	bag off, set_move, shop off	set_move, shop off	set_move	-	-	set_move, world menu off	-	focus	volume	focus	-	set_move	set_move	set_move	-
+V	crouched on	crouched on	crouched on	crouched on	crouched on	crouched on	crouched on	crouched on	crouched on	crouched on	crouched on	crouched on	crouched on	-	-	crouched on, world menu off	-	-	-	-	-	-	-	-	-
+左ボタン	move_to	move_to	move_to	move_to	item menu off	move_to	-	goods menu off	-	-	-	-	-	-	-	-	-	-	-	-	size pointed at, sizes off	-	-	-	-
+Space	stopped on	stopped off	stopped on	stopped on	stopped on	stopped on	stopped on	stopped on	stopped on	stopped on	stopped on	stopped on	stopped on	words	talk_action, words	stopped on, world menu off	pause menu off	-	-	size pointed at, sizes on	size pointed at, sizes off	stopped on	stopped on	stopped on	-
+W	slide	slide	slide	slide	slide	slide	slide	slide	slide	slide	slide	slide	slide	-	-	slide, world menu off	-	-	-	-	-	slide	slide	slide	-
+S	slide	slide	slide	slide	slide	slide	slide	slide	slide	slide	slide	slide	slide	-	-	slide, world menu off	-	-	-	-	-	slide	slide	slide	-
+A	slide	slide	slide	slide	slide	slide	slide	slide	slide	slide	slide	slide	slide	-	-	slide, world menu off	-	-	-	-	-	slide	slide	slide	-
+D	slide	slide	slide	slide	slide	slide	slide	slide	slide	slide	slide	slide	slide	-	-	slide, world menu off	-	-	-	-	-	slide	slide	slide	-
+Q	turn	turn	turn	turn	turn	turn	turn	turn	turn	turn	turn	turn	turn	-	-	turn, world menu off	-	-	-	-	-	turn	turn	turn	-
+E	turn	turn	turn	turn	bag_action equip, item menu off	turn	turn	turn	turn	turn	turn	turn	turn	-	-	turn, world menu off	-	-	-	-	-	turn	turn	turn	-
+R	tilt	tilt	tilt	tilt	tilt	tilt	goods off, loot_action 0	tilt	goods off, loot_action 0	goods off, next thing, pick_up	tilt	tilt	tilt	-	-	tilt, world menu off	-	-	-	-	-	tilt	tilt	tilt	-
+F	tilt	tilt	tilt	tilt	tilt	tilt	tilt	tilt	tilt	tilt	tilt	tilt	tilt	-	-	tilt, world menu off	-	-	-	-	-	tilt	tilt	tilt	-
+ホイール上	zoom	zoom	zoom	zoom	item menu off	zoom	-	goods menu off	-	-	-	-	-	-	-	world menu off	-	-	-	-	-	-	zoom	-	-
+ホイール下	zoom	zoom	zoom	zoom	item menu off	zoom	-	goods menu off	-	-	-	-	-	-	-	world menu off	-	-	-	-	-	-	zoom	-	-
+右ボタン	world menu on	world menu on	-	-	item menu off	-	-	goods menu off	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-
+中ボタン	-	-	-	-	item menu off	-	-	goods menu off	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-
+C	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	world menu off	-	-	-	-	-	-	-	-	-
+J	attack	attack	-	-	-	-	attack, goods off	-	-	attack, goods off	-	-	-	-	-	attack, world menu off	-	-	-	-	-	attack	attack	-	-
+G	next thing, pick_up	-	next thing, pick_up	next thing, pick_up	-	next thing, pick_up	next thing, pick_up	-	next thing, pick_up	next thing, pick_up	-	-	-	-	-	next thing, pick_up, world menu off	-	-	-	-	-	-	-	-	-
+X	next thing	next thing	next thing	next thing	-	next thing	next thing	-	next thing	next thing	-	-	-	-	-	next thing, world menu off	-	-	-	-	-	-	-	-	-
+<	use_stairs	-	-	-	-	-	use_stairs	-	-	use_stairs	-	-	-	-	-	use_stairs, world menu off	-	-	-	-	-	use_stairs	use_stairs	-	-
+Alt	rims on	rims on	-	-	-	-	rims on	-	-	rims on	-	-	-	-	-	rims on	-	-	-	-	-	-	-	-	rims on
+Shift	aim on	aim on	aim on	aim on	aim on	aim on	aim on	aim on	aim on	aim on	aim on	aim on	-	-	-	aim on	-	-	-	-	-	aim on	aim on	aim on	-
+Enter	-	-	-	-	-	-	-	-	-	-	-	-	-	words	talk_action, words	world menu off	pause menu off	-	-	size pointed at, sizes on	size pointed at, sizes off	dark on	dark on	-	-
+Tab	bag on	bag on	bag off	bag off	bag off, item menu off	status off	bag on	bag on	bag off	bag on	bag off	bag on	bag on, map off	-	-	bag on, world menu off	-	focus	focus	focus	-	bag on	bag on	bag off	-
+K	bag on, status on	bag on, status on	status on	status on	item menu off, status on	bag off, status off	-	-	-	-	-	-	bag on, map off, status on	-	-	bag on, status on, world menu off	-	-	-	-	-	bag on, status on	bag on, status on	status on	-
+1	bag_action equip	bag_action equip	bag_action equip	slots	item menu off, slots	bag_action equip	bag_action equip	-	bag_action equip	bag_action equip	bag_action equip	bag_action equip	-	-	-	bag_action equip, world menu off	-	-	-	-	-	bag_action equip	bag_action equip	bag_action equip	-
+2	bag_action use	bag_action use	bag_action use	-	item menu off	bag_action use	bag_action use	-	bag_action use	bag_action use	bag_action use	bag_action use	-	-	-	bag_action use, world menu off	-	-	-	-	-	bag_action use	bag_action use	bag_action use	-
+3	-	-	-	slots	item menu off, slots	-	-	-	-	-	-	-	-	-	-	world menu off	-	-	-	-	-	-	-	-	-
+4	-	-	-	slots	item menu off, slots	-	-	-	-	-	-	-	-	-	-	world menu off	-	-	-	-	-	-	-	-	-
+5	-	-	-	slots	item menu off, slots	-	-	-	-	-	-	-	-	-	-	world menu off	-	-	-	-	-	-	-	-	-
+6	-	-	-	slots	item menu off, slots	-	-	-	-	-	-	-	-	-	-	world menu off	-	-	-	-	-	-	-	-	-
+7	-	-	-	slots	item menu off, slots	-	-	-	-	-	-	-	-	-	-	world menu off	-	-	-	-	-	-	-	-	-
+8	-	-	-	slots	item menu off, slots	-	-	-	-	-	-	-	-	-	-	world menu off	-	-	-	-	-	-	-	-	-
+9	-	-	-	slots	item menu off, slots	-	-	-	-	-	-	-	-	-	-	world menu off	-	-	-	-	-	-	-	-	-
+0	-	-	-	slots	item menu off, slots	-	-	-	-	-	-	-	-	-	-	world menu off	-	-	-	-	-	-	-	-	-
+U	-	-	-	-	bag_action use, item menu off	-	-	-	-	-	-	-	-	-	-	world menu off	-	-	-	-	-	-	-	-	-
+T	-	-	bag_action rotate	bag_action rotate	bag_action rotate, item menu off	-	-	-	bag_action rotate	-	bag_action rotate	-	-	-	-	world menu off	-	-	-	-	-	-	-	bag_action rotate	-
+M	map on	map on	bag off, map on	bag off, map on	bag off, item menu off, map on	bag off, map on, status off	goods off, map on	goods menu off, goods off, map on	bag off, goods off, map on	goods off, map on	bag off, map on, shop off	map on, shop off	map off	-	-	map on, world menu off	-	-	-	-	-	-	-	-	-
+F5	notice, save	notice, save	notice, save	notice, save	notice, save	notice, save	notice, save	notice, save	notice, save	notice, save	notice, save	notice, save	notice, save	notice, save	notice, save	notice, save, world menu off	notice, save	-	-	-	-	-	-	-	-
+F9	notice	notice	notice	notice	notice	notice	notice	notice	notice	notice	notice	notice	notice	notice	notice	notice, world menu off	notice	-	-	-	-	notice	notice	notice	-
+F3	meter	meter	meter	meter	meter	meter	meter	meter	meter	meter	meter	meter	meter	-	-	meter, world menu off	-	-	-	-	-	meter	meter	meter	-
+Delete	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	world menu off	-	-	-	-	-	-	-	-	-
+Esc	pause menu on	pause menu on	bag off	bag off	item menu off	bag off, status off	goods off	goods menu off	goods off	goods off	bag off, shop off	shop off	map off	reply, talk off	reply, talk off, words	world menu off	pause menu off	focus, pause menu on, settings off	focus, pause menu on, settings off	focus, pause menu on, settings off	size pointed at, sizes off	pause menu on	result on	bag off	-

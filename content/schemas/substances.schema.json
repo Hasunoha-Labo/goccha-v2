@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Substances",
+  "description": "What nothing carried is made of: skin and ground so far. It has properties like a material, but\nno tier, no weight and no price, so that no loot and no shop can have it.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/substances.schema.json"
+      ]
+    },
+    "grounds": {
+      "$ref": "#/$defs/Grounds"
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Substance"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 1,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "records",
+    "grounds"
+  ],
+  "$defs": {
+    "Grounds": {
+      "description": "What a foot meets on each kind of ground: the id of a substance or of a material.",
+      "type": "object",
+      "properties": {
+        "cartway": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "dirt": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "footway": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "grass": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "road": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "rock": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "stone": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "water": {
+          "description": "Nobody stands in water: they cross it on stones.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "grass",
+        "road",
+        "dirt",
+        "water",
+        "rock",
+        "stone",
+        "cartway",
+        "footway"
+      ]
+    },
+    "Properties": {
+      "description": "What a substance is like, whatever is made of it. Rules read `hardness`, `brittle` and `absorbent`\nso far.",
+      "type": "object",
+      "properties": {
+        "absorbent": {
+          "description": "Soaks up liquid.",
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "adhesive": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "arcane_conduit": {
+          "description": "Lets magic flow through.",
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "brittle": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "conductive": {
+          "description": "Carries electricity, not heat.",
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "cursed": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "flammable": {
+          "description": "Catches fire easily.",
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "hardness": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 1
+        },
+        "sanctified": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "flammable",
+        "conductive",
+        "adhesive",
+        "brittle",
+        "arcane_conduit",
+        "absorbent",
+        "sanctified",
+        "cursed",
+        "hardness"
+      ]
+    },
+    "Substance": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "No material has the same.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        "properties_percent": {
+          "$ref": "#/$defs/Properties"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "properties_percent"
+      ]
+    }
+  }
+}

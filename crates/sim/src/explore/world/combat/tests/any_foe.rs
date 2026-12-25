@@ -4,17 +4,18 @@
 //! below a tenth, a blow longer than 1.7 m or thinner than 4 units to a side, a windup longer
 //! than a second and a sight beyond 5 m, for which the ground or the time would not do.
 use super::*;
+use crate::explore::Content;
 use crate::explore::definitions::json;
 use crate::explore::tests::support::build;
 
-const ID: &str = "anything";
+pub(super) const ID: &str = "anything";
 
 /// SplitMix64.
-struct Draw(u64);
+pub(super) struct Draw(pub(super) u64);
 
 impl Draw {
     /// From `low` to `high`, both included.
-    fn from(&mut self, low: i32, high: i32) -> i32 {
+    pub(super) fn from(&mut self, low: i32, high: i32) -> i32 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -22,11 +23,11 @@ impl Draw {
         low + ((z ^ (z >> 31)) % (high - low + 1) as u64) as i32
     }
 
-    fn coin(&mut self) -> bool {
+    pub(super) fn coin(&mut self) -> bool {
         self.from(0, 1) == 1
     }
 
-    fn cell(&mut self, w: &World) -> Pos {
+    pub(super) fn cell(&mut self, w: &World) -> Pos {
         loop {
             let (x, y) = (self.from(1, 22), self.from(1, 14));
             if w.area.walkable(Cell::new(x, y)) {
@@ -37,13 +38,14 @@ impl Draw {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Numbers {
+pub(super) struct Numbers {
     walk: i32,
     struck: i32,
     stops: bool,
     /// Of the traveller's own blow.
     reach: i32,
-    sight: i32,
+    pub(super) sight: i32,
+    pub(super) territory: i32,
     /// Its charge is as long as the way to the nearest it charges from.
     passes: bool,
 }
@@ -67,7 +69,7 @@ const ARENA: [&str; 16] = [
     "########################",
 ];
 
-fn ground(walls: bool) -> World {
+pub(super) fn ground(walls: bool) -> World {
     let mut rows = ARENA.map(String::from);
     if !walls {
         for row in &mut rows[1..15] {
@@ -79,8 +81,19 @@ fn ground(walls: bool) -> World {
     World::from_surface(build(&rows), 1, SurfaceTuning::STANDARD)
 }
 
-/// A creature drawn whole, waiting somewhere on `ground`; None where the definitions refuse it.
-fn drawn(ground: &World, draw: &mut Draw) -> Option<(World, Numbers)> {
+/// From the softest to the hardest, one that gives way and brittle ones.
+const STUFFS: [&str; 7] = [
+    "flesh",
+    "leather",
+    "chitin",
+    "bone",
+    "iron",
+    "glass",
+    "adamantite",
+];
+
+/// A creature drawn whole; None where the definitions refuse it.
+pub(super) fn defined(draw: &mut Draw) -> Option<(Content, Numbers)> {
     let reach = draw.from(300, 1700);
     let far = draw.from(2, reach);
     // An aim is kept in thousandths, so a thinner blow could pass beside whom it is aimed at.
@@ -103,22 +116,39 @@ fn drawn(ground: &World, draw: &mut Draw) -> Option<(World, Numbers)> {
         stops: draw.coin(),
         reach: draw.from(700, 2400),
         sight,
+        territory: draw.from(1000, 2 * sight),
         passes: ram.is_some() && pace * length * 16 / 1000 >= near,
     };
+    let turning = draw.coin().then(|| {
+        json!({
+            "degrees_per_second": draw.from(200, 2000),
+            "degrees_per_second_squared": draw.from(1000, 20_000),
+        })
+    });
+    let layers: Vec<_> = (0..draw.from(1, 3))
+        .map(|_| {
+            let of = STUFFS[draw.from(0, STUFFS.len() as i32 - 1) as usize];
+            json!({"of": of, "depth_hundredths_mm": draw.from(1, 600)})
+        })
+        .collect();
     let record = json!({
         "id": ID,
         "name": "何か",
         "hp_points": 60_000,
-        "innate_protection_points": draw.from(0, 40),
+        "layers": layers,
         "body": {
             "walk_radius_units": numbers.walk,
             "struck_radius_units": numbers.struck,
-            "stops_traveller": numbers.stops,
+            "longest_units": 512,
+            "solid": numbers.stops,
         },
+        "turning": turning,
         "gear": null,
         "remains": null,
         "attack": {
             "power_points": draw.from(1, 30),
+            "form": {"width_mm": draw.from(1, 200), "thickness_mm": draw.from(1, 60)},
+            "of": STUFFS[draw.from(0, STUFFS.len() as i32 - 1) as usize],
             "reach_units": reach,
             "windup_ticks": windup,
             "recovery_ticks": draw.from(1, 60),
@@ -129,11 +159,21 @@ fn drawn(ground: &World, draw: &mut Draw) -> Option<(World, Numbers)> {
                 "far_half_width_units": draw.from(4, near_half),
             },
         },
-        "pursuit": {"sight_units": sight, "speed_permille": draw.from(100, 1000)},
+        "pursuit": {
+            "sight_units": sight,
+            "territory_units": numbers.territory,
+            "hearing_permille": draw.from(0, 3000),
+            "speed_permille": draw.from(100, 1000),
+        },
         "ram": ram,
     });
     let content = CONTENT.with(&[Change::new(Kind::Enemy, Some(ID), "", record)]);
-    let content = content.ok()?;
+    Some((content.ok()?, numbers))
+}
+
+/// One waiting somewhere on `ground`.
+pub(super) fn drawn(ground: &World, draw: &mut Draw) -> Option<(World, Numbers)> {
+    let (content, numbers) = defined(draw)?;
     let rules = RULES
         .replace("iron_beetle", ID)
         .replace("\t1440\t", &format!("\t{}\t", numbers.reach));
@@ -143,11 +183,11 @@ fn drawn(ground: &World, draw: &mut Draw) -> Option<(World, Numbers)> {
 
 /// The traveller at `me` and the creature at `it`, which it takes for its home.
 fn put(w: &mut World, me: Pos, it: Pos) -> PersistentId {
-    let foe = w.individuals.fighters()[1];
+    let foe = w.individuals.creatures()[0];
     for (id, at) in [(w.control.0, me), (foe, it)] {
         w.individuals.move_character(id, |p, _, _| *p = at);
     }
-    w.individuals.fighter_mut(foe).home = Some(it);
+    w.individuals.move_home(foe, it);
     w.refresh_objects();
     foe
 }
@@ -226,8 +266,8 @@ fn whatever_it_is_the_fight_keeps_its_rules() {
 
 fn fight(w: &mut World, n: Numbers, draw: &mut Draw, t: &mut Tally) {
     let me = w.control.0;
-    let foe = w.individuals.fighters()[1];
-    let home = w.individuals.fighter(foe).unwrap().home.unwrap();
+    let foe = w.individuals.creatures()[0];
+    let (home, _) = w.individuals.drive(foe).unwrap().watch().unwrap();
     // How near two that stop each other may come: both step at once from what they last saw.
     let stride = |w: &World, id| {
         let v = w.individuals.read_character(id, |_, m, _| m.velocity);
@@ -282,8 +322,10 @@ fn fight(w: &mut World, n: Numbers, draw: &mut Draw, t: &mut Tally) {
                 w.apply(Command::Attack(handle)).unwrap();
             }
         }
-        let noticed = w.visible_id(foe, me).is_some() && within(home, my_place, n.sight);
+        let noticed = w.visible_id(foe, me).is_some() && within(home, my_place, n.territory);
         let ramming = w.individuals.fighter(foe).unwrap().ramming;
+        // One that takes its time to turn also takes it to come to a stand.
+        let runs_on = w.turning(foe).map_or(0, |_| stride(w, foe));
         let events = tick(w);
         let (my_now, its_now) = (w.position(me), w.position(foe));
 
@@ -297,9 +339,12 @@ fn fight(w: &mut World, n: Numbers, draw: &mut Draw, t: &mut Tally) {
             assert!(apart(was, now) < UNITS_PER_TILE);
         }
 
-        // It goes nowhere for someone it does not see, or who is off its ground.
+        // It goes nowhere for someone it does not see, or who is off its ground, but back.
         if !noticed && !ramming {
-            assert_eq!(its_now, its_place, "{n:?}: after someone unseen");
+            let own = w.individuals.dwells(foe).unwrap().1;
+            let back = own.errand == Errand::Back || its_now == home;
+            let stands = apart(its_now, its_place) <= runs_on;
+            assert!(stands || back, "{n:?}: after someone unseen");
             t.unseen += 1;
         }
 
@@ -335,13 +380,15 @@ fn fight(w: &mut World, n: Numbers, draw: &mut Draw, t: &mut Tally) {
                 !lands || ahead || aim == MoveIntent::STOP,
                 "{n:?}: behind it"
             );
+            // Felt or held off, it is one or the other.
+            let felt = cue(&events, 0, Cue::Hurt);
             assert_eq!(
-                cue(&events, 0, Cue::Hurt),
+                felt || cue(&events, 0, Cue::Block),
                 lands,
                 "{n:?}: {tell:?} {offset:?}"
             );
             if w.visible_id(me, foe).is_some() {
-                assert_eq!(its_cue(Cue::Hit), lands);
+                assert_eq!(its_cue(Cue::Hit), felt);
             }
             *if lands {
                 &mut t.foe_hits
@@ -353,7 +400,8 @@ fn fight(w: &mut World, n: Numbers, draw: &mut Draw, t: &mut Tally) {
         if f.phase == Phase::Windup {
             let seen = w.combatants().into_iter().find(|c| c.observed_id != 0);
             if let Some(seen) = seen {
-                raised = Some((seen.tell.expect("a windup in sight"), seen.facing));
+                raised = seen.tell.zip(seen.aim);
+                assert!(raised.is_some(), "a windup in sight");
             } else if raised.is_none() {
                 return;
             }
@@ -365,11 +413,8 @@ fn fight(w: &mut World, n: Numbers, draw: &mut Draw, t: &mut Tally) {
         let mine = w.individuals.fighter(me).unwrap();
         if swung && mine.phase == Phase::Strike && mine.start == w.tick {
             let lands = within(my_now, its_now, hits_from) && sees(w);
-            assert_eq!(
-                cue(&events, 0, Cue::Hit),
-                lands,
-                "{n:?}: {my_now:?} {its_now:?}"
-            );
+            let felt = cue(&events, 0, Cue::Hit);
+            assert!(!felt || lands, "{n:?}: {my_now:?} {its_now:?}");
             assert_eq!(cue(&events, 0, Cue::Miss), !lands);
             *if lands { &mut t.hits } else { &mut t.misses } += 1;
         }
@@ -409,8 +454,15 @@ fn whatever_it_is_it_gets_to_one_who_stands() {
             x: me.x + n.sight * 7 / 10,
             y: me.y + draw.from(-600, 600),
         };
+        if apart(me, it) > n.territory {
+            continue;
+        }
         put(&mut w, me, it);
-        assert!((0..1500).any(|_| cue(&tick(&mut w), 0, Cue::Hurt)), "{n:?}");
+        let reached = |events: &[Event]| {
+            let felt = cue(events, 0, Cue::Hurt);
+            felt || cue(events, 0, Cue::Block)
+        };
+        assert!((0..1500).any(|_| reached(&tick(&mut w))), "{n:?}");
         struck += 1;
     }
     println!("struck {struck}, left out {past}");

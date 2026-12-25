@@ -1,0 +1,77 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "cow_young",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    647
+   ],
+   "duration_sec": 21.6,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "move": {
+   "play_range": [
+    0,
+    23
+   ],
+   "duration_sec": 0.8,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.22,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.5,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.72,
+     "share": 0.62
+    }
+   ],
+   "stride_cycles": 1,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.3
+    ]
+   }
+  }
+ }
+}

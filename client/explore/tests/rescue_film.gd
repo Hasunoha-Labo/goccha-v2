@@ -12,6 +12,7 @@ extends SceneTree
 ## without a display it plays the same journey and writes no pictures.
 
 const Driver := preload("res://explore/tests/driver.gd")
+const CryptByStart := preload("res://explore/tests/crypt_by_start.gd")
 const RealFight := preload("res://explore/tests/real_fight.gd")
 const OUT := "/out/film"
 ## Where a walk back ends if an opponent stands there [tiles].
@@ -95,6 +96,8 @@ func _play() -> String:
 			failure = await fight.kill()
 		if failure == "":
 			failure = await fight.descend()
+		if failure == "":
+			failure = CryptByStart.go(port, [CryptByStart.MEET], drive.frame.bind(fight.seconds))
 	if failure != "":
 		return failure
 	drive.tap(KEY_F5)
@@ -208,11 +211,16 @@ func _shown(around: Vector2) -> Vector2:
 	return Vector2.INF
 
 
+## The thing on the ground that G means, or 0; what holds goods is not one.
+func _offered() -> int:
+	return 0 if view.pickup.holder != 0 else view.pickup.marked()
+
+
 ## G until nothing is offered, each as the player sees it: the walk up, the kneel, the hand.
 func _gather(what: String, every: int) -> String:
 	beat = what
 	for i in 40:
-		if port.objects.items.is_empty() or view.pickup.marked() == 0:
+		if port.objects.items.is_empty() or _offered() == 0:
 			return ""
 		var before: int = port.objects.bag.items.size() + port.objects.items.size()
 		drive.tap(KEY_G)
@@ -220,9 +228,9 @@ func _gather(what: String, every: int) -> String:
 			drive.frame()
 			if every > 0:
 				await _shoot()
-			if port.objects.bag.items.size() + port.objects.items.size() != before or (step > 20 and view.pickup.marked() != 0):
+			if port.objects.bag.items.size() + port.objects.items.size() != before or (step > 20 and _offered() != 0):
 				break
-	return "" if view.pickup.marked() == 0 else "%d things are still lying" % port.objects.items.size()
+	return "" if _offered() == 0 else "%d things are still lying" % port.objects.items.size()
 
 
 func _travel(to: Vector2i) -> String:

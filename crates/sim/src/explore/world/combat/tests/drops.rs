@@ -2,7 +2,7 @@
 use super::super::armor_drop::{APART, OFF_STAIRS, beside, landing};
 use super::*;
 use crate::explore::{
-    EntityKind, Feature, Ground, Tile, ecs::CarriedBy, observation::PICKUP_REACH, spatial::Plane,
+    Feature, Ground, Tile, ecs::CarriedBy, observation::PICKUP_REACH, spatial::Plane,
 };
 
 pub(super) const GRASS: (Ground, Option<Feature>) = (Ground::Grass, None);
@@ -148,7 +148,7 @@ pub(super) fn place(w: &mut World, id: PersistentId, to: Pos, facing: (i64, i64)
     let tick = w.tick;
     w.individuals.move_character(id, |at, motion, knowledge| {
         *at = to;
-        motion.facing = MoveIntent::new(facing.0, facing.1);
+        motion.face(MoveIntent::new(facing.0, facing.1));
         knowledge.perceive(area, to.cell(), tick);
     });
     w.refresh_objects();
@@ -209,7 +209,8 @@ fn drops(events: &[Event]) -> Vec<(u32, Option<u32>)> {
 /// the item is in sight, and names the body only if its fall was too.
 #[test]
 fn a_drop_names_its_source_only_when_both_were_seen() {
-    // The traveller stands at the centre of (20, 20) and sees 8 tiles.
+    // The traveller stands at the centre of (20, 20) and sees everything within 8 tiles. Bodies
+    // and pieces have reaches of their own beyond that, which would hide the edge.
     let edge = Cell::new(20, 12).center();
     let beyond = Pos {
         y: edge.y - 100,
@@ -222,8 +223,8 @@ fn a_drop_names_its_source_only_when_both_were_seen() {
         (beyond, toward, false, true),
         (Cell::new(20, 5).center(), toward, false, false),
     ] {
-        let mut w = clad_arena(|_| GRASS);
-        let beetle = w.individuals.fighters()[1];
+        let mut w = clad_arena(|_| GRASS).near_sighted();
+        let beetle = w.individuals.creatures()[0];
         let armor = armor_of(&w, beetle);
         place(&mut w, beetle, body, facing);
         let source = body_handle(&w, beetle);
@@ -253,12 +254,140 @@ fn a_drop_names_its_source_only_when_both_were_seen() {
     }
 }
 
+/// What fell off a body and what the traveller laid down lie there like anything else: noticed by
+/// their size, on and on as after a file. Near or not at all is told that something fell.
+#[test]
+fn what_fell_or_was_laid_down_is_noticed_by_its_size() {
+    let put = |mut w: World, body: Cell| {
+        let beetle = w.individuals.creatures()[0];
+        place(&mut w, beetle, body.center(), (0, 1000));
+        (w, beetle)
+    };
+    let (mut fallen, beetle) = put(clad_arena(|_| GRASS), Cell::new(1, 1));
+    fell(&mut fallen, beetle);
+    let mut laid = fallen.clone();
+    let me = laid.control.0;
+    place(&mut laid, me, Cell::new(1, 1).center(), (0, 1000));
+    let armor = laid.objects().items[0].observed_id;
+    laid.apply(Command::PickUp(armor)).unwrap();
+    laid.bag_action(BagAction::Drop(armor)).unwrap();
+    for mut w in [fallen, laid] {
+        let me = w.control.0;
+        let mut lying = w.individuals.projection().1.filter_map(|(id, parts)| {
+            let long = parts.item?.longest();
+            Some((id, parts.position?, 73 * long))
+        });
+        let (piece, lies, reach) = lying.next().unwrap();
+        assert!(lying.next().is_none());
+        drop(lying);
+        assert!((10 * UNITS_PER_TILE..50 * UNITS_PER_TILE).contains(&reach));
+        let mut told = [0; 2];
+        for i in 0..60 {
+            // Up and down over all distances, and close about the edge of its reach.
+            let far = match i % 3 {
+                0 => reach - 40 * i,
+                1 => reach + UNITS_PER_TILE + 40 * i,
+                _ => 2 * UNITS_PER_TILE + 700 * i,
+            };
+            let on = |v: i32| v + (f64::from(far) * 0.5f64.sqrt()) as i32;
+            let at = Pos {
+                x: on(lies.x),
+                y: on(lies.y),
+            };
+            place(&mut w, me, at, (0, 1000));
+            let mut resumed = w.save_state().rebuild().unwrap();
+            for _ in 0..17 {
+                tick(&mut w);
+                tick(&mut resumed);
+            }
+            assert_eq!(w.objects(), resumed.objects(), "{far} away");
+            let seen = item_handle(&w, piece).is_some();
+            if !(reach - 2..=reach + UNITS_PER_TILE).contains(&far) {
+                assert_eq!(seen, far < reach, "{far} away of {reach}");
+            }
+            told[usize::from(seen)] += 1;
+        }
+        assert!(told[0] > 10 && told[1] > 10, "{told:?}");
+    }
+    // Even an already labelled and broken piece keeps its material and durability hidden when
+    // first noticed from afar, and reveals them only once seen within 8 m.
+    let mut broken = World::new(ground(40, Cell::new(20, 20), |_| GRASS), 7);
+    let lies = Cell::new(1, 1).center();
+    let mut armor = crate::explore::catalog(&CONTENT)
+        .equipment("scale_armor", "iron")
+        .unwrap()
+        .with_label(true);
+    armor.damage(u32::MAX);
+    let reach = 73 * armor.longest();
+    broken
+        .individuals
+        .spawn_one(crate::explore::ecs::Components {
+            position: Some(lies),
+            plane: Some(Plane::default()),
+            item: Some(armor),
+            ..Default::default()
+        });
+    let me = broken.control.0;
+    let (mut far_seen, mut near_seen) = (0, 0);
+    for step in 2..=24 {
+        let far = step * UNITS_PER_TILE;
+        if far >= reach - UNITS_PER_TILE {
+            continue;
+        }
+        let on = |v: i32| v + (f64::from(far) * 0.5f64.sqrt()) as i32;
+        broken.individuals.remember(me, Default::default());
+        place(
+            &mut broken,
+            me,
+            Pos {
+                x: on(lies.x),
+                y: on(lies.y),
+            },
+            (0, 1000),
+        );
+        for _ in 0..17 {
+            tick(&mut broken);
+        }
+        let [item] = broken.objects().items.try_into().unwrap();
+        let near = far <= 8 * UNITS_PER_TILE;
+        assert_eq!(!item.name.is_empty(), near, "step {step}");
+        assert_eq!(
+            item.material.as_deref(),
+            near.then_some("iron"),
+            "step {step}"
+        );
+        assert_eq!(item.durability.is_some(), near, "step {step}");
+        assert_eq!(
+            broken.save_state().rebuild().unwrap().objects(),
+            broken.objects(),
+            "step {step}"
+        );
+        far_seen += usize::from(!near);
+        near_seen += usize::from(near);
+    }
+    assert!(far_seen > 5 && near_seen > 5, "{far_seen} {near_seen}");
+    // Whatever the tick, and so whoever has their turn in it.
+    for ticks in 0..17 {
+        let (mut w, beetle) = put(clad_arena(|_| GRASS), Cell::new(20, 8));
+        let armor = armor_of(&w, beetle);
+        for _ in 0..ticks {
+            tick(&mut w);
+        }
+        place(&mut w, beetle, Cell::new(20, 8).center(), (0, 1000));
+        assert_eq!(drops(&fell(&mut w, beetle)), [], "tick {ticks}");
+        for _ in 0..17 {
+            tick(&mut w);
+        }
+        assert!(item_handle(&w, armor).is_some());
+    }
+}
+
 /// Two creatures fall on one spot in one tick, a third out of sight. Each
 /// visible drop names its own body, and they do not cover each other.
 #[test]
 fn drops_of_one_tick_keep_their_own_sources_and_places() {
     let mut w = clad_arena(|_| GRASS);
-    let first = w.individuals.fighters()[1];
+    let first = w.individuals.creatures()[0];
     let (second, hidden) = (twin(&mut w, first), twin(&mut w, first));
     let spot = Cell::new(20, 16).center();
     for (id, at) in [
@@ -305,7 +434,7 @@ fn a_hemmed_in_body_keeps_its_armor_where_it_fell() {
         let ring = cell != pocket && cell.distance_squared(pocket) <= 2;
         if ring { (Ground::Water, None) } else { GRASS }
     });
-    let beetle = w.individuals.fighters()[1];
+    let beetle = w.individuals.creatures()[0];
     let armor = armor_of(&w, beetle);
     place(&mut w, beetle, pocket.center(), (0, 1000));
     let source = body_handle(&w, beetle);
@@ -323,14 +452,7 @@ fn armor_falls_in_reach_beside_the_creature_on_the_surface_and_below() {
     for below in [false, true] {
         let mut w = clad();
         if below {
-            let gate = w
-                .area
-                .places()
-                .iter()
-                .filter(|p| p.kind == EntityKind::DungeonEntrance)
-                .min_by_key(|p| p.position.cell().distance_squared(w.area.start()))
-                .unwrap()
-                .position;
+            let gate = crate::explore::dungeon::nearest_rooms(&w.area);
             walk(&mut w, gate);
             w.apply(Command::UseStairs).unwrap();
         }

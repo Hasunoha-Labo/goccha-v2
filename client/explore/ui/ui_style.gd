@@ -5,43 +5,24 @@ extends RefCounted
 const Fonts := preload("res://explore/ui/ui_fonts.gd")
 const INK := Color("1c2025")
 const INK_2 := Color("282e35")
-const INK_3 := Color("394149")
 const INK_4 := Color("62676d")
 const INK_5 := Color("a5a6a5")
-const UMBER := Color("2b2420")
 const STONE := Color("877d73")
 const STONE_LIGHT := Color("b8ab99")
 const PARCHMENT_DIM := Color("d5cbb9")
 const PARCHMENT := Color("f7f0df")
 const TIMBER_DARK := Color("633c24")
-const TIMBER := Color("84694e")
-const OCHRE := Color("ad8c62")
 const HARVEST := Color("e0af63")
 const WHEAT := Color("f7da94")
-const MOSS_DARK := Color("325438")
-const MOSS := Color("527a46")
 const LEAF := Color("7da356")
 const SPRING := Color("b2c973")
-const SEA_DARK := Color("294866")
-const SEA := Color("3d6e8f")
 const SKY := Color("6ba1ba")
 const SKY_LIGHT := Color("abd6e3")
-const BLOOD := Color("7d2932")
 const CRIMSON := Color("b3423e")
-## 主人公への強打・会心の数字。暗い縁取りの上でも通常被弾の ROSE 以上に読める明るい赤。
-const SCARLET := Color("ff5a4a")
 const ROSE := Color("db745e")
 const FLESH := Color("f2b094")
-const VOID := Color("5c1f70")
-const ELDRITCH := Color("9630ad")
-const ELDRITCH_LIGHT := Color("d65ce0")
-const TOXIC := Color("73e05c")
-const SPIRIT := Color("4ce8d6")
-const BRONZE := Color("9e681c")
 const GOLD := Color("dba228")
 const GOLD_LIGHT := Color("fff3b0")
-const STEEL := Color("8a9bb0")
-const SILVER := Color("c7cfdd")
 const WHITE := Color("ffffff")
 
 const _PANEL_BG := Color("1f1c1a", 0.94)
@@ -324,14 +305,6 @@ static func clipped_label(
 	return node
 
 
-## 文字の長さで幅が変わらないボタン。幅は custom_minimum_size かコンテナの伸縮で与える。
-static func clipped_button(text: String, callback: Callable, tooltip: String = "") -> Button:
-	var node := button(text, callback, tooltip)
-	node.clip_text = true
-	node.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	return node
-
-
 ## コンテナでない親の中で、node を rect ちょうどに置く。最小寸法も rect に合わせる。
 static func place(node: Control, rect: Rect2) -> void:
 	node.custom_minimum_size = rect.size
@@ -366,19 +339,6 @@ static func v_scroll(content_width: float, height: float) -> ScrollContainer:
 	return scroll
 
 
-## 説明欄の見出しに置く額縁つきのアイコン。中の TextureRect は "Icon" という名前で引ける。
-static func icon_badge(tex: Texture2D, size: int, accent: Color) -> PanelContainer:
-	var badge := PanelContainer.new()
-	badge.custom_minimum_size = Vector2(size, size)
-	badge.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.add_theme_stylebox_override("panel", box(INK.lerp(accent, 0.10), accent, 1, 0, 3))
-	var rect := fixed_icon(tex)
-	rect.name = "Icon"
-	badge.add_child(rect)
-	return badge
-
-
 ## アイコンの右に content を並べる。
 static func icon_row(icon_name: String, content: Control, size: int = ICON_SIZE) -> HBoxContainer:
 	var row := HBoxContainer.new()
@@ -387,15 +347,6 @@ static func icon_row(icon_name: String, content: Control, size: int = ICON_SIZE)
 	row.add_child(icon_rect(icon_name, size))
 	row.add_child(content)
 	return row
-
-
-static func icon_button(
-	icon_name: String, text: String, callback: Callable, tooltip: String = ""
-) -> Button:
-	var node := button(text, callback, tooltip)
-	node.icon = icon_texture(icon_name)
-	apply_icon_filter(node, node.icon)
-	return node
 
 
 static func pill(
@@ -414,57 +365,6 @@ static func pill(
 		content = icon_row(icon_name, content)
 	panel.add_child(content)
 	return panel
-
-
-class StatBar:
-	extends Control
-	## 枠付きの細いゲージ。value/max を fill 色で描き、中央に文字を重ねる。
-
-	var value := 0.0
-	var maximum := 1.0
-	var fill := Color("b3423e")
-	var back := INK_2
-	var caption := ""
-	var caption_size := 11
-	var text_scale := 1.0
-
-	func _init(fill_color: Color = Color("b3423e"), height: int = 12) -> void:
-		fill = fill_color
-		custom_minimum_size = Vector2(40, height)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func set_ui_text_scale(scale_factor: float) -> void:
-		text_scale = scale_factor
-		queue_redraw()
-
-	func set_value(current: float, top: float, text: String = "") -> void:
-		value = current
-		maximum = maxf(top, 0.001)
-		caption = text
-		queue_redraw()
-
-	func _draw() -> void:
-		var rect := Rect2(Vector2.ZERO, size)
-		draw_rect(rect, INK)
-		draw_rect(rect.grow(-1), back)
-		var ratio := clampf(value / maximum, 0.0, 1.0)
-		if ratio > 0.0:
-			var inner := rect.grow(-1)
-			inner.size.x = maxf(1.0, floorf(inner.size.x * ratio))
-			draw_rect(inner, fill)
-			draw_rect(Rect2(inner.position, Vector2(inner.size.x, 1)), fill.lightened(0.3))
-		if caption != "":
-			var font: Font = get_theme_default_font()
-			var font_size := maxi(1, roundi(caption_size * text_scale))
-			var text_size := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-			var pos := Vector2(
-				floorf((size.x - text_size.x) / 2.0),
-				floorf((size.y + font.get_ascent(font_size) - font.get_descent(font_size)) / 2.0)
-			)
-			draw_string_outline(
-				font, pos, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 3, INK
-			)
-			draw_string(font, pos, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, PARCHMENT)
 
 
 static func clear_children(node: Node) -> void:
@@ -494,10 +394,3 @@ static func hbox(parent: Control, separation: int = 6) -> HBoxContainer:
 	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(container)
 	return container
-
-
-static func spacer(parent: Control) -> void:
-	var gap := Control.new()
-	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(gap)

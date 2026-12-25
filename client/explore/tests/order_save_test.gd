@@ -33,7 +33,7 @@ func _orders_on_the_way_at_the_start() -> String:
 	for i in 300:
 		drive.frame(TICK)
 		beyond += 1 if port.query_pick_up(item) == "out_of_reach" else 0
-		if beyond > 45:
+		if beyond > 20:
 			break
 	drive.hold(KEY_UP, false)
 	drive.frame(TICK)
@@ -137,11 +137,13 @@ func _saved_with(give: Callable, on_the_way: int, deed: String) -> String:
 	if not drive.view.orders.active() or (on_the_way > 0 and port.snapshot.player.destination == null):
 		return "no order on its way: order %s, toward %s" % [drive.view.orders.active(), port.snapshot.player.destination]
 	var stood: Vector2i = port.snapshot.player.position
+	# The save ends the walk, and the traveller comes to rest after it.
+	var rests: float = port.coast() * GocchaExplore.UNITS_PER_TILE + 1.0
 	failure = await _saved_on_the_way(TICKS)
 	if failure != "":
 		return failure
 	port = drive.view.port
-	if drive.view.orders.active() or port.snapshot.player.destination != null or port.snapshot.player.position != stood \
+	if drive.view.orders.active() or port.snapshot.player.destination != null or Vector2(port.snapshot.player.position - stood).length() > rests \
 			or port.issued.any(func(entry: Array) -> bool: return entry[0] == deed):
 		return "after the load: order %s, toward %s, from %s to %s, sent %s" % [drive.view.orders.active(),
 				port.snapshot.player.destination, stood, port.snapshot.player.position, port.issued]

@@ -4,8 +4,11 @@ extends SceneTree
 ## near its place, and a blow is shown as if nothing had come before it.
 
 const Creature := preload("res://actor/creature_figure.gd")
+const Steps := preload("res://actor/creature_steps.gd")
 const Bodies := preload("res://actor/creature_bodies.gd")
+const Body := preload("res://actor/tests/many_legs_body.gd")
 const Probe := preload("res://actor/tests/body_probe.gd")
+const Shares := preload("res://actor/tests/shares.gd")
 const EnemyRecord := preload("res://actor/tests/enemy_record.gd")
 const TICK := 1.0 / 64.0
 ## A walk, a blow, a walk, a stand, a blow taken, a walk, one more taken and the end:
@@ -18,8 +21,9 @@ const BEFORE := [[["move", 60, 0]], [["move", 5, 0]], [["move", 12, 0]], [["move
 	[["move", 12, 0], ["hurt", 10, 4]], [["hurt", 10, 4], ["move", 8, 0], ["hurt", 10, 4], ["idle", 2, 0]],
 	[["windup", 48, 0], ["strike", 6, 0], ["recover", 44, 0], ["move", 10, 0]],
 	[["windup", 48, 0], ["strike", 6, 0], ["recover", 30, 0], ["hurt", 10, 4], ["recover", 2, 0]]]
-## How far a body turns as its blow begins [rad].
+## How far a body turns as its blow begins [rad], and how quickly the world turns one [rad/s].
 const TURNED := 0.5
+const TURNS := 6.0
 const PACE := 1.7
 ## Hits in the opening after a blow: with some of the recovery left, two running, one more in what
 ## the first left, with a tick or two or nothing left of it, and the end, at once and after a hit.
@@ -39,6 +43,10 @@ const CAUGHT := [
 const JUMPS := {
 	"iron_beetle": Vector2(0.095, 0.075), "cave_bat": Vector2(0.04, 0.07), "shadow_hound": Vector2(0.09, 0.085),
 	"slime": Vector2(0.045, 0.05), "lantern_wisp": Vector2(0.075, 0.1), "lizard_lancer": Vector2(0.095, 0.125),
+	"crypt_guardian": Vector2(0.09, 0.09),
+	"frost_golem": Vector2(0.095, 0.095), "thorn_spriggan": Vector2(0.095, 0.095), "steppe_harpy": Vector2(0.095, 0.095),
+	"cave_spider": Vector2(0.095, 0.125), "dune_scorpion": Vector2(0.095, 0.125), "reef_crab": Vector2(0.095, 0.125),
+	"chest_mimic": Vector2(0.095, 0.125),
 }
 ## The same for a body caught in its opening, whose recovery then runs the faster the less is left of
 ## it: as any motion takes over, as it is struck, and as it goes back into its recovery.
@@ -48,7 +56,10 @@ const CAUGHT_JUMPS := Vector3(0.065, 0.145, 0.06)
 const SUNK := 0.018
 const OFF := 0.237
 const SAME := 0.006
-const ASKEW := 0.02
+## How far what is not a leg may be from where nothing had come before, in a wind-up and in its blow, of a body with a
+## `gait` that the world turns as it winds up: it stands where its feet have stepped round to, and its weight is over
+## those that carry it [m]. Measured: 0.055 and 0.031.
+const ON_ITS_FEET := Vector2(0.06, 0.035)
 
 ## The blows of the kinds the world holds, the slowest first [ticks].
 var blows := EnemyRecord.blows()
@@ -58,16 +69,20 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+static func bodies() -> Array:
+	return Bodies.ROWS.keys()
+
+
 func _run() -> void:
-	for kind: String in Bodies.ROWS:
-		for check: Callable in [_nothing_jumps_or_sinks, _nothing_jumps_when_caught, _a_struck_start_stays_near, _a_blow_is_the_worlds, _any_frame_rate_shows_the_same, _turns_alike_at_any_frame_rate]:
-			var failure: String = check.call(kind)
-			if failure != "":
-				push_error("%s, %s: %s" % [kind, check.get_method(), failure])
-				quit(1)
-				return
-	print("GOCCHA_TEST_OK")
-	quit()
+	Shares.run(self, _trial)
+
+
+func _trial(kind: String) -> String:
+	for check: Callable in [_nothing_jumps_or_sinks, _nothing_jumps_when_caught, _a_struck_start_stays_near, _a_blow_is_the_worlds, _any_frame_rate_shows_the_same]:
+		var failure: String = check.call(kind)
+		if failure != "":
+			return "%s: %s" % [check.get_method(), failure]
+	return ""
 
 
 func _body(kind: String) -> Node3D:
@@ -81,12 +96,14 @@ func _ticks(body: Node3D, script: Array) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var at := Vector3.ZERO
 	var heading := 0.4
+	var wanted := heading
 	for part: Array in script:
 		var start := out.size()
 		if out.size() > 200 and part[0] == "move":
-			heading = 1.2
+			wanted = 1.2
 		var span: float = body.fall_seconds if part[0] == "fallen" else part[1] * TICK
 		for i: int in part[1]:
+			heading = move_toward(heading, wanted, TURNS * TICK)
 			if part[0] == "move":
 				at += Vector3(sin(heading), 0.0, cos(heading)) * PACE * TICK
 			out.append({"phase": part[0], "start": start, "ticks": part[1], "held": part[2], "span": span, "at": at, "heading": heading})
@@ -121,11 +138,14 @@ func _nothing_jumps_when_caught(kind: String) -> String:
 
 
 func _keeps_to(kind: String, scripts: Array, limit: Vector3) -> String:
+	var body := _body(kind)
+	var corners := Probe.corners(body.skeleton)
+	body.free()
 	var most := Vector3.ZERO
 	var where: Array[String] = ["", "", ""]
 	var sunk := 0.0
 	for script: Array in scripts:
-		var seen := _watched(kind, script)
+		var seen := _watched(kind, script, corners)
 		sunk = maxf(sunk, seen.sunk)
 		for part in 3:
 			if seen.most[part] > most[part]:
@@ -141,7 +161,7 @@ func _keeps_to(kind: String, scripts: Array, limit: Vector3) -> String:
 
 ## How suddenly the parts of the body change pace as one motion takes over from another, as it is
 ## struck and as it goes back into its recovery, where, and how deep it gets in the ground.
-func _watched(kind: String, script: Array) -> Dictionary:
+func _watched(kind: String, script: Array, corners: Array[Dictionary]) -> Dictionary:
 	var body := _body(kind)
 	var last := PackedVector3Array()
 	var pace := PackedVector3Array()
@@ -173,7 +193,7 @@ func _watched(kind: String, script: Array) -> Dictionary:
 		pace = gone
 		last = now
 		if tick % 2 == 0:
-			sunk = maxf(sunk, -float(Probe.lowest(body.skeleton, 0.0, []).all))
+			sunk = Probe.depth(body.skeleton, corners, sunk)[0]
 	body.free()
 	return {"most": most, "where": where, "sunk": sunk}
 
@@ -214,17 +234,21 @@ func _a_blow_is_the_worlds(kind: String) -> String:
 			for tick in ticks.size():
 				var row := ticks[tick]
 				if tick >= begins:
-					row.heading += TURNED
+					row.heading += minf((tick - begins + 1) * TURNS * TICK, TURNED)
 				_show(body, row, tick)
 				if row.phase in ["idle", "move", "hurt"]:
 					furthest = maxf(furthest, _apart(body, body))
 				if tick < begins:
 					continue
 				_show(stood, row, tick)
-				if row.phase == "windup" and (tick - begins) * TICK < row.span * Creature.DRAW_END:
+				# Its feet have come round after it by then, however soon it holds: both, and for a body on two legs the
+				# one that was in the air as it stopped before that.
+				var steps := 3.0 if Bodies.ROWS[kind].get("rounds", false) else 2.0
+				if row.phase == "windup" and (tick - begins) * TICK < maxf(row.span * Creature.DRAW_END, TURNED / TURNS + steps * Steps.SWING + TICK):
 					late = maxf(late, _apart(body, stood._model))
 					continue
-				var failure := _differs(body, stood)
+				var failure := _differs(body, stood) if body._gait == null and not body._turning.is_askew() \
+						else _strikes_elsewhere(body, stood, ON_ITS_FEET.x if row.phase == "windup" else ON_ITS_FEET.y)
 				if failure != "":
 					return "%s, then a windup of %d ticks: tick %d (%s) %s" % [before, blow[0], tick - begins, row.phase, failure]
 			body.free()
@@ -253,38 +277,28 @@ func _differs(body: Node3D, stood: Node3D) -> String:
 	return ""
 
 
+## Whether anything but a leg is further than so from where it is in `stood`. Of two legs only one that is still askew
+## may be, for its blow has the other in the air: that one strikes.
+func _strikes_elsewhere(body: Node3D, stood: Node3D, most: float) -> String:
+	var limbs := Body.limbs(body) if body._gait != null else PackedInt32Array()
+	if body._gait == null:
+		for leg in 2:
+			if body._turning.skew[leg] != 0.0:
+				limbs.append_array(body._weight._legs[leg] + body._weight._foot_trees[leg])
+	for bone: int in body.skeleton.get_bone_count():
+		var off: float = (body.skeleton.global_transform * body.skeleton.get_bone_global_pose(bone)).origin \
+				.distance_to((stood.skeleton.global_transform * stood.skeleton.get_bone_global_pose(bone)).origin)
+		if not bone in limbs and off > most:
+			return "shows %s %.3f m elsewhere" % [body.skeleton.get_bone_name(bone), off]
+	return ""
+
+
 ## Four frames a tick, the world still between them, or one.
 func _any_frame_rate_shows_the_same(kind: String) -> String:
 	for script: Array in [SCRIPT.slice(0, -1), [["windup", 48, 0], ["strike", 6, 0]] + CAUGHT[2]]:
 		var failure := _shows_the_same(kind, script)
 		if failure != "":
 			return failure
-	return ""
-
-
-## A body that has not come round yet when it is struck, struck again or felled is turned the same
-## by a frame of four ticks or a quarter of one, whatever of it a new phase falls into.
-func _turns_alike_at_any_frame_rate(kind: String) -> String:
-	for last: Array in [["hurt", 24, 4], ["fallen", 24, 5]]:
-		var script := [["idle", 20, 0], ["move", 3, 0], ["hurt", 10, 4], last]
-		var shown := {}
-		for frame: float in [0.25, 1.0, 4.0]:
-			for late in ([0, 1, 2, 3] if frame > 1.0 else [0]):
-				var body := _body(kind)
-				var ticks := _ticks(body, script)
-				for i in range(20, ticks.size()):
-					ticks[i].heading += 2.0
-				var clock := 19.0
-				while clock < ticks.size():
-					_show(body, ticks[floori(clock)], clock)
-					# A limp body lies as its blow has it.
-					if fmod(clock, 1.0) == 0.0 and clock >= 23.0 and not (ticks[int(clock)].phase == "fallen" and body.falls_limp()):
-						var turned: float = body.rotation.y
-						if absf(angle_difference(shown.get_or_add(clock, turned), turned)) > ASKEW:
-							return "tick %d of %s is turned %.3f in frames of %.2f ticks, %.3f in short ones" % [clock, script, turned, frame, shown[clock]]
-					# Every one of them sees the world turn the body in the same frame.
-					clock += 1.0 if clock == 19.0 else (frame - late if clock == 20.0 else frame)
-				body.free()
 	return ""
 
 

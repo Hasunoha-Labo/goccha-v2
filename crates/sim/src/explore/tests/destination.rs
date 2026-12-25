@@ -105,11 +105,19 @@ fn nearest_uses_the_click_then_north_then_west_and_requires_a_route() {
 
 #[test]
 fn an_unseen_click_changes_the_target_only_on_the_first_sighting() {
-    for obstacle in ['R', 'F'] {
+    // Neither is told of from further off than everything is seen.
+    for ground in [Ground::Rock, Ground::Water] {
         let click = Cell::new(12, 0).center();
         let bank = Cell::new(11, 0).center();
         let mut open = World::new(build(&["S............"]), SEED);
-        let mut blocked = World::new(build(&[&format!("S...........{obstacle}")]), SEED);
+        let mut blocked = open.clone();
+        blocked.area_mut().set_tile(
+            click.cell(),
+            Tile {
+                ground,
+                feature: None,
+            },
+        );
         for w in [&mut open, &mut blocked] {
             order(w, click, click);
         }
@@ -199,7 +207,7 @@ fn seeing_a_tree_removed_restores_the_original_point_even_on_arrival() {
 #[test]
 fn replacing_and_stopping_orders_discards_both_old_targets() {
     for x in [1, 0] {
-        let mut w = World::new(build(&["F...S...T"]), SEED);
+        let mut w = World::new(build(&["F...S...T"]), SEED).at_once();
         order(&mut w, Cell::new(8, 0).center(), Cell::new(7, 0).center());
         assert!(advance_ticks(&mut w, 10).is_empty());
         let goal = Cell::new(1, 0).center();
@@ -218,14 +226,14 @@ fn replacing_and_stopping_orders_discards_both_old_targets() {
 
 #[test]
 fn unknown_edge_clicks_stay_exact_until_seen() {
-    for row in ["S...........", "S..........F"] {
+    for row in ["S...........", "S..........~"] {
         let mut w = World::new(build(&[row]), SEED);
         let click = Pos {
             x: 11 * UNITS_PER_TILE + 10,
             y: 1,
         };
         order(&mut w, click, click);
-        let expected = if row.ends_with('F') { 10 } else { 11 };
+        let expected = if row.ends_with('~') { 10 } else { 11 };
         arrive(&mut w, Cell::new(expected, 0).center());
     }
 }
@@ -260,15 +268,15 @@ fn a_nearer_diagonal_beats_a_shorter_walk_and_manhattan_distance() {
 
 #[test]
 fn a_known_stop_can_require_an_unknown_detour() {
-    // A transparent fence splits the banks. The only possible gap is
+    // Water splits the banks. The only possible gap is
     // beyond sight. Until then the nearer east bank must win in both.
     let make = |last: &str| {
-        let mut rows = vec!["..F.."; 9];
-        rows[0] = "S.F.F";
+        let mut rows = vec!["..~.."; 9];
+        rows[0] = "S.~.~";
         rows[8] = last;
         World::new(build(&rows), SEED)
     };
-    let (mut open, mut shut) = (make("....."), make("..F.."));
+    let (mut open, mut shut) = (make("....."), make("..~.."));
     let click = Cell::new(4, 0).center();
     let east = Cell::new(3, 0).center();
     let west = Cell::new(1, 0).center();

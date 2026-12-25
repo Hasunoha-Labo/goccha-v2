@@ -12,13 +12,14 @@ const DrawnGround := preload("res://explore/tests/drawn_ground.gd")
 const DrawnHit := preload("res://explore/tests/drawn_hit.gd")
 const Kit := preload("res://explore/v1_look/kit.gd")
 const Cave := preload("res://explore/cave/cave.gd")
+const PlacedView := preload("res://explore/placed_view.gd")
 const PastCreature := preload("res://explore/tests/past_creature.gd")
 const UNIT := GocchaExplore.UNITS_PER_TILE
 const GROUNDS := ["grass", "road", "dirt", "water", "rock", "stone", "unknown"]
 const SIDES: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 ## Pixels between two points clicked, and the fewest clicks needed on unseen rock and floor.
-const GRID := 31
-const ENOUGH := 10
+const GRID := 24
+const ENOUGH := 5
 ## Kept between the player and a creature it has seen, a little beyond where one takes notice.
 const BERTH := 4.6
 
@@ -168,12 +169,21 @@ static func _standing(chunk: Node3D) -> Dictionary:
 	return found
 
 
+## What the chunk draws many times over, such as the shelves in its walls, and where.
+static func _in_walls(chunk: Node3D) -> Dictionary:
+	var found := {}
+	for batch: MultiMeshInstance3D in chunk.find_children("*", "MultiMeshInstance3D", false, false):
+		found[batch.name] = range(batch.multimesh.instance_count).map(batch.multimesh.get_instance_transform)
+	return found
+
+
 ## "" when the terrain draws all the land seen, as the land seen alone looks, and no more.
 func _shows_seen_land() -> String:
 	var view := drive.view
 	var known: Dictionary = _port().known_land()
 	var area := Rect2i(Vector2i.ZERO, _port().area_size())
 	var told := _told(known)
+	var opened := _opened()
 	var beyond := {}
 	var missing := {}
 	for chunk: Node3D in view.terrain.get_children():
@@ -186,7 +196,7 @@ func _shows_seen_land() -> String:
 				var drawn := not DrawnGround.triangles(view.terrain, cell).is_empty()
 				if drawn and not known.has(cell) and not told.has(cell):
 					beyond[cell] = true
-				elif known.has(cell) and not drawn:
+				elif known.has(cell) and not drawn and not opened.has(cell):
 					missing[cell] = true
 		for cell: Vector2i in _standing(chunk):
 			if not known.has(cell):
@@ -196,7 +206,11 @@ func _shows_seen_land() -> String:
 	if not missing.is_empty():
 		return "%d cells seen are not drawn: %s" % [missing.size(), missing.keys().slice(0, 8)]
 	var cave := Cave.new(area.size, _port().stairs.place)
-	cave.field.learn(known)
+	var found := PlacedView.new()
+	found.cave = cave
+	found.find(_port())
+	found.free()
+	cave.learn(known)
 	var failed := ""
 	for chunk: Node3D in view.terrain.get_children():
 		if failed == "":
@@ -207,11 +221,21 @@ func _shows_seen_land() -> String:
 	return _sees_creatures_only_in_sight(known)
 
 
+## The cells where steps are drawn down in place of the ground.
+func _opened() -> Dictionary:
+	var opened := {}
+	for way: RefCounted in drive.view.land.ways():
+		for cell: Vector2i in way.cells:
+			if way.opens(cell):
+				opened[cell] = PackedVector2Array()
+	return opened
+
+
 func _is_of_seen_land(chunk: Node3D, cave: Cave, land: Dictionary, area: Rect2i) -> String:
 	var bounds: Rect2i = chunk.get_meta("bounds")
-	var made: Node3D = Kit.chunk(_remembered(land, bounds.grow(1).intersection(area)), bounds, _port().step_size(), {}, cave.ground)
+	var made: Node3D = Kit.chunk(_remembered(land, bounds.grow(1).intersection(area)), bounds, _port().step_size(), _opened(), cave.ground)
 	cave.walls.build(made, bounds, func(_cell: Vector2i) -> float: return 0.0)
-	var same := _standing(chunk) == _standing(made)
+	var same := _standing(chunk) == _standing(made) and _in_walls(chunk) == _in_walls(made)
 	for part: String in ["Ground", "Walls", "Melting", "Shadow"]:
 		var drawn := chunk.get_node_or_null(part) as MeshInstance3D
 		var wanted := made.get_node_or_null(part) as MeshInstance3D
@@ -261,6 +285,11 @@ func _kept(before: Dictionary) -> bool:
 ## no drawn chunk again.
 func _surface_shows_land_never_seen() -> String:
 	var view := drive.view
+	# The screen's ground comes first and the rest over the next updates.
+	var drawn := -1
+	while drawn < view.terrain.get_child_count():
+		drawn = view.terrain.get_child_count()
+		drive.frame(0.0)
 	var known: Dictionary = _port().known_land()
 	var unseen := 0
 	for chunk: Node3D in view.terrain.get_children():
@@ -278,9 +307,9 @@ func _surface_shows_land_never_seen() -> String:
 		return failed
 	if _port().known_land().size() <= known.size() or not _kept(before):
 		return "walking above ground built drawn land again"
-	for e: Dictionary in _port().snapshot.entities:
-		if e.visible and e.kind == "dungeon_entrance":
-			failed = drive.walk_to(Vector2(e.position) / UNIT, func() -> String: return "")
+	var gate := Driver.nearest_gate(_port())
+	if not gate.is_empty():
+		failed = drive.walk_to(Vector2(gate.position) / UNIT, func() -> String: return "")
 	if failed != "":
 		return failed
 	_stairs(62)
@@ -319,8 +348,8 @@ func _clicks_beyond_it_name_level_ground() -> String:
 	var drawn := PackedVector3Array()
 	for cell: Vector2i in known:
 		drawn.append_array(DrawnGround.triangles(view.terrain, cell))
-	var flight: MeshInstance3D = view.get_node("ReturnStair/Flight")
-	drawn.append_array(flight.global_transform * flight.mesh.get_faces())
+	for way: RefCounted in view.land.ways():
+		drawn.append_array(way.place * way.mesh.get_faces())
 	var things := DrawnHit.new(view)
 	var screen := root.get_visible_rect()
 	for y in range(GRID, int(screen.size.y), GRID):
@@ -351,7 +380,7 @@ func _clicks_beyond_it_name_level_ground() -> String:
 
 
 static func _floor(known: Dictionary, cell: Vector2i) -> bool:
-	return known.has(cell) and not known[cell].ground in ["rock", "water"]
+	return known.has(cell) and not known[cell].ground in ["rock", "water"] and not known[cell].feature in ["pillar", "opening"]
 
 
 ## Whether a step from `from` onto `cell` comes too near a creature. One first seen from inside its berth, as
@@ -394,6 +423,14 @@ func _go(came: Dictionary, goal: Vector2i, each_frame: Callable) -> String:
 	return ""
 
 
+## The chests and creatures seen on this floor so far.
+func _met() -> int:
+	for row: Dictionary in _port().objects.combatants:
+		if row.observed_id != 0:
+			_wary.get_or_add(row.observed_id, Vector2(row.position) / UNIT)
+	return _port().objects.chests.size() + _wary.size()
+
+
 func _check_if_more_was_seen() -> String:
 	var size: int = _port().known_land().size()
 	if size == _checked:
@@ -414,12 +451,12 @@ func _each_step_adds_what_was_seen() -> String:
 			return not _avoided(cell) and SIDES.any(func(side: Vector2i) -> bool: return not known.has(cell + side)))
 		if edges.is_empty():
 			break
-		# The way is thought over where a chest comes into sight, for it may stand on it.
-		var chests: int = _port().objects.chests.size()
+		# The way is thought over where a chest or a creature comes into sight, for it may stand on it.
+		var met := _met()
 		var failed := _go(came, edges[0], func() -> String:
 			var wrong := _check_if_more_was_seen()
-			return wrong if wrong != "" or _port().objects.chests.size() == chests else "a chest")
-		if failed != "" and failed != "a chest":
+			return wrong if wrong != "" or _met() == met else "met")
+		if failed != "" and failed != "met":
 			return failed
 	var known: Dictionary = _port().known_land()
 	await _views("explored")

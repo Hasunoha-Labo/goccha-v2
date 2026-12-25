@@ -1,5 +1,5 @@
 //! People of a settlement.
-use crate::{Definition, Fault, Id, Name, Seconds, Version};
+use crate::{Definition, Fault, Id, Key, Name, Seconds, Version};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -11,10 +11,12 @@ use serde::{Deserialize, Serialize};
 pub struct Resident {
     #[serde(rename = "$schema")]
     pub schema: Link,
-    pub version: Version<1>,
+    pub version: Version<2>,
     /// Tells residents apart, here and in the world made from them.
     pub id: Id,
     pub name: Name,
+    /// The record in `content/people/people.json` that says what their body is.
+    pub person: Key,
     pub schedule: Schedule,
     /// What they tend to choose in a given situation. Undecided (#211), so the list is empty:
     /// its place is beside the schedule because both say how this person behaves.

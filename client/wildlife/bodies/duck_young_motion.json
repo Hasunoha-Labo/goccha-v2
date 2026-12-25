@@ -1,0 +1,57 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "duck_young",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    374
+   ],
+   "duration_sec": 12.5,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "move": {
+   "play_range": [
+    0,
+    11
+   ],
+   "duration_sec": 0.4,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_l",
+     "start": 0.0,
+     "share": 0.6
+    },
+    {
+     "joint": "foot_r",
+     "start": 0.5,
+     "share": 0.6
+    }
+   ],
+   "stride_cycles": 1,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.09
+    ]
+   }
+  }
+ }
+}

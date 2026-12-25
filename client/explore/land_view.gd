@@ -9,14 +9,36 @@ extends Node3D
 const Kit := preload("res://explore/v1_look/kit.gd")
 const SiteMarker := preload("res://explore/site_marker.gd")
 const StairView := preload("res://explore/stair_view.gd")
+const FlightView := preload("res://explore/flight_view.gd")
 const Landmarks := preload("res://explore/v1_look/landmarks.gd")
+const CaveMouth := preload("res://explore/v1_look/cave_mouth.gd")
 const SeeThrough := preload("res://explore/see_through/see_through.gd")
+const Things := preload("res://explore/see_through/things.gd")
+const OwnLook := preload("res://explore/see_through/own_look.gd")
 
-const DISCOVERY := preload("res://explore/reveal.gdshader")
-const MEMORY := preload("res://explore/memory.gdshader")
+const MEMORY := OwnLook.MEMORY
 const REVEAL := 0.40
 const DIM := 0.46
 const GRACE := 0.08
+
+
+## A way off a floor below: the world's row for it and what is drawn of it.
+class Way:
+	extends RefCounted
+	var row: Dictionary
+	## Where one stands to take it, and that with the cells its steps lie in.
+	var cell: Vector2i
+	var cells: Array[Vector2i]
+	var node: Node3D
+	## The drawn mesh as the pointer meets it, and where it stands.
+	var mesh: ArrayMesh
+	var place: Transform3D
+	var stand := AABB(Vector3(-0.2, 0.0, -0.2), Vector3(0.4, 0.03, 0.4))
+
+	## Whether the floor is open over `at`, for the flight that goes down there.
+	func opens(at: Vector2i) -> bool:
+		return row.leads == "down" and at != cell
+
 
 class Fade:
 	var age := 0.0
@@ -27,61 +49,63 @@ class Fade:
 	## The thing is reported gone: once its last mesh has dissolved, the node goes too.
 	var gone := false
 
-## At most 256 steps per surface type, regardless of explored area. Retain
-## overrides until the renderer has consumed all deferred instance updates.
+## At most 256 steps per surface type, and for one with a wind of its own as many again for each step in
+## which that dies down, regardless of explored area. Retain overrides until the renderer has consumed all
+## deferred instance updates.
 static var _covers := {}
 static var _filters := {}
-static var _tone := Color(0.14, 0.15, 0.21)
+static var _look := {"memory": Color(0.14, 0.15, 0.21)}
 
 ## Draws the ground; set before the first observation.
 var terrain: Node3D
 var step_metres := 0.3
 var _pending: Dictionary[Vector2i, Fade] = {}
 var _started := false
-## Every cell the world has reported seen, whatever stands there.
+## Only worlds without direct queries need to remember all reported cells.
+var sight_query: Callable
 var _seen := {}
 var _entries := {}
 var _nodes := {}
 var _meshes := {}
 var _boxes := {}
 var _picking := Kit.Picking.new()
+var _things := Things.new()
+## What stands in a cell as `standing` told it last, and the mesh the pointer meets there, where
+## that is not the whole.
+var _standing: Dictionary[Vector2i, Things.Standing] = {}
+var _met: Dictionary[Vector2i, Mesh] = {}
 ## Spatial index for pointing. Generated sites stand at cell centres, one per cell.
 var _sites: Dictionary[Vector2i, SiteMarker] = {}
-## Stairs feet stand on, by cell: [model kind, floor centre]. Perceived entrances, and the
-## return stair the world reports below ground.
+## Stairs feet stand on, by cell: [model kind, floor centre]. Perceived entrances, and stairs
+## up that fill the one cell.
 var _stairs: Dictionary[Vector2i, Array] = {}
-var _return_cell := Vector2i.MAX
-## The return stair's imported mesh, the one Explore draws there.
-var _return_flight: ArrayMesh
-## Entrances still dissolving in: their ground opens once they are fully drawn, so no hole
-## shows through the land meanwhile.
-var _opening: Dictionary[Vector2i, Dictionary] = {}
+## The ways off a floor below that the world reports, by their place, and by each cell they fill.
+var _ways: Dictionary[Vector2i, Way] = {}
+var _way_cells: Dictionary[Vector2i, Way] = {}
+## Entrances and shafts still dissolving in or out, by what is now told of their cell. The ground there stays
+## open meanwhile, under a lid that gives way as the entrance comes, so no hole shows through the land.
+var _turning: Dictionary[Vector2i, Dictionary] = {}
 
 
-## Unlike land deltas, entities are a complete observation. Out of sight the bridge
-## omits site_role; retain only the drawing we actually saw for this same place.
+## Unlike land deltas, entities are a complete observation. A place keeps the role it was last
+## seen to have, so one out of sight is drawn as a memory, by a view that never saw it too.
 func refresh_sites(port: RefCounted) -> void:
-	_refresh_return_stair(port)
+	_refresh_ways(port)
 	var present := {}
 	var player: Vector3 = port.player_point()
 	for entry: Dictionary in port.snapshot.entities:
-		if entry.kind != "site":
+		if entry.kind != "site" or not SiteMarker.ROLES.has(entry.get("site_role", "")):
 			continue
 		var cell: Vector2i = entry.cell
 		var marker := _sites.get(cell) as SiteMarker
-		if entry.visible:
-			if not SiteMarker.ROLES.has(entry.get("site_role", "")):
-				continue
-			if marker == null or marker.site_id != entry.id or marker.role != entry.site_role:
-				if marker:
-					marker.free()
-				var point: Vector3 = port.point(entry.position, 0)
-				point.y = terrain.height(point)
-				marker = SiteMarker.new(entry, point)
-				add_child(marker)
-				_sites[cell] = marker
-		elif marker == null or marker.site_id != entry.id:
-			continue
+		if marker == null or marker.site_id != entry.id or marker.role != entry.site_role:
+			if marker:
+				marker.free()
+			var point: Vector3 = port.point(entry.position, 0)
+			point.y = terrain.height(point)
+			marker = SiteMarker.new(entry, point)
+			add_child(marker)
+			_sites[cell] = marker
 		present[cell] = true
 		marker.display(null if entry.visible else _filter(1.0))
 		# Sites are walkable. Keep the figure readable through the tent or stones on arrival.
@@ -98,13 +122,12 @@ func apply(changed: Dictionary) -> void:
 	_started = true
 	for cell: Vector2i in changed:
 		var entry: Dictionary = changed[cell]
-		_seen[cell] = true
+		if not sight_query.is_valid():
+			_seen[cell] = true
 		if _entries.get(cell) == entry:
 			continue
 		var mesh := _mesh(cell, entry)
-		var shown := _nodes.get(cell) as MeshInstance3D
-		_mouth(cell, entry if mesh else {},
-				not initial and mesh != null and (shown == null or shown.mesh != mesh or _opening.has(cell)))
+		_mouth(cell, entry if mesh else {}, mesh, initial)
 		if mesh == null:
 			# Nothing drawn stands here, or what stood here is reported gone.
 			if _entries.has(cell):
@@ -122,7 +145,9 @@ func apply(changed: Dictionary) -> void:
 		var node: MeshInstance3D = _nodes[cell]
 		if initial:
 			_show(node, entry, mesh)
-			node.material_overlay = _filter(0.0 if entry.visible else 1.0)
+			var memory := 0.0 if entry.visible else 1.0
+			_cover(node, 1.0, false, memory)
+			node.material_overlay = _filter(memory, OwnLook.of(mesh))
 			continue
 		var fade := _pending.get(cell) as Fade
 		if not fade:
@@ -153,6 +178,7 @@ func apply(changed: Dictionary) -> void:
 ## changed thing leaves; the cell's node holds nothing else meanwhile.
 func _retire(cell: Vector2i, visible: bool) -> void:
 	var node: MeshInstance3D = _nodes[cell]
+	_make_whole(cell)
 	var fade := _pending.get(cell) as Fade
 	if not fade:
 		fade = Fade.new()
@@ -184,25 +210,28 @@ func advance(delta: float) -> void:
 		fade.age += maxf(delta, 0)
 		fade.reveal_age += maxf(delta, 0)
 		var coverage := smoothstep(0.0, REVEAL, fade.reveal_age)
-		var t := smoothstep(0.0, REVEAL, fade.age) if seen else smoothstep(GRACE, GRACE + DIM, fade.age)
+		var t := turned(fade.age, seen)
 		fade.memory = lerpf(fade.start, 0.0 if seen else 1.0, t)
 		if node.mesh:
-			_cover(node, coverage)
+			_cover(node, coverage, false, fade.memory)
 		if fade.previous:
 			if coverage >= 1.0:
 				fade.previous.free()
 				fade.previous = null
 			else:
-				_cover(fade.previous, coverage, true)
-				fade.previous.material_overlay = _filter(fade.memory)
-		node.material_overlay = _filter(fade.memory)
+				_cover(fade.previous, coverage, true, fade.memory)
+				fade.previous.material_overlay = _filter(fade.memory, OwnLook.of(fade.previous.mesh))
+		node.material_overlay = _filter(fade.memory, OwnLook.of(node.mesh))
 		var beacon := node.get_node_or_null("Beacon") as OmniLight3D
 		if beacon:
 			beacon.light_energy = 0.8 * coverage * (1.0 - fade.memory)
 			if not seen and t >= 1.0:
 				beacon.free()
-		if coverage >= 1.0 and _opening.has(cell):
-			_mouth(cell, _opening[cell])
+		if _turning.has(cell):
+			if coverage < 1.0:
+				terrain.lay_lid(cell, _level(coverage) / 255.0, _is_mouth(_turning[cell]))
+			else:
+				_settle_mouth(cell, _turning[cell])
 		if fade.gone and not fade.previous:
 			node.free()
 			_nodes.erase(cell)
@@ -211,61 +240,122 @@ func advance(delta: float) -> void:
 			_pending.erase(cell)
 
 
-static func _filter(strength: float) -> ShaderMaterial:
+## How far a thing has turned into one in sight, or one that is only remembered, `age` after it came
+## into sight or went out of it.
+static func turned(age: float, seen: bool) -> float:
+	return smoothstep(0.0, REVEAL, age) if seen else smoothstep(GRACE, GRACE + DIM, age)
+
+
+## Draws what stands in `cells` see-through and brings all else back.
+func thin(cells: Dictionary, delta: float) -> void:
+	_things.advance(cells, standing, delta)
+
+
+## What stands in `cell` as it is drawn, or null for nothing, and for what is still on its way into
+## the picture or out of it.
+func standing(cell: Vector2i) -> Things.Standing:
+	if not _entries.has(cell):
+		return null
+	var fade := _pending.get(cell) as Fade
+	if fade != null and (fade.previous != null or fade.reveal_age < REVEAL):
+		return null
+	var node: MeshInstance3D = _nodes[cell]
+	var thing: Things.Standing = _standing.get(cell)
+	if thing == null:
+		thing = Things.Standing.new()
+		thing.cell = cell
+		var c: Vector4i = _entries[cell].corners
+		# The banks of what breaks the ground open stay, up to the highest corner.
+		var planted := maxi(maxi(c.x, c.y), maxi(c.z, c.w)) if _breaks_ground(_entries[cell]) else mini(mini(c.x, c.y), mini(c.z, c.w))
+		thing.whole = node.mesh
+		thing.form = Things.Form.of(node.mesh, planted * step_metres)
+		thing.place = node.global_transform
+		thing.holder = node
+		thing.take_out = func(out: bool) -> void: node.layers = 0 if out else 1
+		thing.meet = func(mesh: Mesh) -> void: _met[cell] = mesh
+		_standing[cell] = thing
+	thing.memory = fade.memory if fade != null else 0.0 if node.get_meta("visible") else 1.0
+	thing.overlay = node.material_overlay
+	return thing
+
+
+## What stands in `cell` is no longer what it was. If it was see-through, what leaves is whole.
+func _make_whole(cell: Vector2i) -> void:
+	_standing.erase(cell)
+	_met.erase(cell)
+	var node: MeshInstance3D = _nodes[cell]
+	node.layers = 1
+	var drawn := node.get_node_or_null("Thin_%d_%d" % [cell.x, cell.y])
+	if drawn != null:
+		drawn.free()
+
+
+## `source` is what the thing is drawn with, if that has a look of its own.
+static func _filter(strength: float, source: ShaderMaterial = null) -> ShaderMaterial:
 	var level := roundi(strength * 255)
 	if level == 0:
 		return null
-	if not _filters.has(level):
+	var key: Variant = level if source == null else [level, source]
+	if not _filters.has(key):
 		var filter := ShaderMaterial.new()
-		filter.shader = MEMORY
+		filter.shader = OwnLook.memory(source)
+		OwnLook.dress(filter, source, level / 255.0)
 		filter.render_priority = SeeThrough.LAID_PRIORITY
 		filter.set_shader_parameter("memory", level / 255.0)
 		_tint(filter)
-		_filters[level] = filter
-	return _filters[level]
+		_filters[key] = filter
+	return _filters[key]
 
 
 static func _tint(filter: ShaderMaterial) -> void:
-	filter.set_shader_parameter("tone", Vector3(_tone.r, _tone.g, _tone.b))
+	filter.set_shader_parameter("dusk", Vector3(_look.memory.r, _look.memory.g, _look.memory.b))
 
 
-## Takes the tone remembered things fade towards in the light now shown.
-func remember_in(tone: Color) -> void:
-	if tone == _tone:
+## Takes the light now shown, one of daylight.gd's looks, for what is only remembered.
+func remember_in(look: Dictionary) -> void:
+	if is_same(look, _look):
 		return
-	_tone = tone
+	_look = look
+	Things.Form.remember_in(look)
 	for filter: ShaderMaterial in _filters.values():
 		_tint(filter)
 
 
-static func _cover(node: MeshInstance3D, amount: float, retiring := false) -> void:
+static func _level(amount: float) -> int:
+	return clampi(ceili(amount * 255), 1, 255)
+
+
+static func _cover(node: MeshInstance3D, amount: float, retiring := false, memory := 0.0) -> void:
 	for i in node.mesh.get_surface_count():
+		var source := node.mesh.surface_get_material(i)
+		var calmed := OwnLook.calmed(source, memory)
 		if amount >= 1.0:
-			if node.get_surface_override_material(i):
-				node.set_surface_override_material(i, null)
+			if node.get_surface_override_material(i) != calmed:
+				node.set_surface_override_material(i, calmed)
 			continue
-		var source := node.mesh.surface_get_material(i) as StandardMaterial3D
-		var level := clampi(ceili(amount * 255), 1, 255)
-		var key := [source, level, retiring]
+		var level := _level(amount)
+		var key := [source if calmed == null else calmed, level, retiring]
 		if not _covers.has(key):
 			var shader := ShaderMaterial.new()
-			shader.shader = DISCOVERY
+			shader.shader = OwnLook.reveal(source)
+			OwnLook.dress(shader, source if calmed == null else calmed)
 			shader.set_shader_parameter("retiring", retiring)
 			shader.set_shader_parameter("coverage", level / 255.0)
-			shader.set_shader_parameter("roughness", source.roughness)
-			shader.set_shader_parameter("beacon", source.emission_enabled)
+			if source is StandardMaterial3D:
+				shader.set_shader_parameter("roughness", source.roughness)
+				shader.set_shader_parameter("beacon", source.emission_enabled)
 			_covers[key] = shader
 		node.set_surface_override_material(i, _covers[key])
 
 
 ## Whether the character has ever seen `cell`.
 func has_seen(cell: Vector2i) -> bool:
-	return _seen.has(cell)
+	return sight_query.call(cell) if sight_query.is_valid() else _seen.has(cell)
 
 
 ## Whether a stair feet go up or down is known in `cell`.
 func is_stair(cell: Vector2i) -> bool:
-	return _stairs.has(cell) or _opening.has(cell)
+	return _stairs.has(cell) or _is_entrance(_turning.get(cell, {}))
 
 
 ## The ground point straight below or above `point`; `reported` outside the land. On a
@@ -279,36 +369,140 @@ func on_ground(point: Vector3, reported: Vector3) -> Vector3:
 	return point
 
 
-## A perceived entrance is a stair mouth: its ground is open and feet go down its flight.
-## Anything else in the cell, or nothing, closes it again. One that `waits` is dissolving in
-## and opens when it is fully drawn.
-func _mouth(cell: Vector2i, entry: Dictionary, waits := false) -> void:
-	var open: bool = entry.get("feature", "") == "entrance"
-	_opening.erase(cell)
-	if open and waits:
-		_opening[cell] = entry
+## A perceived entrance is a stair mouth: its ground is open and feet go down its flight, which a
+## cave has of trodden earth. That of a shaft is open too, and feet stay on the boards over it.
+## Anything else in the cell, or nothing, closes it again. Both take as long as the mouth takes to
+## dissolve, except `at_once`; feet go down only once it is fully drawn. A mouth on its way out is
+## no longer drawn once `mesh` takes the place of what came after it: then the ground closes.
+func _mouth(cell: Vector2i, entry: Dictionary, mesh: ArrayMesh, at_once: bool) -> void:
+	var open := _is_mouth(entry)
+	var turning: bool = _turning.has(cell) and (open or _nodes[cell].mesh in [null, mesh])
+	if at_once or not turning and open == _is_mouth(_entries.get(cell, {})):
+		_settle_mouth(cell, entry)
 		return
+	_turning[cell] = entry
+	# One on its way out keeps what it left of the ground.
 	if open:
+		terrain.open_ground(cell, true, _left(cell, entry))
+	else:
+		_leave_stairs(cell)
+
+
+func _settle_mouth(cell: Vector2i, entry: Dictionary) -> void:
+	_turning.erase(cell)
+	terrain.lift_lid(cell)
+	if _is_entrance(entry):
 		var c: Vector4i = entry.corners
 		var base := mini(mini(c.x, c.y), mini(c.z, c.w)) * step_metres + Landmarks.LIFT
 		_stairs[cell] = ["down", Vector3(cell.x + 0.5, base, cell.y + 0.5)]
-	elif _stairs.has(cell) and cell != _return_cell:
+	else:
+		_leave_stairs(cell)
+	terrain.open_ground(cell, _is_mouth(entry) or (_way_cells.has(cell) and _way_cells[cell].opens(cell)), _left(cell, entry))
+
+
+func _leave_stairs(cell: Vector2i) -> void:
+	if not _way_cells.has(cell):
 		_stairs.erase(cell)
-	terrain.open_ground(cell, open)
 
 
-## Explore draws the return stair at the world's point for it, on its floor.
-func _refresh_return_stair(port: RefCounted) -> void:
-	var at: Variant = port.stairs.return_at
-	var cell := Vector2i.MAX
-	if at != null:
-		var point: Vector3 = port.point(at, 0)
-		cell = Vector2i(floori(point.x), floori(point.z))
-		_stairs[cell] = ["up", point]
-	if cell != _return_cell:
-		_stairs.erase(_return_cell)
-		_return_cell = cell
-		_return_flight = StairView.source("up") if at != null else null
+static func _is_mouth(entry: Dictionary) -> bool:
+	return entry.get("feature", "") in ["entrance", "cave_mouth", "shaft"]
+
+
+static func _is_entrance(entry: Dictionary) -> bool:
+	return entry.get("feature", "") in ["entrance", "cave_mouth"]
+
+
+## Whether it breaks the ground open along an edge of its own, not along the borders of its cell.
+static func _breaks_ground(entry: Dictionary) -> bool:
+	return entry.get("feature", "") == "cave_mouth"
+
+
+## The triangles of ground a mouth leaves in its cell, which the terrain draws.
+static func _left(cell: Vector2i, entry: Dictionary) -> PackedVector2Array:
+	return CaveMouth.turf(variant(cell)) if _breaks_ground(entry) else PackedVector2Array()
+
+
+## Draws each way off a floor below once the world reports it, at the world's point for it.
+func _refresh_ways(port: RefCounted) -> void:
+	var told := {}
+	for row: Dictionary in port.stairs.ways:
+		told[row.at] = true
+		if not _ways.has(row.at):
+			_add_way(row, port.point(row.at, 0))
+	for at: Vector2i in _ways.keys():
+		if not told.has(at):
+			_drop_way(at)
+
+
+func _add_way(row: Dictionary, point: Vector3) -> void:
+	var way := Way.new()
+	way.row = row
+	way.cell = Vector2i(floori(point.x), floori(point.z))
+	way.cells = [way.cell]
+	way.place = Transform3D(Basis.IDENTITY, point)
+	if FlightView.is_flight(row):
+		way.cells += FlightView.gap(row, way.cell)
+		way.mesh = FlightView.flight(row)
+	elif row.leads == "out":
+		way.mesh = FlightView.ladder(_wall_behind(way.cell))
+	else:
+		way.place.basis = Basis(Vector3.UP, StairView.YAW.up)
+		way.mesh = StairView.source("up")
+		way.stand = StairView.TREADS_UP
+		_stairs[way.cell] = ["up", point]
+	way.node = StairView.create(point) if _stairs.has(way.cell) else _drawn(way)
+	# Internal, so it is not counted among the cells that hold something.
+	add_child(way.node, false, Node.INTERNAL_MODE_BACK)
+	_ways[row.at] = way
+	for cell in way.cells:
+		_way_cells[cell] = way
+		if way.opens(cell):
+			terrain.open_ground(cell, true)
+
+
+func _drop_way(at: Vector2i) -> void:
+	var way := _ways[at]
+	_ways.erase(at)
+	way.node.free()
+	_stairs.erase(way.cell)
+	for cell in way.cells:
+		_way_cells.erase(cell)
+		terrain.open_ground(cell, false)
+
+
+static func _drawn(way: Way) -> Node3D:
+	var node := Node3D.new()
+	node.name = "Way"
+	node.transform = way.place
+	var part := MeshInstance3D.new()
+	part.mesh = way.mesh
+	node.add_child(part)
+	return node
+
+
+## The side of a ladder's cell to lean it on: across from where one comes in.
+func _wall_behind(cell: Vector2i) -> Vector2i:
+	for side: Vector2i in [Vector2i.DOWN, Vector2i.RIGHT, Vector2i.LEFT, Vector2i.UP]:
+		if has_seen(cell + side) and not terrain.blocks_feet(cell + side):
+			return -side
+	return Vector2i.UP
+
+
+## Whether steps or the hole they go down in fill `cell`, which nobody stands on.
+func is_flight(cell: Vector2i) -> bool:
+	var way := way_in(cell)
+	return way != null and cell != way.cell
+
+
+## The ways drawn now.
+func ways() -> Array[Way]:
+	return _ways.values()
+
+
+## The way that fills `cell`, or null.
+func way_in(cell: Vector2i) -> Way:
+	return _way_cells.get(cell)
 
 
 ## How far along a ray it first comes down onto the ground of `cell`, between `enter` and
@@ -351,7 +545,7 @@ func pointed_in(cell: Vector2i, from: Vector3, along: Vector3, limit: float) -> 
 	var nearest := minf(minf(natural, flight), limit)
 	if _entries.has(cell):
 		var node: MeshInstance3D = _nodes[cell]
-		var perceived := _picking.distance(node.mesh, node.global_transform, from, along)
+		var perceived := _picking.distance(_met.get(cell, node.mesh), node.global_transform, from, along)
 		if perceived < minf(distance, nearest):
 			return _pointed(cell, _perceived_in(cell))
 	if distance < nearest:
@@ -386,21 +580,19 @@ func standing_in(cell: Vector2i) -> Array[AABB]:
 	return standing
 
 
-## How far along a ray it meets the return stair drawn in `cell`, or INF.
+## How far along a ray it meets the way drawn in `cell`, or INF.
 func _flight_distance(cell: Vector2i, from: Vector3, along: Vector3) -> float:
-	if cell != _return_cell:
-		return INF
-	var at := Transform3D(Basis(Vector3.UP, StairView.YAW.up), _stairs[cell][1])
-	return _picking.distance(_return_flight, at, from, along)
+	var way := way_in(cell)
+	return INF if way == null else _picking.distance(way.mesh, way.place, from, along)
 
 
-## The treads of the return stair, between its rails: whichever part was pointed at, the
-## character comes to stand on the flight, not on a rail or behind it.
+## Where one stands to take the way in `cell`, whichever part of it was pointed at: on the treads
+## of a stair that fills the one cell, between its rails and not on or behind one, else before it.
 func _flight_in(cell: Vector2i) -> Array[AABB]:
 	var boxes: Array[AABB] = []
-	if cell == _return_cell:
-		var at := Transform3D(Basis(Vector3.UP, StairView.YAW.up), _stairs[cell][1])
-		boxes.append(at * StairView.TREADS_UP)
+	var way := way_in(cell)
+	if way != null:
+		boxes.append(way.place * way.stand)
 	return boxes
 
 
@@ -409,19 +601,21 @@ func _perceived_in(cell: Vector2i) -> Array[AABB]:
 	if _entries.has(cell):
 		var key := _shape(cell, _entries[cell])
 		if not _boxes.has(key):
-			_boxes[key] = Kit.feature_boxes(_entries[cell], _variant(cell), step_metres)
+			_boxes[key] = Kit.feature_boxes(_entries[cell], variant(cell), step_metres)
 		for box: AABB in _boxes[key]:
 			standing.append(AABB(box.position + Vector3(cell.x, 0.0, cell.y), box.size))
 	return standing
 
 
-func _variant(cell: Vector2i) -> int:
+## Which form of its kind stands in a cell.
+static func variant(cell: Vector2i) -> int:
 	return posmod(cell.x * 7 + cell.y * 13, 4)
 
 
 ## Names everything that decides how the thing in a cell is drawn.
 func _shape(cell: Vector2i, entry: Dictionary) -> Array:
-	return [entry.feature, entry.corners, _variant(cell)]
+	var ground: String = entry.get("ground", "") if _breaks_ground(entry) else ""
+	return [entry.feature, entry.corners, variant(cell), ground]
 
 
 ## The mesh of what stands in a cell, or null for bare land and for trees, which the terrain
@@ -429,7 +623,7 @@ func _shape(cell: Vector2i, entry: Dictionary) -> Array:
 func _mesh(cell: Vector2i, entry: Dictionary) -> ArrayMesh:
 	var key := _shape(cell, entry)
 	if not _meshes.has(key):
-		_meshes[key] = Kit.feature_mesh(entry, _variant(cell), step_metres)
+		_meshes[key] = Kit.feature_mesh(entry, variant(cell), step_metres)
 	return _meshes[key]
 
 
@@ -445,6 +639,8 @@ func _add(cell: Vector2i) -> MeshInstance3D:
 ## Points the cell's node at the mesh for its entry; the node itself stays.
 func _show(node: MeshInstance3D, entry: Dictionary, mesh: ArrayMesh) -> void:
 	node.set_meta("visible", entry.visible)
+	if node.mesh != mesh:
+		_make_whole(node.get_meta("cell"))
 	node.mesh = mesh
 	var beacon := node.get_node_or_null("Beacon")
 	if entry.feature == "landmark" and entry.visible:

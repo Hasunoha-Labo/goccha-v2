@@ -1,21 +1,22 @@
 //! A new game on a map drawn on the game's own land.
 //!
 //! The map and the rules it is judged by are `goccha-map`'s. Here the land is generated and
-//! described to them, and the ordinary new game ([`World::expedition`]'s) begins on what they give
+//! described to them, and the ordinary new game ([`UnderWay`]'s) begins on what they give
 //! back, so floors, residents and goods are placed on the land as edited.
 //!
 //! What the owner chose (#235), each made in one place:
 //!
-//! - a map is the land of a new journey: [`World::expedition_on_map`] is the only way in;
+//! - a map is the land of a new journey: [`UnderWay::on_map`] is the only way in;
 //! - a map drawn on other land is refused with its reason: the first lines of [`Land::draw`];
 //! - a map that shuts the shopkeeper out or in is played, and told of: [`shopkeeper`].
-use super::area::{Area, AreaError, Cell};
+use super::area::{Area, AreaError, Cell, Pos};
 use super::items;
 use super::surface::{
     BuildingRole, EntranceKind, Livelihood, RegionInput, Settlement, SiteRole, SurfaceTuning,
+    mouths,
 };
-use super::world::World;
-use goccha_definitions::{Fault, Refusal, content::Content};
+use super::world::under_way::{Given, UnderWay};
+use goccha_definitions::{Fault, Refusal};
 use goccha_map::{Duty, Land, Map, Reason, Report, Site};
 use std::collections::BTreeMap;
 
@@ -40,6 +41,12 @@ pub enum MapRefusal {
 impl From<goccha_map::Refusal> for MapRefusal {
     fn from(refusal: goccha_map::Refusal) -> Self {
         Self::Map(refusal)
+    }
+}
+
+impl From<Refusal> for MapRefusal {
+    fn from(refusal: Refusal) -> Self {
+        Self::Definitions(refusal)
     }
 }
 
@@ -91,23 +98,20 @@ fn describe(area: &Area) -> Land {
     }
     heights.extend((0..w).map(|x| corners(x, h - 1).sw));
     heights.push(corners(w - 1, h - 1).se);
-    let roles = area.places().iter().map(|place| {
-        let role = area.role(place.id).expect("a generated place has a role");
-        (place.position.cell(), role)
-    });
-    let livings: BTreeMap<u8, &str> = roles
-        .clone()
-        .filter_map(|(_, role)| match role {
-            SiteRole::Building {
-                settlement: Settlement::Hamlet(n),
-                role: BuildingRole::Workshop(living),
-                ..
-            } => Some((n, name(living))),
+    let livings: BTreeMap<u8, &str> = area
+        .buildings()
+        .filter_map(|b| match (b.settlement, b.role) {
+            (Settlement::Hamlet(n), BuildingRole::Workshop(living)) => Some((n, name(living))),
             _ => None,
         })
         .collect();
-    let sites = roles.map(|(at, role)| site(at, role, &livings));
-    let laid = items::initial(area, SEED).into_values();
+    let fronts: BTreeMap<_, _> = area.buildings().map(|b| (b.id, b.front())).collect();
+    let sites = area.places().iter().map(|place| {
+        let role = area.role(place.id).expect("a generated place has a role");
+        let at = place.position.cell();
+        let door = fronts.get(&place.id).copied().unwrap_or(at);
+        site(at, door, role, &livings)
+    });
     Land {
         seed: SEED,
         width: w,
@@ -117,7 +121,7 @@ fn describe(area: &Area) -> Land {
         start: area.start(),
         facing: area.facing,
         sites: sites.collect(),
-        goods: laid.map(|(at, _)| at.cell()).collect(),
+        goods: items::loose(area).map(Pos::cell).into_iter().collect(),
     }
 }
 
@@ -131,18 +135,15 @@ fn name(living: Livelihood) -> &'static str {
     }
 }
 
+/// `door` is where one stands to use the place: before the door of a building, else in it.
 /// `livings` is what each hamlet lives on. The player is told of a hamlet by that, not by its
 /// number, which means nothing to anybody.
-fn site(at: Cell, role: SiteRole, livings: &BTreeMap<u8, &str>) -> Site {
+fn site(at: Cell, door: Cell, role: SiteRole, livings: &BTreeMap<u8, &str>) -> Site {
     let tell = |name: &str| Duty::Tell(name.into());
-    let mut door = at;
     let (kind, duty) = match role {
         SiteRole::Building {
-            settlement,
-            role,
-            frontage: (x, y),
+            settlement, role, ..
         } => {
-            door = Cell::new(at.x + x, at.y + y);
             let kind = match role {
                 BuildingRole::GeneralStore => "general_store".into(),
                 BuildingRole::TavernInn => "tavern_inn".into(),
@@ -185,6 +186,9 @@ fn site(at: Cell, role: SiteRole, livings: &BTreeMap<u8, &str>) -> Site {
         SiteRole::Rockfall => ("rockfall".into(), Duty::None),
         SiteRole::Waymark => ("waymark".into(), Duty::None),
         SiteRole::Grove => ("grove".into(), Duty::None),
+        SiteRole::Entrance(mouths::KIND) | SiteRole::BackWay(_) | SiteRole::Stair(_) => {
+            unreachable!("dug after the map is laid")
+        }
     };
     Site {
         at,
@@ -212,17 +216,10 @@ fn rebuilt(base: &Area, land: Land) -> Result<Area, AreaError> {
     Ok(area)
 }
 
-impl World {
-    /// [`World::expedition`] on the land of `map`. A map without changes begins the very same
+impl UnderWay {
+    /// [`UnderWay::on_region`] on the land of `map`. A map without changes begins the very same
     /// journey.
-    pub fn expedition_on_map(
-        map: &Map,
-        content: &Content,
-        appraisal: &str,
-        combat: &str,
-        vitals: &str,
-        layouts: &str,
-    ) -> Result<(Self, Report), MapRefusal> {
+    pub fn on_map(map: &Map, given: &Given) -> Result<(Self, Report), MapRefusal> {
         let other_land = || goccha_map::Refusal::from(Reason::OtherLand);
         let region = region();
         let base = region.surface(SEED).map_err(|_| other_land())?;
@@ -230,9 +227,7 @@ impl World {
         // `draw` keeps the size, the places and a start one can stand on.
         let area = rebuilt(&base, land).map_err(|_| other_land())?;
         let home = Homeland::Laid(area.into(), region.tuning);
-        Self::journey(SEED, home, content, appraisal, combat, vitals, layouts)
-            .map(|world| (world, report))
-            .map_err(MapRefusal::Definitions)
+        Ok((Self::begin(SEED, home, given)?, report))
     }
 }
 

@@ -1,10 +1,10 @@
-use crate::{Body, Item, Slot};
+use crate::{ARM, Form, Gear, Item, Layer, POINT, Slot, Striker, Stuff};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Effect {
     Heal(u32),
-    /// Durability for the weapon in the hand.
-    Mend(u16),
+    /// Durability for the weapon in the hand, in hundredths of a point.
+    Mend(u32),
     /// One chosen piece of gear, up to this many thousandths of its full durability.
     Repair(u16),
     /// Reveals one held, unidentified piece to its reader.
@@ -19,61 +19,41 @@ pub enum Effect {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Supply {
-    /// None for a resource.
     pub effect: Option<Effect>,
-    pub limit: u8,
+    /// Whether other things are made of it.
+    pub material: bool,
+    pub stacked: Stacked,
     pub key: String,
 }
 
-/// What a weapon adds to its wielder's blow: `reach` as a position length, times in ticks.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The cells of the bag one lies on, width then height, and how many alike share them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stacked {
+    pub cells: (u8, u8),
+    /// The longest side of one, as a position length.
+    pub longest: i32,
+    pub limit: u32,
+}
+
+/// What a weapon gives to its wielder's blow: `reach` as a position length, times in ticks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Strike {
-    pub attack: u32,
+    pub form: Form,
+    pub stuff: Stuff,
+    /// Added to the wielder's own, in hundredths of a point.
+    pub force: u32,
     pub reach: i32,
     pub windup: u32,
     pub recovery: u32,
 }
 
-/// How worn a piece is, at v1's bounds (equipment_gauge.gd). Only the last makes a difference
-/// in a fight.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Condition {
-    /// Three quarters of its durability or more.
-    Good,
-    Used,
-    /// Three tenths or less.
-    Worn,
-    /// None left. It adds nothing until it is repaired.
-    Broken,
-}
-
-impl Condition {
-    pub const ALL: [Self; 4] = [Self::Good, Self::Used, Self::Worn, Self::Broken];
-
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::Good => "good",
-            Self::Used => "used",
-            Self::Worn => "worn",
-            Self::Broken => "broken",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Durability {
-    pub points: u16,
-    pub max: u16,
-}
-
-impl Durability {
-    pub fn condition(self) -> Condition {
-        let (points, max) = (u32::from(self.points), u32::from(self.max));
-        match points {
-            0 => Condition::Broken,
-            _ if points * 10 <= max * 3 => Condition::Worn,
-            _ if points * 4 >= max * 3 => Condition::Good,
-            _ => Condition::Used,
+impl Strike {
+    /// What comes down when somebody swings it with this force of their own.
+    pub fn wielded(&self, own: u32) -> Striker {
+        Striker {
+            form: self.form,
+            stuff: self.stuff,
+            force: self.force.saturating_add(own),
         }
     }
 }
@@ -83,49 +63,68 @@ impl Durability {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GearStats {
     Weapon {
-        attack: u32,
+        /// The whole blow, arm and all, in points.
+        force: u32,
+        hardness: u8,
         reach: i32,
         windup_ticks: u32,
         recovery_ticks: u32,
     },
     Armor {
-        protection: u32,
+        /// In hundredths of a millimetre.
+        thickness: u32,
+        hardness: u8,
     },
 }
 
-/// Contributions of the two worn individuals only, with no innate stats.
+impl GearStats {
+    /// What a player is told of a blow. Less than a whole point is left out.
+    pub fn weapon(blow: Striker, reach: i32, windup_ticks: u32, recovery_ticks: u32) -> Self {
+        Self::Weapon {
+            force: blow.force / POINT,
+            hardness: blow.stuff.hardness(),
+            reach,
+            windup_ticks,
+            recovery_ticks,
+        }
+    }
+}
+
+/// Contributions of the two worn individuals only, with nothing of the wearer's own. A broken piece
+/// gives none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EquipmentProfile {
-    pub attack: u32,
-    pub protection: u32,
-    pub reach: i32,
-    pub windup_ticks: u32,
-    pub recovery_ticks: u32,
+    pub strike: Option<Strike>,
+    pub plate: Option<Layer>,
+    /// What each looks like, empty for none.
     pub weapon: String,
     pub armor: String,
 }
 
 impl EquipmentProfile {
     pub fn worn(hand: Option<&Item>, body: Option<&Item>) -> Self {
-        let mut profile = Self::default();
-        if let Some(gear) = hand
-            .and_then(|i| i.gear.as_ref())
-            .filter(|g| g.slot == Slot::Hand && g.durability > 0)
-        {
-            profile.attack = gear.strike.attack;
-            profile.reach = gear.strike.reach;
-            profile.windup_ticks = gear.strike.windup;
-            profile.recovery_ticks = gear.strike.recovery;
-            profile.weapon.clone_from(&gear.source.equipment);
+        fn whole(item: Option<&Item>, slot: Slot) -> Option<&Gear> {
+            let gear = item?.gear.as_ref()?;
+            (gear.slot == slot && !gear.gauge().broken()).then_some(gear)
         }
-        if let Some(gear) = body
-            .and_then(|i| i.gear.as_ref())
-            .filter(|g| g.slot == Slot::Body && g.durability > 0)
-        {
-            profile.protection = Body::new(Slot::Body, 0).protection(body);
-            profile.armor.clone_from(&gear.source.equipment);
+        let (hand, body) = (whole(hand, Slot::Hand), whole(body, Slot::Body));
+        let look =
+            |gear: Option<&Gear>| gear.map_or_else(String::new, |g| g.source.equipment.clone());
+        Self {
+            strike: hand.and_then(|gear| gear.strike),
+            plate: body.map(Gear::plate),
+            weapon: look(hand),
+            armor: look(body),
         }
-        profile
+    }
+}
+
+impl Gear {
+    fn plate(&self) -> Layer {
+        Layer {
+            stuff: self.stuff,
+            depth: self.depth,
+        }
     }
 }
 
@@ -134,12 +133,40 @@ impl Item {
         self.gear.as_ref().map(|g| g.slot)
     }
 
-    pub fn shape(&self) -> (u8, u8) {
-        self.gear.as_ref().map_or((1, 1), |g| g.shape)
+    /// The longest side of the whole piece, as a position length. A plain one has none.
+    pub fn longest(&self) -> i32 {
+        match (&self.gear, &self.supply) {
+            (Some(gear), _) => gear.longest,
+            (_, Some(supply)) => supply.stacked.longest,
+            _ => 0,
+        }
+    }
+
+    /// The cells of the bag it takes before it is turned, for whoever `known` says knows it. A
+    /// broken piece takes fewer, but not in the bag of one who does not know that it is broken.
+    pub fn cells(&self, known: bool) -> (u8, u8) {
+        match (&self.gear, &self.supply) {
+            (Some(gear), _) if known && gear.gauge().broken() => gear.broken_cells,
+            (Some(gear), _) => gear.cells,
+            (_, Some(supply)) => supply.stacked.cells,
+            _ => (1, 1),
+        }
     }
 
     pub fn effect(&self) -> Option<Effect> {
         self.supply.as_ref().and_then(|s| s.effect)
+    }
+
+    /// How it strikes, broken or not. `None` for what is no weapon.
+    pub fn strike(&self) -> Option<Strike> {
+        self.gear.as_ref()?.strike
+    }
+
+    /// What a blow meets of it on the body it is made for, broken or not. `None` for what is no
+    /// armor.
+    pub fn plate(&self) -> Option<Layer> {
+        let gear = self.gear.as_ref().filter(|g| g.strike.is_none())?;
+        Some(gear.plate())
     }
 
     /// The numbers combat would use with this piece worn, by the same rule as
@@ -148,20 +175,18 @@ impl Item {
     /// to an observer who has not identified it.
     pub fn gear_stats(&self) -> Option<GearStats> {
         let worn = EquipmentProfile::worn(Some(self), Some(self));
-        if !worn.weapon.is_empty() {
-            Some(GearStats::Weapon {
-                attack: worn.attack,
-                reach: worn.reach,
-                windup_ticks: worn.windup_ticks,
-                recovery_ticks: worn.recovery_ticks,
-            })
-        } else if !worn.armor.is_empty() {
-            Some(GearStats::Armor {
-                protection: worn.protection,
-            })
-        } else {
-            None
+        if let Some(strike) = worn.strike {
+            return Some(GearStats::weapon(
+                strike.wielded(ARM * POINT),
+                strike.reach,
+                strike.windup,
+                strike.recovery,
+            ));
         }
+        worn.plate.map(|plate| GearStats::Armor {
+            thickness: plate.depth,
+            hardness: plate.stuff.hardness(),
+        })
     }
 
     /// Names the kind of a supply anyone can tell from its label. Two pieces
@@ -174,41 +199,15 @@ impl Item {
         self.supply_id().filter(|_| used_up)
     }
 
-    pub fn stack_limit(&self) -> u8 {
-        self.supply.as_ref().map_or(1, |s| s.limit)
-    }
-
-    pub fn mend(&mut self, amount: u16) -> bool {
-        let Some(g) = &mut self.gear else {
-            return false;
-        };
-        let old = g.durability;
-        g.durability = old.saturating_add(amount).min(g.max_durability);
-        g.durability != old
-    }
-
-    /// Durability a repair up to `permille` of the whole would add. Zero for what is above that
-    /// already, and for what is not gear.
-    pub fn repairable(&self, permille: u16) -> u16 {
-        self.gear.as_ref().map_or(0, |g| {
-            let limit = u32::from(g.max_durability) * u32::from(permille) / 1000;
-            (limit as u16).saturating_sub(g.durability)
-        })
-    }
-
-    /// One more blow struck with it or taken on it. The durability it leaves, or `None` for what
-    /// was broken before and had no part in the blow, and for what is not gear.
-    pub fn wear(&mut self) -> Option<Durability> {
-        let wear = self.gear.as_ref().filter(|g| g.durability > 0)?.wear;
-        self.damage(wear);
-        self.gauge()
+    pub fn stack_limit(&self) -> u32 {
+        self.supply.as_ref().map_or(1, |s| s.stacked.limit)
     }
 
     pub fn appearance(&self) -> &str {
         self.source()
             .map(|k| k.equipment.as_str())
             .or_else(|| self.supply.as_ref().map(|s| s.key.as_str()))
-            .unwrap_or(&self.key)
+            .unwrap_or_default()
     }
 
     /// What anyone who does not know this piece calls it: the type, never the material.
@@ -231,22 +230,25 @@ impl Item {
     /// own length and time constants; stored values stay in their units.
     pub fn description(&self, units: Units) -> String {
         if let Some(g) = &self.gear {
-            return if g.slot == Slot::Hand {
-                let s = g.strike;
-                format!(
-                    // The weapon's contribution, added to the wielder's own power.
-                    "攻撃 +{}　間合い {} m　予備 {} 秒 / 硬直 {} 秒",
-                    s.attack,
+            let brittle = if g.stuff.shatters() {
+                "　もろい"
+            } else {
+                ""
+            };
+            let hardness = format!("硬さ {}{brittle}", g.stuff.hardness());
+            return match g.strike {
+                Some(s) => format!(
+                    "勢い {}　{hardness}　間合い {} m　予備 {} 秒 / 硬直 {} 秒",
+                    s.wielded(ARM * POINT).force / POINT,
                     units.metres(s.reach),
                     units.seconds(s.windup),
                     units.seconds(s.recovery)
-                )
-            } else {
-                format!("防御 {}", g.protection)
+                ),
+                None => format!("厚さ {} mm　{hardness}", hundredths(g.depth.into(), 100)),
             };
         }
         match self.effect() {
-            Some(Effect::Mend(n)) => format!("装備中の武器の耐久を {n} 回復"),
+            Some(Effect::Mend(n)) => format!("装備中の武器の耐久を {} 回復", n / POINT),
             Some(Effect::Repair(permille)) => {
                 format!("選んだ装備一つの耐久を {}% まで直す", permille / 10)
             }
@@ -262,7 +264,7 @@ impl Item {
                 }
                 format!("{} 回復", parts.join("、"))
             }
-            None if self.supply.is_some() => "素材".into(),
+            None if self.supply.as_ref().is_some_and(|s| s.material) => "素材".into(),
             None => String::new(),
         }
     }

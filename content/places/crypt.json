@@ -64,6 +64,7 @@
       "rooms": [
         "bier_turn",
         "family_tomb",
+        "bone_room",
         "grave_goods",
         "water_gallery",
         "oldest_row",
@@ -79,6 +80,7 @@
       },
       "rooms": [
         "below_the_seal",
+        "long_way",
         "round_walk",
         "tomb",
         "followers_grave",
@@ -143,6 +145,17 @@
       "entered": true
     },
     {
+      "id": "bone_room",
+      "why": "棚を空けるため、骨を種類ごとに積んだ",
+      "beside": null,
+      "keeps": null,
+      "den": true,
+      "goal": false,
+      "gate": null,
+      "empty": null,
+      "entered": true
+    },
+    {
       "id": "grave_goods",
       "why": "身分のある1人を持ち物と一緒に納めた",
       "beside": null,
@@ -198,6 +211,17 @@
       "goal": false,
       "gate": null,
       "empty": "通り抜けるだけで、物を置いた人はいない",
+      "entered": true
+    },
+    {
+      "id": "long_way",
+      "why": "まっすぐ墓へ向かう列が通った",
+      "beside": null,
+      "keeps": null,
+      "den": false,
+      "goal": false,
+      "gate": null,
+      "empty": null,
       "entered": true
     },
     {

@@ -1,0 +1,36 @@
+{
+  "$schema": "../schemas/people.schema.json",
+  "version": 2,
+  "records": [
+    {
+      "id": "grown",
+      "body": {
+        "walk_radius_units": 328,
+        "struck_radius_units": 328,
+        "longest_units": 864,
+        "solid": true
+      },
+      "turning": null,
+      "hp_points": 36,
+      "layers": [
+        {
+          "of": "flesh",
+          "depth_hundredths_mm": 300
+        }
+      ],
+      "attack": {
+        "power_points": 18,
+        "form": {
+          "width_mm": 40,
+          "thickness_mm": 16
+        },
+        "of": "bone",
+        "reach_units": 1440,
+        "windup_ticks": 16,
+        "recovery_ticks": 28
+      },
+      "sight_units": 4096,
+      "speed_permille": 1000
+    }
+  ]
+}

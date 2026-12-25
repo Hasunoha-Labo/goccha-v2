@@ -197,10 +197,17 @@ func _skinned_points_match_the_rest_mesh() -> String:
 		body.skeleton.reset_bone_poses()
 		var low := INF
 		var high := -INF
+		var rest := AABB()
 		for vertex in Probe.posed(body.skeleton):
+			# What is shut away at rest, as the lids and the crosses over the eyes are, is drawn as nothing there.
+			if body.skeleton.get_bone_global_pose(body.skeleton.find_bone(vertex.bone)).basis.get_scale().y < 0.01:
+				continue
+			var at: Vector3 = body.skeleton.global_transform * (vertex.rest as Vector3)
+			rest = rest.expand(at) if is_finite(low) else AABB(at, Vector3.ZERO)
 			low = minf(low, vertex.point.y)
 			high = maxf(high, vertex.point.y)
-		var rest: AABB = body.global_transform * body._rest_bounds()
+		if not (body.global_transform * body._rest_bounds()).grow(0.001).encloses(rest):
+			return _done([body], "%s is drawn outside its bounds at rest" % kind)
 		if absf(low - rest.position.y) > 0.001 or absf(high - rest.end.y) > 0.001:
 			return _done([body], "%s skinned rest spans %.3f..%.3f, mesh %.3f..%.3f" % [kind, low, high, rest.position.y, rest.end.y])
 		body.free()

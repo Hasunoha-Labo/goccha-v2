@@ -113,25 +113,35 @@ func _live() -> String:
 		return "the closed bag's load is told %s" % ("twice" if ui.loadout.visible else "nowhere")
 	drive.tap(KEY_ESCAPE)
 	below.queue_free()
-	if below.seen != 1:
-		return "escape with the bag closed must reach the layer underneath"
-	# It opened the pause menu.
+	if not drive.view.get_node("PauseDesk").busy():
+		return "escape with the bag closed must open the pause menu"
 	drive.tap(KEY_ESCAPE)
 	return ""
 
 
-## J strikes with the bag closed and never with it open; a held press is dropped by opening it.
+## J strikes a nearby foe with the bag closed and never one only seen from afar or with the bag
+## open; a held press is dropped by opening it.
 func _attack_key() -> String:
 	var view := drive.view
-	var press := InputEventKey.new()
-	press.physical_keycode = KEY_J
-	press.pressed = true
-	view.port.objects["combatants"] = [{"observed_id": 5, "phase": "idle", "position": Vector2i.ZERO}]
-	if view.pickup.is_bag_open() or not view._attack_input(press):
+	var struck := func() -> bool:
+		view._attack_left = 0.0
+		drive.tap(KEY_J)
+		return view._attack_left > 0.0
+	var here: Vector2i = view.port.snapshot.player.position
+	var radius: int = view.port.snapshot.near_units
+	var near := here + Vector2i(radius, 0)
+	var afar := here + Vector2i(radius + 1, 0)
+	if not view.port.is_near(near) or view.port.is_near(afar):
+		return "near-sight rule did not separate %s and %s" % [near, afar]
+	view.port.objects["combatants"] = [{"observed_id": 5, "phase": "idle", "position": afar}]
+	if view.pickup.is_bag_open() or struck.call():
+		return "J chose a foe only seen from afar"
+	view.port.objects["combatants"] = [{"observed_id": 5, "phase": "idle", "position": near}]
+	if view.pickup.is_bag_open() or not struck.call():
 		return "J is not taken with the bag closed"
 	drive.tap(KEY_TAB)
-	view.port.objects["combatants"] = [{"observed_id": 5, "phase": "idle", "position": Vector2i.ZERO}]
-	if not view.pickup.is_bag_open() or view._attack_input(press):
+	view.port.objects["combatants"] = [{"observed_id": 5, "phase": "idle", "position": near}]
+	if not view.pickup.is_bag_open() or struck.call():
 		return "J is taken with the bag open"
 	view._attack_target = 5
 	view._attack_left = 0.5
@@ -152,8 +162,8 @@ func _compared() -> String:
 	var known := ui.bag.rows.filter(func(r: Contract.Row) -> bool: return r.slot == "hand" and not r.gear.is_empty())
 	if known.size() < 2 or ui.bag.worn("hand") != null:
 		return "expected two identified weapons and an empty hand: %s" % [ui.bag.rows.map(func(r: Contract.Row) -> String: return r.name)]
-	# On goes the one whose attack the unidentified sword does not share: the spear.
-	known.sort_custom(func(a: Contract.Row, b: Contract.Row) -> bool: return a.gear.attack < b.gear.attack)
+	# On goes the one whose force the unidentified sword does not share: the spear.
+	known.sort_custom(func(a: Contract.Row, b: Contract.Row) -> bool: return a.gear.force < b.gear.force)
 	var other: Contract.Row = known[1]
 	_left(_center("Item%d" % known[0].id), true, true)
 	_left(_center("Item%d" % known[0].id), false)
@@ -162,8 +172,8 @@ func _compared() -> String:
 	if worn == null or worn.id != known[0].id:
 		return "the weapon was not put on"
 	var card := await _hover(_center("Item%d" % other.id))
-	var change: int = other.gear.attack - worn.gear.attack
-	if not card.contains("比較（装備中の%s）" % worn.name) or (change != 0 and not card.contains("攻撃 %+d" % change)):
+	var change: int = other.gear.force - worn.gear.force
+	if not card.contains("比較（装備中の%s）" % worn.name) or (change != 0 and not card.contains("勢い %+d" % change)):
 		return "%s against %s: %s" % [other.name, worn.name, card]
 	if not await _shot("compare"):
 		return "no capture"
@@ -202,7 +212,7 @@ func _identified(worn: Contract.Row) -> String:
 		return "the menu offers no scroll"
 	await _frame()
 	var known := ui.bag.row(id)
-	if not known.identified or known.gear.is_empty() or known.gear.attack == worn.gear.attack:
+	if not known.identified or known.gear.is_empty() or known.gear.force == worn.gear.force:
 		return "the scroll did not tell the sword's numbers: %s" % [known.gear]
 	card = await _hover(at)
 	# A ported material by its whole name, and the weight it showed all along.
@@ -210,7 +220,7 @@ func _identified(worn: Contract.Row) -> String:
 		return "the card does not name the silver sword: %s" % card
 	var lighter := "重さ -" + EncumbranceView.grams(worn.weight_g - known.weight_g)
 	if not card.contains("比較（装備中の%s）" % worn.name) or not card.contains(lighter) \
-			or not card.contains("攻撃 %+d" % (known.gear.attack - worn.gear.attack)):
+			or not card.contains("勢い %+d" % (known.gear.force - worn.gear.force)):
 		return "the identified piece: %s" % card
 	return "" if await _shot("identified") else "no capture"
 

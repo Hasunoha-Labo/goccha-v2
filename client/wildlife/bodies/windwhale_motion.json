@@ -1,0 +1,35 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "windwhale",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    239
+   ],
+   "duration_sec": 8.0,
+   "loop": true,
+   "elevation_mode": "air",
+   "events": {},
+   "contacts": []
+  },
+  "move": {
+   "play_range": [
+    0,
+    119
+   ],
+   "duration_sec": 4.0,
+   "loop": true,
+   "elevation_mode": "air",
+   "events": {},
+   "contacts": [],
+   "stride_cycles": 1,
+   "locomotion": {
+    "cycle_distances_m": [
+     3.2
+    ]
+   }
+  }
+ }
+}

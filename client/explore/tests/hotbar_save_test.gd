@@ -114,7 +114,7 @@ func _two_alike() -> String:
 	var mine := _named("鉄製の" + ARMOUR)
 	var port: RefCounted = drive.view.port
 	drive.tap(KEY_1 + _bound().find(_named("鉄製の剣")))
-	var foe: Dictionary = port.objects.combatants[1]
+	var foe := _foe()
 	drive.face(Vector2(foe.position - port.snapshot.player.position))
 	drive.hold(KEY_UP, true)
 	for i in 400:
@@ -122,7 +122,7 @@ func _two_alike() -> String:
 			drive.hold(KEY_UP, false)
 			drive.tap(KEY_J)
 		drive.frame(TICK)
-		if port.objects.combatants[1].phase == "fallen":
+		if _foe().phase == "fallen":
 			break
 	drive.hold(KEY_UP, false)
 	var drops: Array = port.events.filter(func(e: Dictionary) -> bool: return e.kind == "loot_dropped")

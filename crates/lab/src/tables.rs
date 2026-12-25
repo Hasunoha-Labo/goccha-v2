@@ -3,8 +3,9 @@
 use goccha_items::Catalog;
 use goccha_sim::explore::definitions::departure::Good;
 use goccha_sim::explore::definitions::enemy::Enemy;
+use goccha_sim::explore::definitions::place::Places;
 use goccha_sim::explore::definitions::{self, json, to_value};
-use goccha_sim::explore::{Change as Edit, Content, Kind, catalog};
+use goccha_sim::explore::{Change as Edit, Content, Dungeons, Kind, catalog};
 use std::path::Path;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,6 +18,9 @@ pub struct Tables {
     pub appraisal: String,
     pub vitals: String,
     pub layouts: String,
+    pub places: Places,
+    /// The time of day a journey begins at.
+    pub start: String,
     /// The definition id of the enemy to fight.
     pub enemy: String,
 }
@@ -106,7 +110,16 @@ impl Tables {
             appraisal: read("content/knowledge/appraisal.tsv")?,
             vitals: read("content/vitals/metabolism.tsv")?,
             layouts: read("content/dungeons/layouts.tsv")?,
+            places: Places::open(&root).map_err(|e| e.to_string())?,
+            start: read("content/journey/start.json")?,
         })
+    }
+
+    pub fn dungeons(&self) -> Dungeons<'_> {
+        Dungeons {
+            layouts: &self.layouts,
+            places: &self.places,
+        }
     }
 
     /// The given changes made to the shipped definitions, and the given rows in the place of the

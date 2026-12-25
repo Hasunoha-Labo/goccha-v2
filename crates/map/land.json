@@ -8,7 +8,7 @@
   "facing": [0,-1],
   "goods": [[768,749]],
   "bytes": ["heights","ground","standing"],
-  "ground": ["grass","road","dirt","water","rock","stone"],
+  "ground": ["grass","road","dirt","water","rock","stone","cartway","footway"],
   "standing": ["none","tree","house","fence","stones","tower","entrance"],
   "sites": [
     { "at": [0,0], "door": [0,0], "kind": "camp", "duty": "stand" },

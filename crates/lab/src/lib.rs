@@ -7,10 +7,15 @@
 pub mod bot;
 pub mod cli;
 pub mod fight;
+pub mod journey;
+pub mod journeys;
 pub mod play;
+pub mod probe;
 pub mod report;
 pub mod run;
 pub mod sight;
 pub mod stage;
 pub mod sweep;
 pub mod tables;
+pub mod wayfarer;
+pub mod ways;

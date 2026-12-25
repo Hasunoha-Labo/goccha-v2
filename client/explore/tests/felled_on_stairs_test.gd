@@ -74,14 +74,25 @@ var view: Node3D
 ## An encounter on a level stone floor with a stair up.
 class Hall extends Encounter:
 	var stair: Variant = null
+	## A flight that begins past the stair's place, as the world's row of it, or {}.
+	var flight := {}
 
 	func stairs_snapshot() -> Dictionary:
-		return {"available": false, "return_at": Vector2i(stair * UNIT) if stair != null else null, "place": "crypt"}
+		if not flight.is_empty():
+			return {"available": false, "return_at": null, "place": "crypt",
+					"ways": [flight.merged({"at": Vector2i(STAIR * UNIT), "outside": false})]}
+		var at: Variant = Vector2i(stair * UNIT) if stair != null else null
+		return {"available": false, "return_at": at, "place": "crypt" if stair != null else "",
+				"ways": [] if stair == null else [{"at": at, "leads": "up", "outside": true}]}
 
 
 func _initialize() -> void:
 	Engine.max_fps = 60
 	_run.call_deferred()
+
+
+func _cases() -> Array:
+	return [_on_a_stair_up, _on_a_stair_down]
 
 
 func _run() -> void:
@@ -92,7 +103,7 @@ func _run() -> void:
 	world = Hall.new(land, STAIR)
 	drive = Driver.new(self, world)
 	view = drive.view
-	await Cases.run(self, [_on_a_stair_up, _on_a_stair_down], drive.dispose, func(count: int) -> String:
+	await Cases.run(self, _cases(), drive.dispose, func(count: int) -> String:
 		return "felled on stairs: %d cases" % count)
 
 

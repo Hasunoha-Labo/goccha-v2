@@ -1,0 +1,27 @@
+{
+  "$schema": "../schemas/abilities.schema.json",
+  "version": 1,
+  "effects": {
+    "ordinary_points": 10,
+    "ordinary_load_g": 29000,
+    "load_per_strength_g": 3000
+  },
+  "records": [
+    {
+      "id": "player",
+      "strength_points": 10,
+      "dexterity_points": 10,
+      "vitality_points": 10,
+      "perception_points": 10,
+      "intellect_points": 11
+    },
+    {
+      "id": "grown",
+      "strength_points": 10,
+      "dexterity_points": 10,
+      "vitality_points": 10,
+      "perception_points": 10,
+      "intellect_points": 11
+    }
+  ]
+}

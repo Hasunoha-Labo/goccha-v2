@@ -1,5 +1,5 @@
 extends SceneTree
-## Clicks on the return stair below ground, through the real game and real input. What a pixel
+## Clicks on a return stair that fills one cell, in the real scene and by real input. What a pixel
 ## shows is read from the drawn triangles of the flight, the ground and the rock, sharing
 ## nothing with the pointer: a click on any visible part of the flight leads onto it, with the
 ## way home at hand, and a click beside it, through it or on what stands before it does not.
@@ -8,7 +8,7 @@ const Driver := preload("res://explore/tests/driver.gd")
 const CaseRunner := preload("res://explore/tests/case_runner.gd")
 const DrawnGround := preload("res://explore/tests/drawn_ground.gd")
 const DrawnHit := preload("res://explore/tests/drawn_hit.gd")
-const PastCreature := preload("res://explore/tests/past_creature.gd")
+const FixtureRuin := preload("res://explore/tests/fixture_ruin.gd")
 const UNIT := GocchaExplore.UNITS_PER_TILE
 ## Places about the stair from which a click on its top tread led behind it, in cells.
 const STANDS: Array[Vector2] = [Vector2(0, 1.8), Vector2(1.8, 0), Vector2(-1.8, 1.0)]
@@ -41,12 +41,7 @@ func _run() -> void:
 	# The window the game opens in: a headless run's own is narrow, and its status panel covers
 	# what these clicks aim at.
 	root.size = Driver.game_window()
-	var view: Node3D = load(Driver.SCENE).instantiate()
-	view.get_node("JourneySave").path = saves.get_current_dir().path_join("journey")
-	root.add_child(view)
-	current_scene = view
-	view.set_process(false)
-	drive = Driver.new(self, null, null, view)
+	drive = FixtureRuin.open(self, saves.get_current_dir())
 	await CaseRunner.run(self, [_descend, _each_part_leads_onto_the_flight, _pixels_name_what_they_show,
 			_read_back, _home_again], _finish, func(ran: int) -> String:
 		return "stair click: %d cases, %s" % [ran, _compared])
@@ -74,18 +69,10 @@ func _stairs(unicode: int) -> void:
 
 func _descend() -> String:
 	var port: RefCounted = drive.view.port
-	# The road towards the light, round the beetle that comes to meet the walker.
-	var failed := PastCreature.walk(drive, Vector2(drive.here().x, port.landmark_point().z + 4.0))
+	var failed := FixtureRuin.reach(drive)
 	if failed != "":
 		return failed
-	for e: Dictionary in port.snapshot.entities:
-		if e.visible and e.kind == "dungeon_entrance":
-			_gate = Vector2(e.position) / UNIT
-	if not _gate.is_finite():
-		return "no entrance seen"
-	failed = _walk(_gate)
-	if failed != "":
-		return failed
+	_gate = FixtureRuin.ROUTE.back()
 	_stairs(62)
 	if port.stairs.return_at == null:
 		return "did not descend"
@@ -105,7 +92,7 @@ func _read_ground() -> String:
 
 
 func _flight() -> MeshInstance3D:
-	return drive.view.get_node("ReturnStair/Flight")
+	return drive.view.land.get_node("ReturnStair/Flight")
 
 
 ## {what: "flight" | "ground" | "thing" | "", point, cell} for the nearest drawn surface.
@@ -313,7 +300,7 @@ func _home_again() -> String:
 	var cell := Vector2i(_landing.floor())
 	if not land.standing_in(cell).is_empty() or not land.pointed_in(cell, place + Vector3.UP * 60.0, Vector3.DOWN, INF).is_empty():
 		return "the flight can still be pointed at above ground, at %s" % cell
-	var failed := _walk(_gate + Vector2(0.0, 2.0))
+	var failed := _walk(_gate + Vector2(2.0, 0.0))
 	if failed != "":
 		return failed
 	drive.tap(KEY_C)

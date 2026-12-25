@@ -68,6 +68,8 @@ pub struct Tally {
     pub fights: usize,
     pub won: usize,
     pub fell: usize,
+    /// Each felled the other in the same tick. Neither won nor among those that fell alone.
+    pub both: usize,
     pub timeouts: usize,
     /// Fewest, median and most.
     pub blows: Option<[u32; 3]>,
@@ -95,6 +97,7 @@ impl Tally {
             fights: fights.len(),
             won: count(End::Felled),
             fell: count(End::Fell),
+            both: count(End::Both),
             timeouts: count(End::Timeout),
             blows: spread(won().map(|f| f.blows)),
             ticks: spread(won().map(|f| f.ticks)),
@@ -230,7 +233,7 @@ impl<'a> Report<'a> {
         line(format!(
             "Audited: no item or body was lost, doubled or swapped in {fights} fights over {ticks} ticks."
         ));
-        line("Each cell: blows to fell, median (fewest-most), and median seconds, in won fights | hits taken, median (most) | least HP left | times fallen (+ timeouts) of fights.".into());
+        line("Each cell: blows to fell, median (fewest-most), and median seconds, in won fights | hits taken, median (most) | least HP left | times fallen (& times both fell at once) (+ timeouts) of fights.".into());
         for (s, scene) in setup.scenes.iter().enumerate() {
             line(String::new());
             let kind = if s == 0 {
@@ -271,13 +274,18 @@ impl<'a> Report<'a> {
                     let seconds = t.ticks.map_or("-".into(), |[_, mid, _]| {
                         format!("{:.2}s", mid as f64 / TICKS_PER_SECOND as f64)
                     });
+                    let both = if t.both > 0 {
+                        format!("&{}", t.both)
+                    } else {
+                        String::new()
+                    };
                     let late = if t.timeouts > 0 {
                         format!("+{}", t.timeouts)
                     } else {
                         String::new()
                     };
                     format!(
-                        "{blows:<7} {seconds:>6} | {} ({}) | {:>2} HP | {}{late}/{}",
+                        "{blows:<7} {seconds:>6} | {} ({}) | {:>2} HP | {}{both}{late}/{}",
                         t.hits_taken[1], t.hits_taken[2], t.hp_left[0], t.fell, t.fights
                     )
                 };

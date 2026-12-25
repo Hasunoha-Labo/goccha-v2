@@ -33,6 +33,14 @@ func ids(source: int) -> Array:
 	return bodies[source].items.map(func(item: Dictionary) -> int: return item.observed_id)
 
 
+func kept_loot(source: Variant) -> Dictionary:
+	return query_loot(source)
+
+
+func kept_ground() -> Dictionary:
+	return query_ground()
+
+
 func query_loot(source: Variant) -> Dictionary:
 	if not bodies.has(source):
 		return {"reason": "unavailable", "items": []}

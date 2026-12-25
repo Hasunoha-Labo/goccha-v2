@@ -31,7 +31,7 @@ func _run() -> void:
 
 
 func _intact() -> String:
-	var gear := {"protection": 12}
+	var gear := {"thickness": 219, "hardness": 60}
 	var loot := Loot.read(good_loot([good_row(21), good_row(22, {"slot": "body", "identified": true,
 			"gear_stats": gear, "count": 3, "width": 2, "height": 2})]))
 	if not loot.ok() or loot.reason != "" or loot.title != "鉄甲虫" or loot.rows.size() != 2:
@@ -92,6 +92,6 @@ func _broken() -> String:
 
 ## Numbers of a piece nobody has appraised are a leak: the row is not shown at all.
 func _hidden() -> String:
-	var leak := {"gear_stats": {"attack": 12, "reach": 1536, "windup_ticks": 10, "recovery_ticks": 16}}
+	var leak := {"gear_stats": {"force": 30, "hardness": 60, "reach": 1536, "windup_ticks": 10, "recovery_ticks": 16}}
 	var loot := Loot.read(good_loot([good_row(21, leak), good_row(22)]))
 	return "" if not loot.ok() and loot.row(21) == null and loot.row(22) != null else "the leaking row is shown"

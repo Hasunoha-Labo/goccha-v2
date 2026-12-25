@@ -1,0 +1,556 @@
+{
+  "schema": 3,
+  "asset_id": "thorn_spriggan",
+  "glb_file": "thorn_spriggan_anim.glb",
+  "drawn_by": [
+    "tools/art/creatures/spriggan.py",
+    "tools/art/creatures/spriggan_moves.py",
+    "tools/art/creatures/beat.py",
+    "tools/art/creatures/biped.py"
+  ],
+  "axes": "godot: +x left, +y up, +z ahead",
+  "fps": 30,
+  "bone_count": 21,
+  "bones": {
+    "root": {
+      "parent": null,
+      "godot_head_m": [
+        0.0,
+        0.46875,
+        -0.01562
+      ]
+    },
+    "spine": {
+      "parent": "root",
+      "godot_head_m": [
+        0.0,
+        0.53125,
+        -0.01562
+      ]
+    },
+    "chest": {
+      "parent": "spine",
+      "godot_head_m": [
+        0.0,
+        0.625,
+        -0.01562
+      ]
+    },
+    "neck": {
+      "parent": "chest",
+      "godot_head_m": [
+        0.0,
+        0.8125,
+        0.01562
+      ]
+    },
+    "head": {
+      "parent": "neck",
+      "godot_head_m": [
+        0.0,
+        0.875,
+        0.03125
+      ]
+    },
+    "arm_up_l": {
+      "parent": "chest",
+      "godot_head_m": [
+        0.14062,
+        0.78125,
+        0.0
+      ]
+    },
+    "arm_lo_l": {
+      "parent": "arm_up_l",
+      "godot_head_m": [
+        0.26562,
+        0.54688,
+        -0.04688
+      ]
+    },
+    "hand_l": {
+      "parent": "arm_lo_l",
+      "godot_head_m": [
+        0.3125,
+        0.29688,
+        0.09375
+      ]
+    },
+    "thigh_l": {
+      "parent": "root",
+      "godot_head_m": [
+        0.07812,
+        0.46875,
+        -0.01562
+      ]
+    },
+    "shin_l": {
+      "parent": "thigh_l",
+      "godot_head_m": [
+        0.125,
+        0.28125,
+        0.0625
+      ]
+    },
+    "foot_l": {
+      "parent": "shin_l",
+      "godot_head_m": [
+        0.14062,
+        0.07812,
+        -0.03125
+      ]
+    },
+    "cane_l": {
+      "parent": "chest",
+      "godot_head_m": [
+        0.07812,
+        0.71875,
+        -0.10938
+      ]
+    },
+    "arm_up_r": {
+      "parent": "chest",
+      "godot_head_m": [
+        -0.14062,
+        0.78125,
+        0.0
+      ]
+    },
+    "arm_lo_r": {
+      "parent": "arm_up_r",
+      "godot_head_m": [
+        -0.26562,
+        0.54688,
+        -0.04688
+      ]
+    },
+    "hand_r": {
+      "parent": "arm_lo_r",
+      "godot_head_m": [
+        -0.3125,
+        0.29688,
+        0.09375
+      ]
+    },
+    "thigh_r": {
+      "parent": "root",
+      "godot_head_m": [
+        -0.07812,
+        0.46875,
+        -0.01562
+      ]
+    },
+    "shin_r": {
+      "parent": "thigh_r",
+      "godot_head_m": [
+        -0.125,
+        0.28125,
+        0.0625
+      ]
+    },
+    "foot_r": {
+      "parent": "shin_r",
+      "godot_head_m": [
+        -0.14062,
+        0.07812,
+        -0.03125
+      ]
+    },
+    "cane_r": {
+      "parent": "chest",
+      "godot_head_m": [
+        -0.07812,
+        0.71875,
+        -0.10938
+      ]
+    },
+    "ko_eyes": {
+      "parent": "head",
+      "godot_head_m": [
+        0.0,
+        1.0,
+        0.09375
+      ]
+    },
+    "eyelids": {
+      "parent": "head",
+      "godot_head_m": [
+        0.0,
+        1.03145,
+        0.09375
+      ]
+    }
+  },
+  "ranges_deg": {
+    "spine": [
+      [
+        -12.0,
+        16.0
+      ],
+      [
+        -10.0,
+        10.0
+      ],
+      [
+        -14.0,
+        14.0
+      ]
+    ],
+    "chest": [
+      [
+        -12.0,
+        20.0
+      ],
+      [
+        -10.0,
+        10.0
+      ],
+      [
+        -18.0,
+        18.0
+      ]
+    ],
+    "head": [
+      [
+        -25.0,
+        25.0
+      ],
+      [
+        -18.0,
+        18.0
+      ],
+      [
+        -45.0,
+        45.0
+      ]
+    ],
+    "arm_up_l": [
+      [
+        -120.0,
+        45.0
+      ],
+      [
+        -30.0,
+        30.0
+      ],
+      [
+        -30.0,
+        30.0
+      ]
+    ],
+    "arm_lo_l": [
+      [
+        -80.0,
+        35.0
+      ],
+      [
+        -25.0,
+        25.0
+      ],
+      [
+        -25.0,
+        25.0
+      ]
+    ],
+    "hand_l": [
+      [
+        -45.0,
+        45.0
+      ],
+      [
+        -25.0,
+        25.0
+      ],
+      [
+        -20.0,
+        20.0
+      ]
+    ],
+    "thigh_l": [
+      [
+        -60.0,
+        40.0
+      ],
+      [
+        -12.0,
+        12.0
+      ],
+      [
+        -15.0,
+        15.0
+      ]
+    ],
+    "shin_l": [
+      [
+        -30.0,
+        75.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "foot_l": [
+      [
+        -40.0,
+        40.0
+      ],
+      [
+        -10.0,
+        10.0
+      ],
+      [
+        -10.0,
+        10.0
+      ]
+    ],
+    "cane_l": [
+      [
+        -20.0,
+        26.0
+      ],
+      [
+        -26.0,
+        26.0
+      ],
+      [
+        -34.0,
+        34.0
+      ]
+    ],
+    "arm_up_r": [
+      [
+        -120.0,
+        45.0
+      ],
+      [
+        -30.0,
+        30.0
+      ],
+      [
+        -30.0,
+        30.0
+      ]
+    ],
+    "arm_lo_r": [
+      [
+        -80.0,
+        35.0
+      ],
+      [
+        -25.0,
+        25.0
+      ],
+      [
+        -25.0,
+        25.0
+      ]
+    ],
+    "hand_r": [
+      [
+        -45.0,
+        45.0
+      ],
+      [
+        -25.0,
+        25.0
+      ],
+      [
+        -20.0,
+        20.0
+      ]
+    ],
+    "thigh_r": [
+      [
+        -60.0,
+        40.0
+      ],
+      [
+        -12.0,
+        12.0
+      ],
+      [
+        -15.0,
+        15.0
+      ]
+    ],
+    "shin_r": [
+      [
+        -30.0,
+        75.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "foot_r": [
+      [
+        -40.0,
+        40.0
+      ],
+      [
+        -10.0,
+        10.0
+      ],
+      [
+        -10.0,
+        10.0
+      ]
+    ],
+    "cane_r": [
+      [
+        -20.0,
+        26.0
+      ],
+      [
+        -26.0,
+        26.0
+      ],
+      [
+        -34.0,
+        34.0
+      ]
+    ]
+  },
+  "runtime_sockets": {},
+  "vfx_sockets": {
+    "strike": {
+      "bone": "hand_r",
+      "godot_position": [
+        0.0,
+        -0.20312,
+        0.125
+      ],
+      "godot_quat_xyzw": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  },
+  "actions": {
+    "Idle_Thicket": {
+      "frames": 270,
+      "duration_sec": 9.0,
+      "grounded": true,
+      "loop": true,
+      "play_range": [
+        0,
+        269
+      ],
+      "elevation_mode": "ground",
+      "events": {}
+    },
+    "Walk_Stalk": {
+      "frames": 56,
+      "duration_sec": 1.866667,
+      "grounded": true,
+      "loop": true,
+      "play_range": [
+        0,
+        55
+      ],
+      "elevation_mode": "ground",
+      "events": {},
+      "stride_cycles": 2,
+      "locomotion": {
+        "per_limb_peak_cm": {
+          "foot_l": 9.33,
+          "foot_r": 9.48
+        },
+        "cycle_distances_m": [
+          0.66,
+          0.66
+        ]
+      }
+    },
+    "Run_Rush": {
+      "frames": 36,
+      "duration_sec": 1.2,
+      "grounded": true,
+      "loop": true,
+      "play_range": [
+        0,
+        35
+      ],
+      "elevation_mode": "ground",
+      "events": {},
+      "stride_cycles": 2,
+      "locomotion": {
+        "per_limb_peak_cm": {
+          "foot_l": 7.57,
+          "foot_r": 7.49
+        },
+        "cycle_distances_m": [
+          0.98,
+          0.98
+        ]
+      }
+    },
+    "Alert_Notice": {
+      "frames": 40,
+      "duration_sec": 1.333333,
+      "grounded": true,
+      "loop": false,
+      "play_range": [
+        0,
+        40
+      ],
+      "elevation_mode": "ground",
+      "events": {}
+    },
+    "Attack_ThornLash": {
+      "frames": 63,
+      "duration_sec": 2.1,
+      "grounded": true,
+      "loop": false,
+      "play_range": [
+        0,
+        63
+      ],
+      "elevation_mode": "ground",
+      "events": {
+        "telegraph_hold": {
+          "frame": 20
+        },
+        "emit_start": {
+          "frame": 26
+        },
+        "contact": {
+          "frame": 30
+        },
+        "emit_stop": {
+          "frame": 35
+        }
+      },
+      "contact_part": "hand_r",
+      "contact_at_m": [
+        -0.35604,
+        0.38299,
+        0.70563
+      ]
+    },
+    "Death_Collapse": {
+      "frames": 48,
+      "duration_sec": 1.6,
+      "grounded": true,
+      "loop": false,
+      "play_range": [
+        0,
+        48
+      ],
+      "elevation_mode": "ground",
+      "events": {}
+    }
+  }
+}

@@ -6,7 +6,6 @@ const CaseRunner := preload("res://explore/tests/case_runner.gd")
 const EditedContent := preload("res://explore/tests/edited_content.gd")
 const MapWindow := preload("res://explore/maps/map_window.gd")
 const SlotPicture := preload("res://explore/slot_picture.gd")
-const WorldPort := preload("res://explore/world_port.gd")
 ## What the build d76b67e1 wrote with its own F5, in an older format.
 const OLDER := "res://explore/tests/saves/main_d76b67e1.goccha"
 const TITLE_SCENE := "res://title/title.tscn"
@@ -109,7 +108,7 @@ func _each_slot_shows_its_journey() -> String:
 	if not shelf.visible or current_scene._column.visible or shelf.at != 1 or shelf.slots.size() != JourneySlots.LEAST:
 		return "Enter goes to place %d of %d" % [shelf.at + 1, shelf.slots.size()]
 	var at := func(number: int) -> String: return MapWindow.when(FileAccess.get_modified_time(JourneySlots.path_of(number)))
-	for told: Array in [[1, ["1", "いつもの世界", "地上　" + at.call(1)]], [2, ["2", "湖のほとり", "地下　" + at.call(2)]],
+	for told: Array in [[1, ["1", "地上　" + at.call(1)]], [2, ["2", "湖のほとり", "地下　" + at.call(2)]],
 			[5, ["5", "旅の記録", at.call(5)]], [3, ["3　空き"]], [8, ["8　空き"]]]:
 		if _words(told[0]) != told[1]:
 			return "place %d says %s, not %s" % [told[0], _words(told[0]), told[1]]
@@ -188,12 +187,12 @@ func _what_cannot_be_opened_says_why() -> String:
 	var shelf: Control = current_scene.slots
 	if shelf.at != 0:
 		return "Enter goes to place %d" % (shelf.at + 1)
-	for told: Array in [[2, "古い版なので開けません"], [3, "新しい版なので開けません"], [4, "壊れていて開けません"], [5, "壊れていて開けません"]]:
+	for told: Array in [[2, "別の版なので開けません"], [3, "別の版なので開けません"], [4, "壊れていて開けません"], [5, "壊れていて開けません"]]:
 		if _words(told[0])[-1] != told[1]:
 			return "place %d says %s" % [told[0], _words(told[0])]
 	if "bar" not in _parts(2) or "bar" not in _parts(3) or "book_broken" not in _parts(4) or _words(1).size() != 3:
 		return "drawn with %s, %s; the good one says %s" % [_parts(2), _parts(4), _words(1)]
-	# By other definitions, which no number tells apart as older or newer.
+	# By other definitions.
 	var shipped := WorldPort.content_root
 	var text := FileAccess.get_file_as_string(shipped.path_join("content/rescue/rescue.json"))
 	var found := RegEx.create_from_string("\"[a-z_]+\": \\d+").search(text).get_string()
@@ -241,7 +240,7 @@ func _none_can_be_opened() -> String:
 	if not shelf._told.text.contains("「ニューゲーム」"):
 		return "said: " + shelf._told.text
 	for number in range(1, 9):
-		if _words(number)[-1] != "古い版なので開けません":
+		if _words(number)[-1] != "別の版なので開けません":
 			return "place %d says %s" % [number, _words(number)]
 	await _tap(KEY_ESCAPE)
 	await _tap(KEY_DOWN)
@@ -335,7 +334,7 @@ func _only_the_one_asked_about_goes() -> String:
 		await _tap(KEY_UP)
 		await _tap(KEY_ENTER)
 	var names: Array = current_scene._buttons.map(func(button: Button) -> String: return str(button.name))
-	return "" if not shelf.visible and names == ["New", "Quit"] and current_scene._column.visible else "with none left: %s" % [names]
+	return "" if not shelf.visible and names == ["New", "Settings", "Quit"] and current_scene._column.visible else "with none left: %s" % [names]
 
 
 func _what_stays_is_told() -> String:
@@ -433,7 +432,7 @@ func _only_what_is_shown_goes_on() -> String:
 	_card(1, "on_map", "湖のほとり", "below", _picture(RED))
 	await _tap(KEY_ENTER)
 	if await _changed(title, 20):
-		return "shown was %s, and it went on with 「%s」" % ["いつもの世界", current_scene.get_node("JourneySave").title]
+		return "shown was a journey without a map, and it went on with 「%s」" % current_scene.get_node("JourneySave").title
 	if not shelf.visible or title._wait.visible or not shelf._told.text.contains("開いていません") or _words(1)[1] != "湖のほとり":
 		return "then slot 1 shows %s and is said: %s" % [_words(1), shelf._told.text]
 	_lose(1)
@@ -533,7 +532,7 @@ func _leaving_tells_of_the_record() -> String:
 		return "of a record that is gone is said: " + said
 	await _tap(KEY_ESCAPE)
 	await _tap(KEY_F5)
-	await _hit(_desk().menu.find_children("*", "Button", true, false)[3])
+	await _hit(_desk().menu.find_child("Title", true, false))
 	if not _said_on(_desk().leaving).contains("に記録しました"):
 		return "recorded again, and is said: " + _said_on(_desk().leaving)
 	_write(1, _good[1])
@@ -693,7 +692,7 @@ func _on_the_way_back_nothing_is_recorded() -> String:
 					await _tap(code)
 				await _hit(desk._save)
 			"title":
-				await _hit(desk._buttons[3])
+				await _hit(desk.menu.find_child("Title", true, false))
 				if desk.leaving.visible:
 					await _hit(desk.leaving.find_child("Save", true, false))
 					return "on the way back it asks about leaving, and recorded: %s" % [_bytes(1) != record]

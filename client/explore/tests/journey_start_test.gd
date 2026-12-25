@@ -11,7 +11,7 @@ const NAME := "content/journey/start.json"
 
 
 func _cases() -> Array:
-	return [_opens_in_the_morning, _a_record_keeps_its_time, _an_unreadable_start_is_named, _a_broken_table_stops_the_start]
+	return [_opens_in_the_morning, _a_record_keeps_its_time, _a_named_world_begins, _the_world_runs_before, _an_unreadable_start_is_named, _a_broken_table_stops_the_start]
 
 
 func _clock() -> Array:
@@ -59,9 +59,6 @@ func _a_record_keeps_its_time() -> String:
 		return failure
 	if _seen() != saved:
 		return "resumed at %s instead of 22:01" % [_clock()]
-	# Neither the edited file nor any other start reaches a resumed journey.
-	if drive.view.port._world.begin_at(FileAccess.get_file_as_string(WorldPort.start_file)) != "begun":
-		return "a resumed journey took a new start"
 	for i in 384 / 16:
 		drive.frame(16 * TICK)
 	if _clock() != [1, 1, 1, 22, 2]:
@@ -70,16 +67,56 @@ func _a_record_keeps_its_time() -> String:
 	return "" if _clock() == [1, 1, 1, 6, 0] else "the next journey opened at %s" % [_clock()]
 
 
+## The game begins in the very world it is told, whole or not, and else as the scene asks for.
+func _a_named_world_begins() -> String:
+	# The third land has no river, and so not every kind of dungeon.
+	for case: Array in [[[], WorldPort.SEED], [["seed=3"], 3], [["--capture", "seed=999999"], 999999], [["seed=-1"], -1]]:
+		var begun := WorldPort.arrived(WorldPort.set_out_told(case[0]))
+		if begun.has("error") or WorldPort.new(begun.world).number() != case[1]:
+			return "told %s: %s" % [case[0], begun]
+	var other := func() -> Dictionary: return {"other": true}
+	if WorldPort.set_out_told([], other) != other.call() or WorldPort.set_out_told(["seed=3"], other).has("other"):
+		return "the number told does not go before what the scene asks for"
+	if WorldPort.begin(3, true).world.seed() <= 3:
+		return "a whole world from the third on is the third"
+	for word: String in ["seed=", "seed=seven", "seed=7.5", "seed=99999999999999999999"]:
+		if not WorldPort.set_out_told([word]).get("error", "").contains(word):
+			return "told %s, it begins" % word
+	return ""
+
+
+## However the time before is cut, the traveller comes into the very same world, at the hour asked for.
+func _the_world_runs_before() -> String:
+	JourneyStart.write(dir, JourneyStart.text(8, 0, 90))
+	var records: Array[PackedByteArray] = []
+	for ticks: int in [0, 1, 777, 1 << 40]:
+		var begun := WorldPort.set_out(WorldPort.SEED)
+		var left: int = begun.under_way.advance(ticks)
+		for i in 5:
+			left = begun.under_way.advance(ticks)
+		if left != maxi(0, 90 * 384 - 6 * ticks):
+			return "%d ticks are left after 6 times %d" % [left, ticks]
+		var world: GocchaExplore = WorldPort.arrived(begun).world
+		var seen := world.snapshot()
+		if seen.tick != 90 * 384 or [seen.clock.day, seen.clock.hour, seen.clock.minute] != [1, 8, 0]:
+			return "arrived at tick %d, %s" % [seen.tick, seen.clock]
+		var path := dir.get_current_dir().path_join("before")
+		world.save_journey(path)
+		records.append(FileAccess.get_file_as_bytes(path))
+	return "" if not records[0].is_empty() and records.count(records[0]) == records.size() else "the cut changes the world"
+
+
 ## Named on the start screen with what is wrong. A record needs no start and still opens.
 func _an_unreadable_start_is_named() -> String:
-	# The hand-made land is quick to make.
 	for case: Array in [
 		[JourneyStart.text(24, 0), "start_hour: 24 is not from 0 to 23"],
 		[JourneyStart.text(8, 60), "start_minute: 60 is not from 0 to 59"],
 		[JourneyStart.text(8, 0).replace("start_hour", "hour"), "hour: unknown field"],
+		[JourneyStart.text(8, 0, 1441), "minutes_before: 1441"],
 		["", "EOF"],
 	]:
-		var told := GocchaExplore.frontier(WorldPort.SEED).begin_at(case[0])
+		var told: String = GocchaExplore.set_out(WorldPort.SEED, 64, false, WorldPort.content_root,
+				PackedStringArray(WorldPort.definitions().slice(1)), case[0]).get("error", "")
 		if not told.begins_with(NAME) or not told.contains(case[1]):
 			return "%s was answered with %s" % [case, told]
 		if case[0] == "":

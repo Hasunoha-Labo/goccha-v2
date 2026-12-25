@@ -46,11 +46,15 @@ static func posed(skeleton: Skeleton3D) -> Array[Dictionary]:
 	return out
 
 
+static func _skins(skeleton: Skeleton3D) -> Array[Node]:
+	return skeleton.find_children("*", "MeshInstance3D", false, false)
+
+
 ## The skinned meshes are the skeleton's own children; what hangs from bones is rigid. One
 ## that is hidden, such as the hero's baked body under the worn one, is no surface to touch.
 static func _drawn(skeleton: Skeleton3D) -> Array[MeshInstance3D]:
 	var out: Array[MeshInstance3D] = []
-	for mesh_instance: MeshInstance3D in skeleton.find_children("*", "MeshInstance3D", false, false):
+	for mesh_instance: MeshInstance3D in _skins(skeleton):
 		if mesh_instance.visible:
 			out.append(mesh_instance)
 	return out
@@ -153,6 +157,86 @@ static func lowest(skeleton: Skeleton3D, ground: float, bones: Array) -> Diction
 	return result
 
 
+## What `depth` needs of a body, once for as long as its meshes are the same, shown or hidden: the
+## vertices that can be its lowest, by the mesh and the bones that move them, in each bone's frame. Of
+## those in line along an axis only the two ends can be, however the bones stand, for what moves
+## together goes over into the world in straight lines.
+static func corners(skeleton: Skeleton3D) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var skins := _skins(skeleton)
+	for of in skins.size():
+		var drawn: MeshInstance3D = skins[of]
+		var by := {}
+		for surface in drawn.mesh.get_surface_count():
+			var arrays := drawn.mesh.surface_get_arrays(surface)
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var binds: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+			var per := binds.size() / vertices.size()
+			for v in vertices.size():
+				var held := []
+				for k in range(v * per, (v + 1) * per):
+					if weights[k] > 0.0:
+						held.append_array([binds[k], weights[k]])
+				(by.get_or_add(held, {}) as Dictionary)[vertices[v]] = true
+		for held: Array in by:
+			var ends := _ends(by[held].keys())
+			var part := {"bones": [], "weights": [], "points": [], "boxes": [], "of": of}
+			for i in range(0, held.size(), 2):
+				var bone := drawn.skin.get_bind_bone(held[i])
+				part.bones.append(bone if bone >= 0 else skeleton.find_bone(drawn.skin.get_bind_name(held[i])))
+				part.weights.append(held[i + 1])
+				part.points.append(drawn.skin.get_bind_pose(held[i]) * ends)
+				part.boxes.append(_bounds(part.points[-1]))
+			out.append(part)
+	return out
+
+
+static func _ends(points: Array) -> PackedVector3Array:
+	for axis in 3:
+		var lines := {}
+		for point: Vector3 in points:
+			var line := Vector2(point[(axis + 1) % 3], point[(axis + 2) % 3])
+			if not lines.has(line):
+				lines[line] = [point, point]
+			elif point[axis] < lines[line][0][axis]:
+				lines[line][0] = point
+			elif point[axis] > lines[line][1][axis]:
+				lines[line][1] = point
+		points = []
+		for line: Array in lines.values():
+			points.append(line[0])
+			if line[1] != line[0]:
+				points.append(line[1])
+	return PackedVector3Array(points)
+
+
+## How deep under the height 0 the deepest of `parts` (`corners`) is, and of which bone, if it is deeper than `known`.
+static func depth(skeleton: Skeleton3D, parts: Array[Dictionary], known := 0.0) -> Array:
+	var deepest := [known, ""]
+	var skins := _skins(skeleton)
+	for part in parts:
+		if not skins[part.of].visible:
+			continue
+		var rows: Array[Vector4] = []
+		var low := 0.0
+		for i: int in part.bones.size():
+			var place := skeleton.global_transform * skeleton.get_bone_global_pose(part.bones[i])
+			var weight: float = part.weights[i]
+			rows.append(Vector4(place.basis.x.y, place.basis.y.y, place.basis.z.y, place.origin.y) * weight)
+			low += (place * (part.boxes[i] as AABB)).position.y * weight
+		if low >= -deepest[0]:
+			continue
+		for v in (part.points[0] as PackedVector3Array).size():
+			var high := 0.0
+			for i in rows.size():
+				var at: Vector3 = part.points[i][v]
+				high += rows[i].dot(Vector4(at.x, at.y, at.z, 1.0))
+			if -high > deepest[0]:
+				deepest = [-high, skeleton.get_bone_name(part.bones[0])]
+	return deepest
+
+
 ## The sole of each named bone, in world space: the middle of its vertices within half a
 ## centimetre of its lowest one, so a flat voxel face does not jump between its corners.
 static func soles(skeleton: Skeleton3D, bones: Array) -> Dictionary:
@@ -194,6 +278,24 @@ static func up(skeleton: Skeleton3D, bone: String) -> Vector3:
 ## How far a bone's rest "up" now points along world up: -1 is upside down.
 static func upright(skeleton: Skeleton3D, bone: String) -> float:
 	return up(skeleton, bone).y
+
+
+## Vertex indices within 1.5 cm of each bone's lowest point in the current standing pose, for
+## bodies whose rest pose folds their limbs horizontally.
+static func standing_soles(skeleton: Skeleton3D, bones: Array) -> Dictionary:
+	var vertices := posed(skeleton)
+	var out := {}
+	for bone: String in bones:
+		var low := INF
+		for vertex in vertices:
+			if vertex.bone == bone:
+				low = minf(low, vertex.point.y)
+		var chosen: Array[int] = []
+		for i in vertices.size():
+			if vertices[i].bone == bone and vertices[i].point.y <= low + 0.015:
+				chosen.append(i)
+		out[bone] = chosen
+	return out
 
 
 ## Stance slip the way v1 measured it (tools/art/voxel/anim/core.py @ ba6af630,

@@ -4,8 +4,8 @@ extends Control
 ## comes with what was asked about, whatever the screen has turned to since, and a question goes
 ## unanswered when the screen that asked it does.
 
+const PressOrder := preload("res://explore/ui/press_order.gd")
 const Widgets := preload("res://explore/ui/wave2_widgets.gd")
-const KeyNames := preload("res://explore/ui/key_names.gd")
 const UiStyle := preload("res://explore/ui/ui_style.gd")
 const WIDTH := 520.0
 
@@ -40,7 +40,8 @@ func ask(title: String, rows: Array, answers: Array, first: int, about: Variant)
 		_row(lines, row[0], row[1], row[2] if row.size() > 2 else UiStyle.PARCHMENT)
 	for i in answers.size():
 		var last := i == answers.size() - 1
-		var button := Widgets.keycap_slab_button(answers[i][1], KeyNames.of("ui_cancel") if last else "",
+		var key: Variant = &"ui_cancel" if last else ""
+		var button := Widgets.keycap_slab_button(answers[i][1], key,
 				"cta_brass" if i == first and not last else "slab_stone", answer.bind(answers[i][0]), 38.0)
 		button.name = answers[i][0].capitalize()
 		button.gui_input.connect(_pointed.bind(i))
@@ -94,13 +95,15 @@ func answer(what: String) -> void:
 
 
 func key(event: InputEventKey) -> void:
-	if event.is_action("ui_up"):
+	use(PressOrder.meant(event))
+
+
+func use(given: Array) -> void:
+	if &"ui_up" in given:
 		_mark(_at - 1)
-	elif event.is_action("ui_down"):
+	elif &"ui_down" in given:
 		_mark(_at + 1)
-	elif event.echo:
-		return
-	elif event.is_action("ui_accept"):
+	elif &"ui_accept" in given:
 		answer(_buttons[_at].get_meta("what"))
-	elif event.is_action("ui_cancel"):
+	elif &"ui_cancel" in given:
 		answer(_buttons[-1].get_meta("what"))

@@ -3,12 +3,17 @@ extends SceneTree
 ## way up to every room, no cell the field fills in is open. What each cell truly holds is read
 ## here alone.
 ##
-## dungeon_floors.txt holds floors of `goccha-sim` as written out at 0a642e34, one a line: name of
-## the row, kind of place, world seed, width, height, the way up and the rooms' middles as x,y,
-## and the rows from the north, in hexadecimal, a set bit for each open cell and the east lowest.
-## They are all four kinds of the seeds 0 to 5, and every floor of the seeds 0 to 999 on which
-## filling a cell with rock on two sides that meet and between them, the rule before this one,
-## paints over an open cell: the `corner` rows.
+## The crypts have passages one cell wide behind walls one cell thick, which from outside look the
+## same as rock: on 7 of 300 floors some of one is drawn as rock before anyone has seen it. There
+## each such cell turns out open as soon as it is seen.
+##
+## dungeon_floors.txt holds floors of `goccha-sim`, one a line: name of the row, kind of place,
+## seed, width, height, the places walked to as x,y from the way up on, and the rows from the
+## north, in hexadecimal, a set bit for each open cell and the east lowest. The mines, ruins and
+## towers are of the world seeds 0 to 5, as written out at 0a642e34, and every one of the seeds 0
+## to 999 on which filling a cell with rock on two sides that meet and between them, the rule
+## before this one, paints over an open cell: the `corner` rows. The crypts are of place.rs, the
+## first of each number of floors its tests dig, and two of those 7 floors.
 
 const Field := preload("res://explore/cave/cave_field.gd")
 const Cases := preload("res://explore/tests/case_runner.gd")
@@ -17,6 +22,8 @@ const FLOORS := "res://explore/tests/dungeon_floors.txt"
 const SIGHT := 18
 
 var _told := 0
+## Open cells of the crypts drawn as rock until they were seen.
+var _mistaken := 0
 var _floors := 0
 
 
@@ -26,7 +33,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	await Cases.run(self, [_no_open_cell_is_filled], func() -> void: pass,
-			func(_count: int) -> String: return "enclosed rock: %d cells filled on %d floors, none open" % [_told, _floors])
+			func(_count: int) -> String: return "enclosed rock: %d cells filled on %d floors, %d passages of crypts unseen" % [_told, _floors, _mistaken])
 
 
 func _no_open_cell_is_filled() -> String:
@@ -35,7 +42,7 @@ func _no_open_cell_is_filled() -> String:
 		if failed != "":
 			return failed
 		_floors += 1
-	return "" if _floors >= 40 and _told >= 200 else "only %d cells were filled on %d floors" % [_told, _floors]
+	return "" if _floors >= 40 and _told >= 200 and _mistaken > 0 else "only %d cells were filled on %d floors" % [_told, _floors]
 
 
 func _walk(row: PackedStringArray) -> String:
@@ -49,6 +56,7 @@ func _walk(row: PackedStringArray) -> String:
 				open[Vector2i(x, y)] = true
 	var field := Field.new(size)
 	var known: Dictionary[Vector2i, bool] = {}
+	var mistaken: Array[Vector2i] = []
 	var at := Vector2i(-1, -1)
 	for stop in row[5].split(";"):
 		var goal := Vector2i(int(stop.get_slice(",", 0)), int(stop.get_slice(",", 1)))
@@ -60,11 +68,17 @@ func _walk(row: PackedStringArray) -> String:
 			for cell in changed:
 				if field.kind(cell) == Field.ENCLOSED:
 					_told += 1
-					if open.has(cell):
+					if open.has(cell) and row[1] == "crypt":
+						mistaken.append(cell)
+					elif open.has(cell):
 						return "%s %s of seed %s: from %s the open cell %s is filled" % [row[0], row[1], row[2], at, cell]
 			if at == goal:
 				break
 			at = ways[at]
+	for cell in mistaken:
+		if field.kind(cell) != Field.OPEN:
+			return "%s of seed %s: the open cell %s stays filled" % [row[0], row[2], cell]
+	_mistaken += mistaken.size()
 	return ""
 
 

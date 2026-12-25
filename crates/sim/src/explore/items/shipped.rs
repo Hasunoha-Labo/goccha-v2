@@ -1,10 +1,12 @@
 //! The definitions the game ships with, and one edit at a time to them for a test.
 use crate::explore::{
-    Change, Content, Kind, LootView, Objects, catalog,
+    BagAction, Change, Command, Content, Kind, LootView, Objects, ObservedId, PickupRefusal,
+    Rejected, World, catalog,
     definitions::departure::Good,
     definitions::{Value, json},
 };
 
+use goccha_items::{COLUMNS, Item, ROWS};
 use std::{path::Path, sync::LazyLock};
 
 pub static CONTENT: LazyLock<Content> = LazyLock::new(|| {
@@ -26,17 +28,92 @@ pub fn edited<V: Into<Value>, const N: usize>(
     after
 }
 
+/// Picks it up. Where the bag as it lies has no room, everything in it is packed first.
+pub fn gather(w: &mut World, id: ObservedId) -> Result<(), Rejected> {
+    let full = Err(Rejected::Pickup(PickupRefusal::NoSpace));
+    let answer = w.apply(Command::PickUp(id));
+    if answer != full || w.bag_action(BagAction::Pack).is_err() {
+        return answer;
+    }
+    w.apply(Command::PickUp(id))
+}
+
+/// An iron spear for every number of cells that goes into a bag, whole or broken, known to everyone
+/// or not, with the cells it takes in the bag of one who sees it for the first time. Its sides are
+/// now the longest and now the shortest for those cells.
+pub fn every_shape() -> impl Iterator<Item = (Item, (u8, u8))> {
+    let sides = (1..=8u8).flat_map(|w| (1..=8u8).map(move |h| (w, h)));
+    let shapes = sides.filter(|&(w, h)| w.min(h) <= 4);
+    shapes.flat_map(|(w, h)| {
+        let cell = CONTENT.bag_cell();
+        let (side, over) = (cell.side_units.get(), cell.overhang_units.get());
+        let side = |cells: u8| match (w + h) % 2 {
+            0 => side * u32::from(cells) + over,
+            _ if cells == 1 => 1,
+            _ => side * u32::from(cells - 1) + over + 1,
+        };
+        let size =
+            |w, h| json!({"width_units": side(w), "height_units": side(h), "thickness_units": 64});
+        let broken = (w.div_ceil(2), h.div_ceil(3));
+        let sizes = [
+            ("/size", size(w, h)),
+            ("/kind/weapon/broken_size", size(broken.0, broken.1)),
+        ];
+        let catalog = catalog(&edited(&CONTENT, Kind::Item, Some("spear"), sizes));
+        let spear = catalog.equipment("spear", "iron").unwrap();
+        [(false, false), (false, true), (true, false), (true, true)].map(|(known, worn_out)| {
+            let mut spear = spear.clone().with_label(known);
+            spear.damage(if worn_out { u32::MAX } else { 0 });
+            (spear, if known && worn_out { broken } else { (w, h) })
+        })
+    })
+}
+
+/// How a piece of those cells lies when it is laid down at a cell: turned only if it has to be.
+pub fn laid((w, h): (u8, u8)) -> (u8, u8) {
+    if h > ROWS { (h, w) } else { (w, h) }
+}
+
+/// The cells of an empty bag where it can be laid down, and the others with one past each edge.
+pub fn cells_for(cells: (u8, u8)) -> [Vec<(u8, u8)>; 2] {
+    let (w, h) = laid(cells);
+    let all = (0..=COLUMNS).flat_map(|x| (0..=ROWS).map(move |y| (x, y)));
+    let (free, not): (Vec<_>, _) = all.partition(|&(x, y)| x + w <= COLUMNS && y + h <= ROWS);
+    assert!(!free.is_empty(), "{cells:?}");
+    [free, not]
+}
+
+/// The traveller has that piece and nothing else, lying at `at` if that is given.
+pub fn holds_only(w: &World, id: ObservedId, item: &Item, cells: (u8, u8), at: Option<(u8, u8)>) {
+    let bag = w.objects().bag;
+    let [row] = &bag.items[..] else {
+        panic!("{:?}", bag.items);
+    };
+    let turned = |on| if on { (cells.1, cells.0) } else { cells };
+    assert_eq!(row.observed_id, id);
+    assert_eq!((row.width, row.height), turned(row.rotated));
+    assert_eq!(bag.used_slots, u32::from(cells.0) * u32::from(cells.1));
+    assert_eq!(
+        (row.weight_g, bag.weight_g),
+        (item.weight_g(), item.weight_g())
+    );
+    if let Some((x, y)) = at {
+        assert_eq!((row.x, row.y), (x.into(), y.into()));
+        assert_eq!((row.width, row.height), laid(cells));
+    }
+}
+
 /// The shipped set with other numbers for its beetle.
 pub fn beetle<V: Into<Value>, const N: usize>(fields: [(&str, V); N]) -> Content {
     edited(&CONTENT, Kind::Enemy, Some("iron_beetle"), fields)
 }
 
-/// The shipped set, but its beetle wears a scale armor over a softer shell, as hard together as the
-/// shipped one, and has nothing in it. Nobody in the game wears anything yet: this stands in for
-/// whoever will.
+/// The shipped set, but its beetle wears an iron scale armor over a thinner shell, which hold off
+/// about as much together as the shipped one, and has nothing in it. Nobody in the game wears
+/// anything yet: this stands in for whoever will.
 pub static CLAD: LazyLock<Content> = LazyLock::new(|| {
     let fields = [
-        ("/innate_protection_points", json!(26)),
+        ("/layers/0/depth_hundredths_mm", json!(63)),
         ("/gear", json!({"item": "scale_armor", "material": "iron"})),
         ("/remains", Value::Null),
     ];

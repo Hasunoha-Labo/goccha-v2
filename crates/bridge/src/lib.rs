@@ -1,11 +1,12 @@
 use goccha_sim::explore::definitions::place::Places;
 use goccha_sim::explore::{
-    BuildingRole, Cell, Chain, Command, Content, ELEVATION_UNITS_PER_STEP, EntityKind,
-    EntranceKind, Event, Feature, Ground, LandView, Livelihood, MAX_HEIGHT_STEPS,
-    MAX_TICKS_PER_ADVANCE, MILLIMETRES_PER_HEIGHT_STEP, MILLIMETRES_PER_TILE, MOVE_FULL,
-    MoveIntent, Pos, Refusal, RegionInput, RescueRefusal, Rules, Settlement, SiteRole,
-    SurfaceTuning, TICK_MICROS, TICKS_PER_SECOND, UNITS_PER_TILE, Velocity, VitalsView, World,
-    fixture,
+    BagView, BuildingRole, Cell, Chain, Command, Content, Dungeons, ELEVATION_UNITS_PER_STEP,
+    EntityId, EntityKind, EntityView, EntranceKind, Event, Fault, Feature, Floor, Given, Ground,
+    LandView, Leads, Livelihood, LootRefusal, LootView, MAX_HEIGHT_STEPS, MAX_TICKS_PER_ADVANCE,
+    MILLIMETRES_PER_HEIGHT_STEP, MILLIMETRES_PER_TILE, MOVE_FULL, MoveIntent, OldKind, PersonView,
+    Pos, Refusal, RegionInput, RescueRefusal, Rules, Settlement, SiteRole, Start, Stone,
+    SurfaceTuning, TICK_MICROS, TICKS_PER_SECOND, Terrain, TradeRefusal, TradeView, UNITS_PER_TILE,
+    UnderWay, Velocity, VitalsView, World, fixture,
 };
 use godot::prelude::*;
 
@@ -13,9 +14,12 @@ use godot::prelude::*;
 mod budget;
 mod edited_map;
 mod objects;
+mod rock;
 mod scenarios;
+mod seen;
 mod trade;
 mod view;
+mod water;
 
 struct Bridge;
 
@@ -27,9 +31,20 @@ unsafe impl ExtensionLibrary for Bridge {}
 #[derive(GodotClass)]
 #[class(no_init, base=RefCounted)]
 struct GocchaExplore {
-    world: World,
+    world: seen::Watched,
+    told: Told,
     inputs: std::vec::IntoIter<goccha_sim::scenario::Input>,
     definitions: Texts,
+}
+
+/// What an open window reads in every frame, though it seldom changes.
+#[derive(Default)]
+struct Told {
+    bag: seen::Kept<BagView>,
+    person: seen::Kept<Option<PersonView>>,
+    loot: seen::Kept<Result<LootView, LootRefusal>>,
+    ground: seen::Kept<Result<LootView, LootRefusal>>,
+    trade: seen::Kept<Result<TradeView, TradeRefusal>>,
 }
 
 /// The definitions this session runs with, passed unchanged to every save and resume: the
@@ -42,6 +57,7 @@ struct Texts {
     combat: Option<String>,
     vitals: Option<String>,
     layouts: Option<String>,
+    places: Option<Places>,
 }
 
 impl Texts {
@@ -51,6 +67,7 @@ impl Texts {
         combat: GString,
         vitals: GString,
         layouts: GString,
+        places: Option<Places>,
     ) -> Self {
         let text = |s: GString| Some(s.to_string()).filter(|s| !s.is_empty());
         Self {
@@ -59,7 +76,15 @@ impl Texts {
             combat: text(combat),
             vitals: text(vitals),
             layouts: text(layouts),
+            places,
         }
+    }
+
+    fn dungeons(&self) -> Option<Dungeons<'_>> {
+        Some(Dungeons {
+            layouts: self.layouts.as_deref()?,
+            places: self.places.as_ref()?,
+        })
     }
 
     fn view(&self) -> goccha_sim::explore::Definitions<'_> {
@@ -68,20 +93,21 @@ impl Texts {
             appraisal: self.appraisal.as_deref(),
             combat: self.combat.as_deref(),
             vitals: self.vitals.as_deref(),
-            layouts: self.layouts.as_deref(),
+            dungeons: self.dungeons(),
         }
     }
 }
 
 /// Reads the JSON definitions a new journey begins with now, under `root`, the folder that holds
 /// `content/`. The kinds of place have to have room for whoever lives there; a resumed journey
-/// asks neither.
-fn content(root: &GString) -> Result<Content, Refusal> {
+/// does not ask that.
+fn content(root: &GString) -> Result<(Content, Places), Refusal> {
     let root = root.to_string();
     let root = std::path::Path::new(&root);
     let content = Content::open(root)?;
-    Places::open(root)?.check_against(&content)?;
-    Ok(content)
+    let places = Places::open(root)?;
+    places.check_against(&content)?;
+    Ok((content, places))
 }
 
 /// The part of them a world that has begun still reads. The rest may be missing or unreadable.
@@ -120,40 +146,107 @@ fn intent(direction: Vector2) -> Option<MoveIntent> {
     Some(MoveIntent::new(qx as i64, qy as i64))
 }
 
+fn on_region(seed: i64, tuning: SurfaceTuning, given: &Given) -> Result<UnderWay, Refusal> {
+    let region = RegionInput::from_seed(seed as u64, tuning);
+    UnderWay::on_region(seed as u64, &region, given)
+}
+
 impl GocchaExplore {
-    /// A new game's session, from the folder and the texts every new game is given.
+    /// A new game's world under way, from the folder and the texts every new game is given.
     fn begun(
         radius_m: i64,
         root: &GString,
         texts: [GString; 4],
-        world: impl FnOnce(SurfaceTuning, &Content, [&str; 4]) -> Result<World, Refusal>,
-    ) -> VarDictionary {
-        let Ok(radius) = i32::try_from(radius_m) else {
-            return vdict! { "error" => "radius_m" };
+        start: Start,
+        begin: impl FnOnce(SurfaceTuning, &Given) -> Result<UnderWay, Refusal>,
+    ) -> Result<GocchaUnderWay, Refusal> {
+        let radius = i32::try_from(radius_m)
+            .map_err(|_| Fault::new("radius_m", "too large").in_file("region"))?;
+        let tuning = SurfaceTuning::for_radius(radius);
+        let (begun, ()) = given(root, texts, start, |given| Ok((begin(tuning, given)?, ())))?;
+        Ok(begun)
+    }
+}
+
+/// Reads what a new game is given, hands it to `begin`, and keeps it with what comes of it: the
+/// definitions that start a journey are the ones every save checks.
+fn given<T, E: From<Refusal>>(
+    root: &GString,
+    texts: [GString; 4],
+    start: Start,
+    begin: impl FnOnce(&Given) -> Result<(UnderWay, T), E>,
+) -> Result<(GocchaUnderWay, T), E> {
+    let (content, places) = content(root)?;
+    let read = texts.each_ref().map(GString::to_string);
+    let [appraisal, combat, vitals, layouts] = read.each_ref().map(String::as_str);
+    let dungeons = Dungeons {
+        layouts,
+        places: &places,
+    };
+    let mut given = Given::at_midnight(&content, appraisal, combat, vitals, dungeons);
+    given.start = start;
+    let (world, more) = begin(&given)?;
+    let [appraisal, combat, vitals, layouts] = texts;
+    let definitions = Texts::new(
+        Some(content.into_rules()),
+        appraisal,
+        combat,
+        vitals,
+        layouts,
+        Some(places),
+    );
+    let begun = GocchaUnderWay {
+        world: Some((world, definitions)),
+    };
+    Ok((begun, more))
+}
+
+/// Appraisal, combat, vitals and layouts, in this order.
+fn four(tables: &PackedStringArray) -> Result<[GString; 4], Refusal> {
+    let count = |tables: Vec<_>| Fault::new(".", format!("{} tables, not 4", tables.len()));
+    let tables = tables.to_vec().try_into();
+    tables.map_err(|tables| count(tables).in_file("tables"))
+}
+
+/// The world of a new journey before its traveller is there. It is no record's and leaves nothing
+/// behind when it is let go.
+#[derive(GodotClass)]
+#[class(no_init, base=RefCounted)]
+struct GocchaUnderWay {
+    world: Option<(UnderWay, Texts)>,
+}
+
+#[godot_api]
+impl GocchaUnderWay {
+    /// Runs at most `ticks` ticks more and returns how many are left until the traveller arrives.
+    /// What happens is the same however the run is cut.
+    #[func]
+    fn advance(&mut self, ticks: i64) -> i64 {
+        let ticks = u64::try_from(ticks).unwrap_or(0);
+        let left = self.world.as_mut().map(|(world, _)| world.advance(ticks));
+        left.unwrap_or(0) as i64
+    }
+
+    /// Runs what is left. {"world"} with the traveller in it, once, or {"error"}: the file, the
+    /// field and the reason.
+    #[func]
+    fn arrive(&mut self) -> VarDictionary {
+        let Some((world, definitions)) = self.world.take() else {
+            return vdict! { "error" => "arrived" };
         };
-        let begun = content(root).and_then(|content| {
-            let texts = texts.each_ref().map(GString::to_string);
-            let texts = texts.each_ref().map(String::as_str);
-            let world = world(SurfaceTuning::for_radius(radius), &content, texts)?;
-            Ok((world, content))
-        });
-        match begun {
-            Ok((world, content)) => {
-                // The definitions that start the expedition are the ones every save checks.
-                let mut session = Self::live(world);
-                let [appraisal, combat, vitals, layouts] = texts;
-                session.definitions = Texts::new(
-                    Some(content.into_rules()),
-                    appraisal,
-                    combat,
-                    vitals,
-                    layouts,
-                );
+        match world.arrive() {
+            Ok(world) => {
+                let mut session = GocchaExplore::live(world);
+                session.definitions = definitions;
                 vdict! { "world" => &Gd::from_object(session).to_variant() }
             }
-            Err(refusal) => vdict! { "error" => refusal.to_string().as_str() },
+            Err(refusal) => error(refusal),
         }
     }
+}
+
+fn error(refusal: Refusal) -> VarDictionary {
+    vdict! { "error" => refusal.to_string().as_str() }
 }
 
 #[godot_api]
@@ -161,6 +254,9 @@ impl GocchaExplore {
     /// Fixed-point position units per tile edge.
     #[constant]
     const UNITS_PER_TILE: i64 = UNITS_PER_TILE as i64;
+    /// Half the width of the traveller's body, in those units.
+    #[constant]
+    const BODY_RADIUS_UNITS: i64 = goccha_sim::explore::BODY_RADIUS_UNITS as i64;
     /// Millimetres per tile edge.
     #[constant]
     const MILLIMETRES_PER_TILE: i64 = MILLIMETRES_PER_TILE as i64;
@@ -180,21 +276,54 @@ impl GocchaExplore {
     #[constant]
     const MAX_TICKS_PER_ADVANCE: i64 = MAX_TICKS_PER_ADVANCE as i64;
 
+    /// How fast the traveller walks, and how long it takes to walk so fast.
+    #[constant]
+    const WALK_MILLIMETRES_PER_SECOND: i64 = SurfaceTuning::STANDARD.walk_mm_per_second;
+    #[constant]
+    const RAMP_MILLISECONDS: i64 = SurfaceTuning::STANDARD.ramp_milliseconds;
+
     #[constant]
     const DEFAULT_RADIUS_M: i64 = SurfaceTuning::STANDARD.radius_m as i64;
+
+    /// One of each kind of place there can be, with the keys an entity of the snapshot has once
+    /// it was seen close by. For what has to have an answer for every kind.
+    #[func]
+    fn place_kinds() -> Array<VarDictionary> {
+        std::iter::successors(Some(FIRST_KIND), |&kind| next_kind(kind))
+            .map(|kind| {
+                let mut record = VarDictionary::new();
+                describe(&mut record, kind);
+                record
+            })
+            .collect()
+    }
+
+    /// Every feature a land entry can name, for the same.
+    #[func]
+    fn features() -> PackedStringArray {
+        every_feature()
+            .map(|feature| GString::from(feature_name(feature)))
+            .collect()
+    }
 
     /// Radius-only spacing presets from SurfaceTuning::for_radius. Invalid radii return null.
     #[func]
     fn seeded(seed: i64, radius_m: i64) -> Option<Gd<Self>> {
         let tuning = SurfaceTuning::for_radius(i32::try_from(radius_m).ok()?);
         let region = RegionInput::from_seed(seed as u64, tuning);
-        let world = World::seeded(seed as u64, &region, Some(shipped()?.shopkeeper())).ok()?;
-        Some(Gd::from_object(Self::live(world)))
+        let content = shipped()?;
+        let world = World::seeded(seed as u64, &region, Some(&content)).ok()?;
+        let mut session = Self::live(world);
+        session.definitions.content = Some(content.into_rules());
+        Some(Gd::from_object(session))
     }
 
     #[func]
     fn frontier(seed: i64) -> Gd<Self> {
-        Gd::from_object(Self::live(World::new(fixture::frontier(), seed as u64)))
+        Gd::from_object(Self::live(World::new(
+            fixture::frontier_over_a_ruin(),
+            seed as u64,
+        )))
     }
 
     /// The client supplies the absolute path of its own user-data slot. No
@@ -231,7 +360,8 @@ impl GocchaExplore {
     ) -> VarDictionary {
         use goccha_sim::explore::SaveError;
         let content = rules(&root).ok();
-        let definitions = Texts::new(content, appraisal, combat, vitals, layouts);
+        let places = Places::open(std::path::Path::new(&root.to_string())).ok();
+        let definitions = Texts::new(content, appraisal, combat, vitals, layouts, places);
         match World::resume_journey(path.to_string(), definitions.view()) {
             Ok((world, shown)) => {
                 let mut session = Self::live(world);
@@ -242,12 +372,7 @@ impl GocchaExplore {
                 }
                 result
             }
-            // v1 app_session.gd names the older or newer side and both formats.
-            Err(SaveError::UnsupportedVersion(saved)) => vdict! {
-                "error" => "unsupported_version",
-                "saved_version" => i64::from(saved),
-                "current_version" => i64::from(goccha_sim::explore::SAVE_VERSION),
-            },
+            Err(SaveError::UnsupportedVersion) => vdict! { "error" => "unsupported_version" },
             Err(SaveError::IncompatibleDefinitions | SaveError::LiveDefinitions) => {
                 vdict! { "error" => "incompatible_definitions" }
             }
@@ -329,6 +454,12 @@ impl GocchaExplore {
         self.apply(Command::Stop)
     }
 
+    /// Goes low, slow and so quiet, or stands up again. Returns "", or "fallen".
+    #[func]
+    fn set_crouched(&mut self, low: bool) -> GString {
+        self.apply(Command::Crouch(low))
+    }
+
     /// Returns "" (always accepted).
     #[func]
     fn set_paused(&mut self, paused: bool) -> GString {
@@ -390,49 +521,44 @@ impl GocchaExplore {
         layouts: GString,
     ) -> VarDictionary {
         let texts = [appraisal, combat, vitals, layouts];
-        Self::begun(radius_m, &root, texts, |tuning, content, [a, c, v, l]| {
-            let region = RegionInput::from_seed(seed as u64, tuning);
-            World::expedition(seed as u64, &region, content, a, c, v, l)
-        })
+        let begun = Self::begun(radius_m, &root, texts, Start::default(), |tuning, given| {
+            on_region(seed, tuning, given)
+        });
+        begun.map_or_else(error, |mut begun| begun.arrive())
     }
 
-    /// `expedition` on the first land from the one of `seed` on that has every kind of dungeon.
-    /// `seed()` of its world names the land it took. {"error"} too where none of many has.
+    /// `expedition` as the game begins one: `tables` are its four texts in their order, and `start`
+    /// is that of content/journey/start.json: when the traveller arrives, and for how long the
+    /// world has run by then. If `whole`, on the first land from the one of `seed` on that has
+    /// every kind of dungeon. {"under_way"}, a GocchaUnderWay, or {"error"}.
     #[func]
-    fn expedition_with_every_dungeon(
+    fn set_out(
         seed: i64,
         radius_m: i64,
+        whole: bool,
         root: GString,
-        appraisal: GString,
-        combat: GString,
-        vitals: GString,
-        layouts: GString,
+        tables: PackedStringArray,
+        start: GString,
     ) -> VarDictionary {
-        let texts = [appraisal, combat, vitals, layouts];
-        Self::begun(radius_m, &root, texts, |tuning, content, [a, c, v, l]| {
-            World::expedition_with_every_dungeon(seed as u64, tuning, content, a, c, v, l)
-        })
+        let begin = |tuning, given: &Given| match whole {
+            true => UnderWay::with_every_dungeon(seed as u64, tuning, given),
+            false => on_region(seed, tuning, given),
+        };
+        let read = Start::read(&start.to_string());
+        let begun =
+            read.and_then(|start| Self::begun(radius_m, &root, four(&tables)?, start, begin));
+        begun.map_or_else(
+            error,
+            |begun| vdict! { "under_way" => &Gd::from_object(begun).to_variant() },
+        )
     }
 
-    /// What `expedition` takes to begin this very journey, also in a resumed one.
+    /// The number of the land this journey is on, also of a resumed one. `expedition` begins the
+    /// same journey from it, given the same radius. A journey on a map of the World Studio has
+    /// that of the land the map was drawn over, which begins one without what was drawn.
     #[func]
     fn seed(&self) -> i64 {
         self.world.seed() as i64
-    }
-
-    /// Gives a new journey the time of day it begins at, from the text of
-    /// content/journey/start.json. Returns "" or why not (the file, the field and
-    /// the reason, or "begun" once time has passed or a start was given, also in
-    /// a resumed journey) and then changes nothing. Without it the calendar
-    /// begins at 00:00.
-    #[func]
-    fn begin_at(&mut self, start: GString) -> GString {
-        use goccha_sim::explore::StartError;
-        match self.world.begin_at(&start.to_string()) {
-            Ok(()) => GString::new(),
-            Err(StartError::Begun) => "begun".into(),
-            Err(StartError::Refused(refusal)) => (&refusal.to_string()).into(),
-        }
     }
 
     /// The screen's own numbers from the text of content/ui/taking.json: {columns, rows,
@@ -509,7 +635,7 @@ impl GocchaExplore {
     }
 
     /// The closed vocabulary of bag_action and bag rows, for the client's
-    /// constants to be checked against: row_actions, bag_actions, refusals.
+    /// constants to be checked against: row_actions, bag_actions, refusals, worn_slots.
     #[func]
     fn bag_vocabulary() -> VarDictionary {
         objects::bag_vocabulary()
@@ -521,19 +647,22 @@ impl GocchaExplore {
     /// "closed", a cart somebody pulls "pulled". Never changes the world.
     #[func]
     fn query_loot(&self, source_id: Variant) -> VarDictionary {
-        use goccha_sim::explore::LootRefusal;
-        objects::loot(
-            objects::handle(&source_id)
-                .ok_or(LootRefusal::Unavailable)
-                .and_then(|source| self.world.query_loot(source)),
-        )
+        objects::loot(&self.loot_answer(&source_id))
+    }
+
+    /// Everything in sight that query_loot may look into, near or far: {observed_id, position,
+    /// opened}, and `heading` where it is opened from one side alone. What somebody has in their
+    /// hands is not among them, and nothing tells whether one is empty. Never changes the world.
+    #[func]
+    fn query_sources(&self) -> Array<VarDictionary> {
+        objects::sources(&self.world.query_sources())
     }
 
     /// What lies within reach on the ground, in the same answer as query_loot:
     /// one row a piece, which pick_up takes. Never changes the world.
     #[func]
     fn query_ground(&self) -> VarDictionary {
-        objects::loot(self.world.query_ground())
+        objects::loot(&self.world.query_ground())
     }
 
     /// source_id: int (a fallen combatant, an open chest, a sack or a cart), item_id: int (its row, or exactly 0
@@ -549,7 +678,7 @@ impl GocchaExplore {
         x: Variant,
         y: Variant,
     ) -> GString {
-        use goccha_sim::explore::{LootAction, LootRefusal};
+        use goccha_sim::explore::LootAction;
         let command = (|| {
             let code = objects::exact::<GString>(&action, VariantType::STRING)?;
             let item = objects::exact(&item_id, VariantType::INT)?;
@@ -589,12 +718,7 @@ impl GocchaExplore {
     /// changes the world.
     #[func]
     fn query_trade(&self, partner_id: Variant) -> VarDictionary {
-        use goccha_sim::explore::TradeRefusal;
-        trade::view(
-            objects::handle(&partner_id)
-                .ok_or(TradeRefusal::Unavailable)
-                .and_then(|partner| self.world.query_trade(partner)),
-        )
+        trade::view(&self.trade_answer(&partner_id))
     }
 
     /// partner_id: int (a resident), item_id: int (a row of query_trade), action: String, "buy"
@@ -609,7 +733,7 @@ impl GocchaExplore {
         x: Variant,
         y: Variant,
     ) -> GString {
-        use goccha_sim::explore::{TradeAction, TradeRefusal};
+        use goccha_sim::explore::TradeAction;
         let command = (|| {
             let code = objects::exact::<GString>(&action, VariantType::STRING)?;
             let action = TradeAction::parse(
@@ -644,7 +768,6 @@ impl GocchaExplore {
         item_id: Variant,
         goods_ids: Variant,
     ) -> VarDictionary {
-        use goccha_sim::explore::TradeRefusal;
         let order = trade::order(&partner_id, &item_id, &goods_ids);
         trade::terms(
             order
@@ -664,7 +787,6 @@ impl GocchaExplore {
         item_id: Variant,
         goods_ids: Variant,
     ) -> GString {
-        use goccha_sim::explore::TradeRefusal;
         trade::order(&partner_id, &item_id, &goods_ids)
             .ok_or(TradeRefusal::Unavailable)
             .and_then(|(partner, piece, goods)| self.world.exchange(partner, piece, &goods))
@@ -689,6 +811,16 @@ impl GocchaExplore {
             return "unavailable".into();
         };
         objects::status(self.world.query(goccha_sim::explore::Query::PickUp(id)))
+    }
+
+    /// Whether a piece in sight could be taken along once at it: "" also for one out of reach. Of
+    /// one whose weight nobody can tell from afar it says so only within reach.
+    #[func]
+    fn query_carry(&self, observed_id: Variant) -> GString {
+        let Some(id) = objects::handle(&observed_id) else {
+            return "unavailable".into();
+        };
+        objects::status(self.world.query(goccha_sim::explore::Query::Carry(id)))
     }
 
     /// Returns "" when taken, otherwise the refusal and changes nothing.
@@ -771,10 +903,35 @@ impl GocchaExplore {
         objects::rescue(answer, self.world.at_rest(), content)
     }
 
+    /// `ways` are the stairs and ladders seen so far on a floor below: {"at", "leads": "up", "down"
+    /// or "out", "outside": it comes out above the ground}. Only a flight of steps also has
+    /// "towards" (Vector2i, the way it leads on from the cell of "at"), "cells" (its length),
+    /// "gap" (how many of them have no floor above, or no ceiling) and "drop" (metres from one
+    /// floor to the other). `return_at` is the one that leads up,
+    /// null until it is seen, and `place` is empty above ground only.
     #[func]
     fn stairs_snapshot(&self) -> VarDictionary {
         let stair = self.world.return_stair();
+        let stairs = self.world.stairs().into_iter();
+        let ways: Array<VarDictionary> = stairs
+            .map(|stair| {
+                let mut way = vdict! {
+                    "at" => pos(stair.at),
+                    "leads" => leads_name(stair.leads),
+                    "outside" => stair.outside,
+                };
+                if let Some(steps) = stair.steps {
+                    let (x, y) = steps.towards;
+                    way.set("towards", Vector2i::new(x, y));
+                    way.set("cells", i64::from(steps.cells));
+                    way.set("gap", i64::from(steps.gap));
+                    way.set("drop", f64::from(steps.drop_voxels) / 32.0);
+                }
+                way
+            })
+            .collect();
         vdict! {
+            "ways" => &ways,
             "available" => self.world.query(goccha_sim::explore::Query::UseStairs).is_ok(),
             "return_at" => &stair.map_or(Variant::nil(), |p| pos(p).to_variant()),
             "place" => self.world.place_below().map_or("", entrance_name),
@@ -783,10 +940,16 @@ impl GocchaExplore {
 
     /// A fresh copy of what the character knows, except land. Cheap enough
     /// to call every frame; editing it changes nothing.
+    /// An entity has `site_role` and what goes with it once it was seen close by,
+    /// and keeps them out of sight. Only `visible` tells what is in sight.
     /// `player.velocity` is a Vector2 in metres per simulated second
     /// (+x east, +y south). It measures the net motion of the last tick
     /// completed, even when advance ran several. A zero-tick frame keeps
-    /// the sample. Creation and pause clear it until the next tick.
+    /// the sample. It is zero until the first tick and during a pause.
+    /// `player.momentum`, in the same units, is what the character still
+    /// carries on with once told to stop, in a pause as well.
+    /// `near_units` is as near as everything is noticed, whatever its size. Rows of objects further
+    /// off have an empty name.
     /// `clock` is the world's calendar date and time at `tick`, in whole
     /// game minutes, shared by the surface and every floor below.
     #[func]
@@ -796,18 +959,7 @@ impl GocchaExplore {
         for e in &o.entities {
             #[cfg(test)]
             budget::COPIES.set(budget::COPIES.get() + 1);
-            let mut record = vdict! {
-                "id" => i64::from(e.id.0),
-                "kind" => kind_name(e.kind),
-                "position" => pos(e.position),
-                "cell" => cell(e.cell),
-                "visible" => e.visible,
-                "last_seen_tick" => e.last_seen_tick as i64,
-            };
-            if let Some(detail) = e.detail {
-                describe(&mut record, detail);
-            }
-            entities.push(&record);
+            entities.push(&entity_record(e));
         }
         let p = &o.player;
         let full = MOVE_FULL as f32;
@@ -824,25 +976,100 @@ impl GocchaExplore {
             "paused" => o.paused,
             "time_scale" => Vector2i::new(o.time_scale.num() as i32, o.time_scale.den() as i32),
             "land_revision" => o.land_revision as i64,
+            "near_units" => i64::from(self.world.near_sight()),
             "player" => &vdict! {
                 "position" => pos(p.position),
                 "velocity" => velocity(p.velocity),
+                "momentum" => velocity(p.momentum),
                 "cell" => cell(p.cell),
                 "elevation" => i64::from(p.elevation),
                 "facing" => (f64::from(p.facing.x())).atan2(f64::from(p.facing.y())),
+                "bound" => (f64::from(p.bound.x())).atan2(f64::from(p.bound.y())),
                 "move" => Vector2::new(p.intent.x() as f32 / full, p.intent.y() as f32 / full),
                 "requested_destination" => &p.requested_destination.map_or(Variant::nil(), |d| pos(d).to_variant()),
                 "destination" => &p.destination.map_or(Variant::nil(), |d| pos(d).to_variant()),
+                "crouched" => p.crouched,
+                "step_permille" => i64::from(self.world.own_step_permille()),
             },
             "entities" => &entities,
             "vitals" => &self.world.vitals().map_or(Variant::nil(), |v| vitals(v).to_variant()),
         }
     }
 
+    /// The longest side the rules take each kind of thing to have, in UNITS_PER_TILE, by its name.
+    /// Bodies and pieces have theirs in their definitions.
+    #[func]
+    fn noticed_sizes() -> VarDictionary {
+        let mut sizes = VarDictionary::new();
+        for (name, longest) in goccha_sim::explore::noticed_sizes() {
+            sizes.set(name, i64::from(longest));
+        }
+        sizes
+    }
+
+    /// What the traveller knows of themselves, or an empty dictionary for a body without
+    /// abilities. Not part of `snapshot`: only an open page asks.
+    /// `points` holds the abilities. What each is worth follows: `most_load_g`,
+    /// `recovery_per_hour` in health and `appraisal` in percentage points by ability, each absent
+    /// where nothing uses it. `blow` and `cover` are what fights now, in the terms of a bag row's
+    /// `gear_stats`, each absent while the piece is not identified.
+    #[func]
+    fn person(&self) -> VarDictionary {
+        person(&self.world.person())
+    }
+
     /// Dynamic objects use observed_id, separate from the static place IDs.
     #[func]
     fn object_snapshot(&self) -> VarDictionary {
-        objects::snapshot(&self.world.objects())
+        let seen = self.world.objects();
+        objects::snapshot(&seen, &objects::bag(&seen.bag))
+    }
+
+    /// What a view reads in every frame: {snapshot, objects, stairs, money}, as the functions
+    /// snapshot, object_snapshot, stairs_snapshot and money tell them. No copy: until something
+    /// changes it is the same instance again, and the bag in it until the bag does. Read-only, at
+    /// any depth.
+    #[func]
+    fn observation(&mut self) -> VarDictionary {
+        if let Some(look) = self.world.look() {
+            return look;
+        }
+        let mut seen = self.world.objects();
+        let bag = std::mem::take(&mut seen.bag);
+        let bag = self.told.bag.tell(bag, objects::bag);
+        let look = vdict! {
+            "snapshot" => &self.snapshot(),
+            "objects" => &objects::snapshot(&seen, &bag),
+            "stairs" => &self.stairs_snapshot(),
+            "money" => &self.money(),
+        };
+        self.world.keep(look)
+    }
+
+    /// query_loot for a window that asks in every frame: read-only at any depth, and the same
+    /// instance again for as long as the answer is. So are the next three.
+    #[func]
+    fn kept_loot(&mut self, source_id: Variant) -> VarDictionary {
+        let answer = self.loot_answer(&source_id);
+        self.told.loot.tell(answer, objects::loot)
+    }
+
+    #[func]
+    fn kept_ground(&mut self) -> VarDictionary {
+        let answer = self.world.query_ground();
+        self.told.ground.tell(answer, objects::loot)
+    }
+
+    #[func]
+    fn kept_trade(&mut self, partner_id: Variant) -> VarDictionary {
+        let answer = self.trade_answer(&partner_id);
+        self.told.trade.tell(answer, trade::view)
+    }
+
+    #[func]
+    fn kept_person(&mut self) -> VarDictionary {
+        let own = self.world.person();
+        self.told.person.tell(own, person)
     }
 
     /// Width and height in cells.
@@ -855,26 +1082,56 @@ impl GocchaExplore {
     /// ground, land never seen has the ground "unknown" and nothing on it.
     #[func]
     fn terrain(&self, origin: Vector2i, size: Vector2i) -> VarDictionary {
-        let Some(t) = self
-            .world
-            .terrain(Cell::new(origin.x, origin.y), Cell::new(size.x, size.y))
-        else {
+        let (origin, size) = (Cell::new(origin.x, origin.y), Cell::new(size.x, size.y));
+        terrain_record(self.world.terrain(origin, size))
+    }
+
+    /// How far the character's own steps carry to an ordinary ear while it goes crouched, moving or
+    /// not, and {} upright: `reach` and, for each of `cells` in it and next to it, how far `away` in
+    /// metres of open way. As far as the character has seen, and knows what it wears.
+    #[func]
+    fn own_reach(&self) -> VarDictionary {
+        let Some(own) = self.world.own_reach() else {
             return VarDictionary::new();
         };
-        let grounds = goccha_sim::explore::Terrain::GROUNDS
-            .map(ground_name)
-            .into_iter()
-            .chain(["unknown"])
-            .map(GString::from);
-        let natural = [GString::new(), GString::from(feature_name(Feature::Tree))];
+        let metres = |mm: u32| (f64::from(mm) / 1000.0) as f32;
+        let cells = own.cells.iter();
+        let cells = cells.map(|(cell, _)| Vector2::new(cell.x as f32, cell.y as f32));
+        let away = own.cells.iter().map(|&(_, away)| metres(away));
         vdict! {
-            "origin" => cell(t.origin),
-            "size" => cell(t.size),
-            "heights" => &PackedByteArray::from(t.heights),
-            "ground" => &PackedByteArray::from(t.ground),
-            "natural" => &PackedByteArray::from(t.natural),
-            "ground_names" => &grounds.collect::<PackedStringArray>(),
-            "natural_names" => &PackedStringArray::from(natural),
+            "reach" => metres(own.millimetres),
+            "cells" => &cells.collect::<PackedVector2Array>(),
+            "away" => &away.collect::<PackedFloat32Array>(),
+        }
+    }
+
+    /// The banks of old roads and houses whose shadows the character sees now: the names in
+    /// `kind_names` by each byte of `kinds`, and for each two points of `ends`, from where to
+    /// where it runs in tiles, and two of `left`, what percent of its height is left there. The morning sun alone shows them, so mostly there are none.
+    #[func]
+    fn old_ground(&self) -> VarDictionary {
+        let banks = self.world.old_ground();
+        let point = |at: Pos| {
+            let tiles = |v: i32| (f64::from(v) / f64::from(UNITS_PER_TILE)) as f32;
+            Vector2::new(tiles(at.x), tiles(at.y))
+        };
+        let kinds: Vec<u8> = banks.iter().map(|bank| bank.kind as u8).collect();
+        let ends = banks
+            .iter()
+            .flat_map(|bank| [bank.from, bank.to].map(point));
+        let left = banks.iter().flat_map(|bank| bank.left);
+        let names = [OldKind::Road, OldKind::Wall, OldKind::Partition].map(|kind| {
+            GString::from(match kind {
+                OldKind::Road => "road",
+                OldKind::Wall => "wall",
+                OldKind::Partition => "partition",
+            })
+        });
+        vdict! {
+            "kinds" => &PackedByteArray::from(kinds),
+            "ends" => &ends.collect::<PackedVector2Array>(),
+            "left" => &left.collect::<PackedByteArray>(),
+            "kind_names" => &PackedStringArray::from(names),
         }
     }
 
@@ -886,9 +1143,125 @@ impl GocchaExplore {
     fn land(&self, since_revision: i64) -> VarDictionary {
         let mut out = VarDictionary::new();
         for l in self.world.land_since(since_revision.max(0) as u64) {
-            out.set(cell(l.cell), &land_entry(l));
+            out.set(cell(l.cell), &land_entry(&self.world, l));
         }
         out
+    }
+
+    /// The things that stay which the character has found on this floor, in the order they were found,
+    /// after the one numbered `last` (0 for all). None goes or changes. Each is {observed_id: int,
+    /// piece: String (an id of client/furniture), cell: Vector2i, facing: Vector2i (the step from its
+    /// cell to the one its front looks at)}.
+    #[func]
+    fn things_after(&self, last: i64) -> Array<VarDictionary> {
+        let found = self
+            .world
+            .things_after(objects::observed(last))
+            .into_iter()
+            .map(|thing| {
+                #[cfg(test)]
+                budget::COPIES.set(budget::COPIES.get() + 1);
+                vdict! {
+                    "observed_id" => thing.observed_id.0.get() as i64,
+                    "piece" => thing.piece.as_str(),
+                    "cell" => cell(thing.cell),
+                    "facing" => Vector2i::new(thing.facing.0.into(), thing.facing.1.into()),
+                }
+            });
+        found.collect()
+    }
+
+    /// What a view of the surface that starts anew needs of land(0): all that is in sight, as
+    /// the later deltas tell only what changes, and what stands on remembered land. Terrain
+    /// already supplies remembered bare ground and trees, so the rest of a long journey is
+    /// left out.
+    #[func]
+    fn land_to_draw(&self) -> VarDictionary {
+        let mut out = VarDictionary::new();
+        for l in self.world.land_since(0) {
+            if l.visible || !matches!(l.tile.feature, None | Some(Feature::Tree)) {
+                out.set(cell(l.cell), &land_entry(&self.world, l));
+            }
+        }
+        out
+    }
+
+    /// What stands on each cell of land(0), for the map: `cells` are the indices of those cells row
+    /// by row, `features` has a byte for every cell of the area (0 where it was never seen, 1 where
+    /// it is bare and 2 and up in the order of features()), and `afar` are the indices of those
+    /// cells only ever noticed from afar.
+    #[func]
+    fn known_features(&self) -> VarDictionary {
+        features_record(
+            self.world.area_size(),
+            &self.world.land_since(0),
+            &self.world.land_afar(),
+        )
+    }
+
+    /// The number of the floor the character is on among those they have been on. The numbers last
+    /// until they take a way to another one, and tell nothing else.
+    #[func]
+    fn floor(&self) -> i64 {
+        let floors = self.world.known_floors();
+        let here = floors.iter().position(|&f| f == self.world.floor());
+        here.expect("the floor stood on is known") as i64
+    }
+
+    /// What the character remembers of the floor with that number, or an empty dictionary where
+    /// there is none: its `size` as area_size(), `place` as in stairs_snapshot(), `known` as
+    /// known_features(), `entities` as in snapshot() and `sacks` as in object_snapshot(). Only on
+    /// the floor they are on is any of it in sight.
+    #[func]
+    fn floor_memory(&self, number: i64) -> VarDictionary {
+        let recall = || {
+            let floor = self.known_floor(number)?;
+            let size = self.world.floor_size(floor)?;
+            let mut entities = Array::<VarDictionary>::new();
+            for e in &self.world.floor_places(floor)? {
+                entities.push(&entity_record(e));
+            }
+            Some(vdict! {
+                "size" => cell(size),
+                "place" => self.world.floor_place(floor).map_or("", entrance_name),
+                "known" => &features_record(
+                    size,
+                    &self.world.floor_land(floor)?,
+                    &self.world.floor_afar(floor)?,
+                ),
+                "entities" => &entities,
+                "sacks" => &objects::sacks(&self.world.floor_sacks(floor)?),
+            })
+        };
+        recall().unwrap_or_default()
+    }
+
+    /// As terrain(), of the floor with that number.
+    #[func]
+    fn floor_terrain(&self, number: i64, origin: Vector2i, size: Vector2i) -> VarDictionary {
+        let (origin, size) = (Cell::new(origin.x, origin.y), Cell::new(size.x, size.y));
+        let floor = self.known_floor(number);
+        terrain_record(floor.and_then(|floor| self.world.floor_terrain(floor, origin, size)))
+    }
+
+    /// Where the way with the entity `id` on the floor with that number leads, as {floor: its
+    /// number, at: Vector2i}, or an empty dictionary until both ends of it were seen.
+    #[func]
+    fn floor_beyond(&self, number: i64, id: i64) -> VarDictionary {
+        let lead = || {
+            let way = EntityId(u32::try_from(id).ok()?);
+            let (floor, at) = self.world.beyond(self.known_floor(number)?, way)?;
+            let floors = self.world.known_floors();
+            let number = floors.iter().position(|&f| f == floor)?;
+            Some(vdict! { "floor" => number as i64, "at" => pos(at) })
+        };
+        lead().unwrap_or_default()
+    }
+
+    /// A sight check without copying the tile or retaining another map in the view.
+    #[func]
+    fn has_seen(&self, at: Vector2i) -> bool {
+        self.world.land_at(Cell::new(at.x, at.y)).is_some()
     }
 
     /// As in land(0), or an empty dictionary for a cell never seen.
@@ -896,21 +1269,93 @@ impl GocchaExplore {
     fn land_at(&self, at: Vector2i) -> VarDictionary {
         self.world
             .land_at(Cell::new(at.x, at.y))
-            .map(land_entry)
+            .map(|l| land_entry(&self.world, l))
             .unwrap_or_default()
     }
 }
 
-fn land_entry(l: LandView) -> VarDictionary {
+impl GocchaExplore {
+    fn known_floor(&self, number: i64) -> Option<Floor> {
+        let floors = self.world.known_floors();
+        floors.get(usize::try_from(number).ok()?).copied()
+    }
+}
+
+fn entity_record(e: &EntityView) -> VarDictionary {
+    let mut record = vdict! {
+        "id" => i64::from(e.id.0),
+        "kind" => kind_name(e.kind),
+        "position" => pos(e.position),
+        "cell" => cell(e.cell),
+        "visible" => e.visible,
+        "last_seen_tick" => e.last_seen_tick as i64,
+    };
+    if let Some(detail) = e.detail {
+        describe(&mut record, detail);
+    }
+    record
+}
+
+fn features_record(area: Cell, land: &[LandView], afar: &[Cell]) -> VarDictionary {
+    let mut features = vec![0; (area.x * area.y) as usize];
+    let mut cells = Vec::new();
+    for l in land {
+        let at = l.cell.y * area.x + l.cell.x;
+        let place = |feature| every_feature().position(|f| f == feature).unwrap() as u8;
+        features[at as usize] = l.tile.feature.map_or(1, |feature| place(feature) + 2);
+        cells.push(at);
+    }
+    let afar: Vec<i32> = afar.iter().map(|c| c.y * area.x + c.x).collect();
+    vdict! {
+        "cells" => &PackedInt32Array::from(cells),
+        "features" => &PackedByteArray::from(features),
+        "afar" => &PackedInt32Array::from(afar),
+    }
+}
+
+fn terrain_record(terrain: Option<Terrain>) -> VarDictionary {
+    let Some(t) = terrain else {
+        return VarDictionary::new();
+    };
+    let grounds = Terrain::GROUNDS
+        .map(ground_name)
+        .into_iter()
+        .chain(["unknown"])
+        .map(GString::from);
+    let natural = [GString::new(), GString::from(feature_name(Feature::Tree))];
+    vdict! {
+        "origin" => cell(t.origin),
+        "size" => cell(t.size),
+        "heights" => &PackedByteArray::from(t.heights),
+        "ground" => &PackedByteArray::from(t.ground),
+        "natural" => &PackedByteArray::from(t.natural),
+        "ground_names" => &grounds.collect::<PackedStringArray>(),
+        "natural_names" => &PackedStringArray::from(natural),
+    }
+}
+
+fn person(own: &Option<PersonView>) -> VarDictionary {
+    own.as_ref()
+        .map_or_else(VarDictionary::new, objects::person)
+}
+
+fn land_entry(world: &World, l: LandView) -> VarDictionary {
     #[cfg(test)]
     budget::COPIES.set(budget::COPIES.get() + 1);
     let c = l.corners;
-    vdict! {
+    let mut entry = vdict! {
         "ground" => ground_name(l.tile.ground),
         "feature" => l.tile.feature.map_or("", feature_name),
         "corners" => Vector4i::new(c.nw.into(), c.ne.into(), c.sw.into(), c.se.into()),
         "visible" => l.visible,
+    };
+    if !world.land_is_near(l.cell) {
+        entry.set("afar", true);
     }
+    if world.stone_at(l.cell).is_some_and(Stone::is_failing) {
+        entry.set("cracked", true);
+    }
+    entry
 }
 
 /// The traveller's own body only. Tier keys are the sim's, never re-derived.
@@ -937,12 +1382,23 @@ fn events(events: Vec<Event>) -> Array<VarDictionary> {
                 tick,
                 observed_id,
                 cue,
-            } => vdict! {
-                "kind" => "combat",
-                "tick" => tick as i64,
-                "observed_id" => i64::from(observed_id),
-                "cue" => objects::cue_name(cue),
-            },
+                weapon,
+                through,
+            } => {
+                let mut told = vdict! {
+                    "kind" => "combat",
+                    "tick" => tick as i64,
+                    "observed_id" => i64::from(observed_id),
+                    "cue" => objects::cue_name(cue),
+                };
+                if let Some(weapon) = weapon {
+                    told.set("weapon", weapon.as_str());
+                }
+                if let Some(through) = through {
+                    told.set("through", i64::from(through));
+                }
+                told
+            }
             Event::LootDropped {
                 tick,
                 observed_id,
@@ -996,7 +1452,7 @@ impl GocchaExplore {
         {
             Ok(()) => "".into(),
             // Only these two describe the existing slot.
-            Err(SaveError::UnsupportedVersion(_) | SaveError::IncompatibleDefinitions) => {
+            Err(SaveError::UnsupportedVersion | SaveError::IncompatibleDefinitions) => {
                 "unsupported_version".into()
             }
             Err(SaveError::LiveDefinitions) => "definitions_mismatch".into(),
@@ -1005,9 +1461,20 @@ impl GocchaExplore {
         }
     }
 
+    fn loot_answer(&self, source_id: &Variant) -> Result<LootView, LootRefusal> {
+        let source = objects::handle(source_id).ok_or(LootRefusal::Unavailable)?;
+        self.world.query_loot(source)
+    }
+
+    fn trade_answer(&self, partner_id: &Variant) -> Result<TradeView, TradeRefusal> {
+        let partner = objects::handle(partner_id).ok_or(TradeRefusal::Unavailable)?;
+        self.world.query_trade(partner)
+    }
+
     fn live(world: World) -> Self {
         Self {
-            world,
+            world: world.into(),
+            told: Told::default(),
             inputs: Default::default(),
             definitions: Texts::default(),
         }
@@ -1034,6 +1501,8 @@ fn ground_name(g: Ground) -> &'static str {
         Ground::Water => "water",
         Ground::Rock => "rock",
         Ground::Stone => "stone",
+        Ground::Cartway => "cartway",
+        Ground::Footway => "footway",
     }
 }
 
@@ -1057,7 +1526,31 @@ fn feature_name(f: Feature) -> &'static str {
         Feature::Stones => "stones",
         Feature::Landmark => "landmark",
         Feature::Entrance => "entrance",
+        Feature::Pillar => "pillar",
+        Feature::Opening => "opening",
+        Feature::Shaft => "shaft",
+        Feature::CaveMouth => "cave_mouth",
     }
+}
+
+fn every_feature() -> impl Iterator<Item = Feature> {
+    std::iter::successors(Some(Feature::Tree), |&feature| next_feature(feature))
+}
+
+/// The features in a row, so that a new one cannot be left out of it.
+fn next_feature(f: Feature) -> Option<Feature> {
+    Some(match f {
+        Feature::Tree => Feature::House,
+        Feature::House => Feature::Fence,
+        Feature::Fence => Feature::Stones,
+        Feature::Stones => Feature::Landmark,
+        Feature::Landmark => Feature::Pillar,
+        Feature::Pillar => Feature::Entrance,
+        Feature::Entrance => Feature::Opening,
+        Feature::Opening => Feature::Shaft,
+        Feature::Shaft => Feature::CaveMouth,
+        Feature::CaveMouth => return None,
+    })
 }
 
 fn entrance_name(kind: EntranceKind) -> &'static str {
@@ -1066,6 +1559,15 @@ fn entrance_name(kind: EntranceKind) -> &'static str {
         EntranceKind::Watchtower => "watchtower",
         EntranceKind::AbandonedMine => "abandoned_mine",
         EntranceKind::Ruins => "ruins",
+        EntranceKind::RockCave => "rock_cave",
+    }
+}
+
+fn leads_name(leads: Leads) -> &'static str {
+    match leads {
+        Leads::Up => "up",
+        Leads::Down => "down",
+        Leads::Out => "out",
     }
 }
 
@@ -1074,6 +1576,7 @@ fn kind_name(k: EntityKind) -> &'static str {
         EntityKind::Site => "site",
         EntityKind::Landmark => "landmark",
         EntityKind::DungeonEntrance => "dungeon_entrance",
+        EntityKind::Stair => "stair",
     }
 }
 
@@ -1084,6 +1587,59 @@ fn velocity(v: Velocity) -> Vector2 {
         (v.x as f64 * metres_per_second) as f32,
         (v.y as f64 * metres_per_second) as f32,
     )
+}
+
+const fn building_kind(role: BuildingRole) -> SiteRole {
+    SiteRole::Building {
+        settlement: Settlement::Town,
+        role,
+        frontage: (0, 1),
+    }
+}
+
+const FIRST_KIND: SiteRole = building_kind(BuildingRole::GeneralStore);
+
+/// The kinds of place in a row, so that a new one cannot be left out of it.
+fn next_kind(kind: SiteRole) -> Option<SiteRole> {
+    use EntranceKind::*;
+    use SiteRole::*;
+    Some(match kind {
+        Building { role, .. } => match role {
+            BuildingRole::GeneralStore => building_kind(BuildingRole::TavernInn),
+            BuildingRole::TavernInn => building_kind(BuildingRole::TownHall),
+            BuildingRole::TownHall => building_kind(BuildingRole::Chapel),
+            BuildingRole::Chapel => building_kind(BuildingRole::Workshop(Livelihood::Farming)),
+            BuildingRole::Workshop(_) => building_kind(BuildingRole::House),
+            BuildingRole::House => PlazaWell,
+        },
+        PlazaWell => Entrance(Crypt),
+        Entrance(Crypt) => Entrance(Watchtower),
+        Entrance(Watchtower) => Entrance(AbandonedMine),
+        Entrance(AbandonedMine) => Entrance(Ruins),
+        Entrance(Ruins) => Entrance(RockCave),
+        Entrance(RockCave) => BackWay(Crypt),
+        BackWay(Crypt) => BackWay(Watchtower),
+        BackWay(Watchtower) => BackWay(AbandonedMine),
+        BackWay(AbandonedMine) => BackWay(Ruins),
+        BackWay(Ruins) => BackWay(RockCave),
+        BackWay(RockCave) => Cemetery,
+        Cemetery => Memorial,
+        Memorial => Lookout,
+        Lookout => MineMouth,
+        MineMouth => FormerSettlement,
+        FormerSettlement => LoggingSite,
+        LoggingSite => Ford,
+        Ford => Gathering,
+        Gathering => Rockfall,
+        Rockfall => Waymark,
+        Waymark => Camp,
+        Camp => Cairn,
+        Cairn => Grove,
+        Grove => Stair(Leads::Up),
+        Stair(Leads::Up) => Stair(Leads::Down),
+        Stair(Leads::Down) => Stair(Leads::Out),
+        Stair(Leads::Out) => return None,
+    })
 }
 
 fn describe(record: &mut VarDictionary, detail: SiteRole) {
@@ -1103,9 +1659,7 @@ fn describe(record: &mut VarDictionary, detail: SiteRole) {
     }
     let site = match detail {
         Building {
-            settlement,
-            role,
-            frontage: (x, y),
+            settlement, role, ..
         } => {
             match settlement {
                 Settlement::Town => record.set("settlement", "town"),
@@ -1114,7 +1668,6 @@ fn describe(record: &mut VarDictionary, detail: SiteRole) {
                     record.set("hamlet", i64::from(id));
                 }
             }
-            record.set("frontage", Vector2i::new(x, y));
             if let BuildingRole::Workshop(job) = role {
                 record.set(
                     "livelihood",
@@ -1148,6 +1701,14 @@ fn describe(record: &mut VarDictionary, detail: SiteRole) {
         Camp => "camp",
         Cairn => "cairn",
         Grove => "grove",
+        BackWay(kind) => {
+            record.set("entrance_kind", entrance_name(kind));
+            "back_way"
+        }
+        Stair(leads) => {
+            record.set("leads", leads_name(leads));
+            "stair"
+        }
     };
     record.set("site_role", site);
 }

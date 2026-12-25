@@ -12,6 +12,7 @@ audit = []
 
 [dependencies]
 hecs = "=0.11.4"
+goccha-deeds = { path = "deeds" }
 goccha-definitions = { path = "definitions" }
 goccha-map = { path = "../map" }
 goccha-items = { path = "items" }

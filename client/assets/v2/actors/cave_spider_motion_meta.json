@@ -1,0 +1,667 @@
+{
+  "schema": 3,
+  "asset_id": "mon_cave_spider_v2",
+  "archetype": "multi_legged_arachnid",
+  "glb_file": "cave_spider_anim.glb",
+  "blender": "5.3.0",
+  "axes": {
+    "blender": "+Z up, model faces -Y, metres",
+    "gltf": "+Y up, model faces +Z, metres; gltf (x, y, z) = blender (x, z, -y)",
+    "bone_attachment_frame": "BoneAttachment3D sits at bone HEAD in glTF bone-local axes; static goccha props mount with godot_position + godot_quat_xyzw."
+  },
+  "fps": 30.0,
+  "bone_count": 32,
+  "bones": {
+    "body": {
+      "parent": null,
+      "godot_head_m": [
+        0.0,
+        0.1875,
+        0.07812
+      ],
+      "blender_head_m": [
+        0.0,
+        -0.07812,
+        0.1875
+      ]
+    },
+    "abdomen": {
+      "parent": "body",
+      "godot_head_m": [
+        0.0,
+        0.20312,
+        -0.07812
+      ],
+      "blender_head_m": [
+        0.0,
+        0.07812,
+        0.20312
+      ]
+    },
+    "fang_l": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.0625,
+        0.1625,
+        0.25
+      ],
+      "blender_head_m": [
+        -0.0625,
+        -0.25,
+        0.1625
+      ]
+    },
+    "fang_r": {
+      "parent": "body",
+      "godot_head_m": [
+        0.0625,
+        0.1625,
+        0.25
+      ],
+      "blender_head_m": [
+        0.0625,
+        -0.25,
+        0.1625
+      ]
+    },
+    "palp_l": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.125,
+        0.15625,
+        0.1875
+      ],
+      "blender_head_m": [
+        -0.125,
+        -0.1875,
+        0.15625
+      ]
+    },
+    "palp_r": {
+      "parent": "body",
+      "godot_head_m": [
+        0.125,
+        0.15625,
+        0.1875
+      ],
+      "blender_head_m": [
+        0.125,
+        -0.1875,
+        0.15625
+      ]
+    },
+    "leg_l0_coxa": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.10938,
+        0.17188,
+        0.15625
+      ],
+      "blender_head_m": [
+        -0.10938,
+        -0.15625,
+        0.17188
+      ]
+    },
+    "leg_l0_femur": {
+      "parent": "leg_l0_coxa",
+      "godot_head_m": [
+        -0.10938,
+        0.17188,
+        0.15625
+      ],
+      "blender_head_m": [
+        -0.10938,
+        -0.15625,
+        0.17188
+      ]
+    },
+    "leg_l0_tibia": {
+      "parent": "leg_l0_femur",
+      "godot_head_m": [
+        -0.29389,
+        0.40625,
+        0.34732
+      ],
+      "blender_head_m": [
+        -0.29389,
+        -0.34732,
+        0.40625
+      ]
+    },
+    "leg_l1_coxa": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.125,
+        0.17188,
+        0.07812
+      ],
+      "blender_head_m": [
+        -0.125,
+        -0.07812,
+        0.17188
+      ]
+    },
+    "leg_l1_femur": {
+      "parent": "leg_l1_coxa",
+      "godot_head_m": [
+        -0.125,
+        0.17188,
+        0.07812
+      ],
+      "blender_head_m": [
+        -0.125,
+        -0.07812,
+        0.17188
+      ]
+    },
+    "leg_l1_tibia": {
+      "parent": "leg_l1_femur",
+      "godot_head_m": [
+        -0.38935,
+        0.42188,
+        0.15393
+      ],
+      "blender_head_m": [
+        -0.38935,
+        -0.15393,
+        0.42188
+      ]
+    },
+    "leg_l2_coxa": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.125,
+        0.17188,
+        0.0
+      ],
+      "blender_head_m": [
+        -0.125,
+        0.0,
+        0.17188
+      ]
+    },
+    "leg_l2_femur": {
+      "parent": "leg_l2_coxa",
+      "godot_head_m": [
+        -0.125,
+        0.17188,
+        0.0
+      ],
+      "blender_head_m": [
+        -0.125,
+        0.0,
+        0.17188
+      ]
+    },
+    "leg_l2_tibia": {
+      "parent": "leg_l2_femur",
+      "godot_head_m": [
+        -0.38935,
+        0.42188,
+        -0.0758
+      ],
+      "blender_head_m": [
+        -0.38935,
+        0.0758,
+        0.42188
+      ]
+    },
+    "leg_l3_coxa": {
+      "parent": "body",
+      "godot_head_m": [
+        -0.10938,
+        0.17188,
+        -0.07812
+      ],
+      "blender_head_m": [
+        -0.10938,
+        0.07812,
+        0.17188
+      ]
+    },
+    "leg_l3_femur": {
+      "parent": "leg_l3_coxa",
+      "godot_head_m": [
+        -0.10938,
+        0.17188,
+        -0.07812
+      ],
+      "blender_head_m": [
+        -0.10938,
+        0.07812,
+        0.17188
+      ]
+    },
+    "leg_l3_tibia": {
+      "parent": "leg_l3_femur",
+      "godot_head_m": [
+        -0.29757,
+        0.4125,
+        -0.28713
+      ],
+      "blender_head_m": [
+        -0.29757,
+        0.28713,
+        0.4125
+      ]
+    },
+    "leg_r0_coxa": {
+      "parent": "body",
+      "godot_head_m": [
+        0.10938,
+        0.17188,
+        0.15625
+      ],
+      "blender_head_m": [
+        0.10938,
+        -0.15625,
+        0.17188
+      ]
+    },
+    "leg_r0_femur": {
+      "parent": "leg_r0_coxa",
+      "godot_head_m": [
+        0.10938,
+        0.17188,
+        0.15625
+      ],
+      "blender_head_m": [
+        0.10938,
+        -0.15625,
+        0.17188
+      ]
+    },
+    "leg_r0_tibia": {
+      "parent": "leg_r0_femur",
+      "godot_head_m": [
+        0.29389,
+        0.40625,
+        0.34732
+      ],
+      "blender_head_m": [
+        0.29389,
+        -0.34732,
+        0.40625
+      ]
+    },
+    "leg_r1_coxa": {
+      "parent": "body",
+      "godot_head_m": [
+        0.125,
+        0.17188,
+        0.07812
+      ],
+      "blender_head_m": [
+        0.125,
+        -0.07812,
+        0.17188
+      ]
+    },
+    "leg_r1_femur": {
+      "parent": "leg_r1_coxa",
+      "godot_head_m": [
+        0.125,
+        0.17188,
+        0.07812
+      ],
+      "blender_head_m": [
+        0.125,
+        -0.07812,
+        0.17188
+      ]
+    },
+    "leg_r1_tibia": {
+      "parent": "leg_r1_femur",
+      "godot_head_m": [
+        0.38935,
+        0.42188,
+        0.15393
+      ],
+      "blender_head_m": [
+        0.38935,
+        -0.15393,
+        0.42188
+      ]
+    },
+    "leg_r2_coxa": {
+      "parent": "body",
+      "godot_head_m": [
+        0.125,
+        0.17188,
+        0.0
+      ],
+      "blender_head_m": [
+        0.125,
+        0.0,
+        0.17188
+      ]
+    },
+    "leg_r2_femur": {
+      "parent": "leg_r2_coxa",
+      "godot_head_m": [
+        0.125,
+        0.17188,
+        0.0
+      ],
+      "blender_head_m": [
+        0.125,
+        0.0,
+        0.17188
+      ]
+    },
+    "leg_r2_tibia": {
+      "parent": "leg_r2_femur",
+      "godot_head_m": [
+        0.38935,
+        0.42188,
+        -0.0758
+      ],
+      "blender_head_m": [
+        0.38935,
+        0.0758,
+        0.42188
+      ]
+    },
+    "leg_r3_coxa": {
+      "parent": "body",
+      "godot_head_m": [
+        0.10938,
+        0.17188,
+        -0.07812
+      ],
+      "blender_head_m": [
+        0.10938,
+        0.07812,
+        0.17188
+      ]
+    },
+    "leg_r3_femur": {
+      "parent": "leg_r3_coxa",
+      "godot_head_m": [
+        0.10938,
+        0.17188,
+        -0.07812
+      ],
+      "blender_head_m": [
+        0.10938,
+        0.07812,
+        0.17188
+      ]
+    },
+    "leg_r3_tibia": {
+      "parent": "leg_r3_femur",
+      "godot_head_m": [
+        0.29757,
+        0.4125,
+        -0.28713
+      ],
+      "blender_head_m": [
+        0.29757,
+        0.28713,
+        0.4125
+      ]
+    },
+    "ko_eyes": {
+      "parent": "body",
+      "godot_head_m": [
+        0.01562,
+        0.23438,
+        0.1875
+      ]
+    },
+    "eyelids": {
+      "parent": "body",
+      "godot_head_m": [
+        0.01562,
+        0.25,
+        0.1875
+      ]
+    }
+  },
+  "runtime_sockets": {
+    "fang_l": {
+      "bone": "fang_l",
+      "godot_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "vfx_anchor"
+    },
+    "fang_r": {
+      "bone": "fang_r",
+      "godot_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "vfx_anchor"
+    }
+  },
+  "wearable_skin_contract": {},
+  "certified_equip_categories": [],
+  "actions": {
+    "Idle_Stalk": {
+      "frames": 210,
+      "duration_sec": 7.0,
+      "grounded": true,
+      "loop": true,
+      "play_range": [
+        0,
+        209
+      ],
+      "events": {},
+      "elevation_mode": "ground"
+    },
+    "Walk_Tetrapod": {
+      "frames": 120,
+      "duration_sec": 4.0,
+      "grounded": true,
+      "loop": true,
+      "play_range": [
+        0,
+        119
+      ],
+      "events": {},
+      "elevation_mode": "ground"
+    },
+    "Attack_FangBite": {
+      "frames": 84,
+      "duration_sec": 2.8,
+      "grounded": true,
+      "loop": false,
+      "play_range": [
+        0,
+        83
+      ],
+      "events": {
+        "telegraph_hold": 24,
+        "emit_start": {
+          "frame": 31,
+          "socket": "mouth",
+          "fx": "venom"
+        },
+        "contact": 43,
+        "emit_stop": {
+          "frame": 50,
+          "socket": "mouth",
+          "fx": "venom"
+        },
+        "cancel_open": 65
+      },
+      "elevation_mode": "ground",
+      "playback_speed": 2.2
+    },
+    "Alert_Notice": {
+      "frames": 54,
+      "duration_sec": 1.8,
+      "grounded": true,
+      "loop": false,
+      "play_range": [
+        0,
+        53
+      ],
+      "events": {},
+      "elevation_mode": "ground",
+      "playback_speed": 2.6
+    },
+    "Eat_Forage": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 2.359,
+      "loop_seam_deg": 0.0,
+      "max_loc_jump_cm": 1.007,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {},
+      "elevation_mode": "ground"
+    },
+    "Death_Curl": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "events": {},
+      "elevation_mode": "ground"
+    },
+    "Search_Idle": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 1.084,
+      "loop_seam_deg": 0.012,
+      "max_loc_jump_cm": 0.055,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": true,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {},
+      "elevation_mode": "ground",
+      "loop_closed_frame": 91
+    },
+    "Threat_Display": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 1.654,
+      "loop_seam_deg": 0.0,
+      "max_loc_jump_cm": 0.734,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {},
+      "elevation_mode": "ground"
+    },
+    "Spawn_Emerge": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 1.386,
+      "loop_seam_deg": 0.0,
+      "max_loc_jump_cm": 0.343,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {},
+      "elevation_mode": "ground"
+    },
+    "Rest_Lie": {
+      "frames": 90,
+      "duration_sec": 3.0,
+      "grounded": true,
+      "qa_passed": true,
+      "max_ang_accel_deg": 1.463,
+      "loop_seam_deg": 0.0,
+      "max_loc_jump_cm": 0.64,
+      "prop_clip_frames": 0,
+      "self_clip_frames": 0,
+      "notes": [],
+      "loop": false,
+      "play_range": [
+        0,
+        89
+      ],
+      "start_phases": [],
+      "events": {
+        "hold_in": 30,
+        "hold_out": 62
+      },
+      "elevation_mode": "ground"
+    }
+  },
+  "frame_index": "0-based baked pose index i == Blender frame i + 1 == Godot clip time i / fps",
+  "vfx_sockets": {
+    "mouth": {
+      "bone": "body",
+      "godot_position": [
+        0.01562,
+        -0.29688,
+        -0.15625
+      ],
+      "godot_quat_xyzw": [
+        0.70711,
+        0.0,
+        0.0,
+        0.70711
+      ],
+      "kind": "vfx_socket"
+    }
+  },
+  "derived_from": {
+    "path": "client/assets/v1/actors/mon_cave_spider_v2_anim.glb",
+    "sha256": "c07a42a209e6dc0a60492cadfda7b36d7a658242219f44231ee2d51c74928440",
+    "redrawn": [
+      "Idle_Stalk",
+      "Walk_Tetrapod",
+      "Alert_Notice",
+      "Attack_FangBite",
+      "Death_Curl"
+    ]
+  }
+}

@@ -8,12 +8,12 @@ extends Node3D
 const DUST := Color("c9a479")
 ## v1 FLASH_TIME is the white body flash after a connecting hit.
 const FLASH_SECONDS := 0.12
-## Spark tints: a wound burns warm, armour that turns a blow throws cold steel.
+## Spark tints: a wound burns warm, armour that turns a blow throws cold steel. A blow that comes
+## through in part looks as far from one to the other as the share of it that did.
 const LOOKS := {
-	"hurt": {"tint": Color("ffcf6b"), "sparks": 5, "light": [0.96, 1.6, 0.13], "flash": Color(1, 1, 1, 0.7), "flash_scale": 1.0, "spread": 0.9, "speed": 2.4},
-	"partial": {"tint": Color("ffe2a8"), "sparks": 5, "light": [0.8, 1.45, 0.12], "flash": Color(1, 1, 1, 0.42), "flash_scale": 0.8, "spread": 0.7, "speed": 2.2},
-	"deflect": {"tint": Color("bfe6ff"), "sparks": 7, "light": [0.7, 1.35, 0.11], "flash": Color(0.66, 0.86, 1, 0.32), "flash_scale": 0.7, "spread": 0.45, "speed": 3.4},
-	"kill": {"tint": Color("ffcf6b"), "sparks": 12, "light": [2.0, 2.4, 0.21], "flash": Color(1, 1, 1, 0.9), "flash_scale": 1.8, "spread": 1.2, "speed": 2.8},
+	"hurt": {"tint": Color("ffcf6b"), "sparks": 5, "light": [0.96, 1.6, 0.13], "flash": Color(1, 1, 1, 0.7), "flash_scale": 1.0, "spread": 0.9, "speed": 2.4, "back": 1.0},
+	"deflect": {"tint": Color("bfe6ff"), "sparks": 7, "light": [0.7, 1.35, 0.11], "flash": Color(0.66, 0.86, 1, 0.32), "flash_scale": 0.7, "spread": 0.45, "speed": 3.4, "back": 0.4},
+	"kill": {"tint": Color("ffcf6b"), "sparks": 12, "light": [2.0, 2.4, 0.21], "flash": Color(1, 1, 1, 0.9), "flash_scale": 1.8, "spread": 1.2, "speed": 2.8, "back": 1.0},
 }
 const GRAVITY := 7.5
 const SPARK_SECONDS := 0.32
@@ -51,13 +51,14 @@ func _unflash(id: int) -> void:
 
 
 ## Sparks and a short light at the contact point, plus a body flash on `body`.
-## `direction` points from the striker toward the struck body.
-func impact(kind: String, at: Vector3, direction: Vector3, tick: float, id: int, body: Node3D) -> void:
-	var look: Dictionary = LOOKS[kind]
+## `direction` points from the striker toward the struck body, and `share` of the blow, from 0 to
+## 1, came through to it.
+func impact(killed: bool, share: float, at: Vector3, direction: Vector3, tick: float, id: int, body: Node3D) -> void:
+	var look := look_of(killed, share)
 	var flat := Vector3(direction.x, 0, direction.z)
 	flat = flat.normalized() if flat.length_squared() > 0.0001 else Vector3.BACK
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([int(tick), id, kind])
+	rng.seed = hash([int(tick), id, killed, share])
 	for i in look.sparks:
 		var spark := MeshInstance3D.new()
 		var mesh := BoxMesh.new()
@@ -68,7 +69,7 @@ func impact(kind: String, at: Vector3, direction: Vector3, tick: float, id: int,
 		spark.position = at
 		# Deflected sparks glance off sideways; wounds spray back past the body.
 		var side := flat.cross(Vector3.UP) * rng.randf_range(-1, 1)
-		var throw: Vector3 = (flat * (0.4 if kind == "deflect" else 1.0) + side * look.spread * 2.0 + Vector3.UP * rng.randf_range(0.5, 1.3)).normalized()
+		var throw: Vector3 = (flat * look.back + side * look.spread * 2.0 + Vector3.UP * rng.randf_range(0.5, 1.3)).normalized()
 		_effects.append({"node": spark, "kind": "spark", "tick": tick, "from": at,
 			"velocity": throw * look.speed * rng.randf_range(0.7, 1.2), "seconds": SPARK_SECONDS * rng.randf_range(0.8, 1.2)})
 	var light := OmniLight3D.new()
@@ -79,6 +80,21 @@ func impact(kind: String, at: Vector3, direction: Vector3, tick: float, id: int,
 	_effects.append({"node": light, "kind": "light", "tick": tick, "energy": look.light[0], "seconds": look.light[2]})
 	if body:
 		_flashes[id] = {"root": body, "tick": tick, "color": look.flash, "seconds": FLASH_SECONDS * look.flash_scale}
+
+
+static func look_of(killed: bool, share: float) -> Dictionary:
+	if killed:
+		return LOOKS.kill
+	var look := {}
+	for part: String in LOOKS.hurt:
+		var turned: Variant = LOOKS.deflect[part]
+		var felt: Variant = LOOKS.hurt[part]
+		if felt is Array:
+			look[part] = range(felt.size()).map(func(i: int) -> float: return lerpf(turned[i], felt[i], share))
+		else:
+			look[part] = lerp(turned, felt, share)
+	look.sparks = roundi(lerpf(LOOKS.deflect.sparks, LOOKS.hurt.sparks, share))
+	return look
 
 
 ## The dust of a body that reaches `breadth` to a side, landing at `at`.

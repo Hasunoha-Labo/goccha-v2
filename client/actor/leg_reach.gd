@@ -52,11 +52,11 @@ static func knees(skeleton: Skeleton3D, legs: Array[PackedInt32Array], up: Vecto
 
 
 ## Bends `legs` to their `feet` and has `raise` bring the body up for knees that come nearer to the
-## ground than `clear`, or than they `stood` before the body gave way.
-static func stand(pose: RefCounted, skeleton: Skeleton3D, legs: Array[PackedInt32Array], feet: Array[Transform3D], ahead: Vector3, up: Vector3, stood: PackedFloat32Array, clear: float, raise: Callable) -> void:
+## ground than `clear`, or than they `stood` before the body gave way. `ahead_of` as in `bend`.
+static func stand(pose: RefCounted, skeleton: Skeleton3D, legs: Array[PackedInt32Array], feet: Array[Transform3D], ahead: Vector3, up: Vector3, stood: PackedFloat32Array, clear: float, raise: Callable, ahead_of := -INF) -> void:
 	for attempt in PASSES:
 		for i in legs.size():
-			bend(pose, skeleton, legs[i], feet[i], ahead)
+			bend(pose, skeleton, legs[i], feet[i], ahead, ahead_of)
 		var now := knees(skeleton, legs, up)
 		var short := 0.0
 		for i in legs.size():
@@ -65,16 +65,26 @@ static func stand(pose: RefCounted, skeleton: Skeleton3D, legs: Array[PackedInt3
 			return
 		raise.call(up * short)
 	for i in legs.size():
-		bend(pose, skeleton, legs[i], feet[i], ahead)
+		bend(pose, skeleton, legs[i], feet[i], ahead, ahead_of)
 
 
 static func _side(slant: float, other: float) -> float:
 	return sqrt(maxf(slant * slant - other * other, 0.0))
 
 
+## Swings a leg as it is towards `foot`, so that its knee stays on the side of it that it was on however
+## far the end has to go: bend() tells that side by where the knee is.
+static func swing(pose: RefCounted, skeleton: Skeleton3D, leg: PackedInt32Array, foot: Vector3) -> void:
+	pose.remember_pre_layer(leg[0])
+	var hip := skeleton.get_bone_global_pose(leg[0]).origin
+	_turn(skeleton, leg[0], skeleton.get_bone_global_pose(leg[2]).origin - hip, foot - hip)
+
+
 ## `foot` is where the end goes, or as near as it reaches, and `ahead` the way the knee points
-## when the leg is all but straight and does not tell; both in the skeleton's frame.
-static func bend(pose: RefCounted, skeleton: Skeleton3D, leg: PackedInt32Array, foot: Transform3D, ahead: Vector3) -> void:
+## when the leg is all but straight and does not tell; both in the skeleton's frame. A knee less than
+## `ahead_of` before the line from hip to foot is brought KNEE before it, so that it does not flip
+## backward when the hip goes past it: 0.0 for only a knee behind the line, KNEE for any nearer.
+static func bend(pose: RefCounted, skeleton: Skeleton3D, leg: PackedInt32Array, foot: Transform3D, ahead: Vector3, ahead_of := -INF) -> void:
 	for bone in leg:
 		pose.remember_pre_layer(bone)
 	var hip := skeleton.get_bone_global_pose(leg[0]).origin
@@ -83,8 +93,13 @@ static func bend(pose: RefCounted, skeleton: Skeleton3D, leg: PackedInt32Array, 
 	var shin := knee.distance_to(skeleton.get_bone_global_pose(leg[2]).origin)
 	var way := (foot.origin - hip).normalized()
 	var span := clampf(hip.distance_to(foot.origin), absf(thigh - shin) + 0.001, thigh + shin - 0.0005)
+	var want := ahead.slide(way)
 	var side := (knee - hip).slide(way)
-	side += ahead.slide(way) * maxf(KNEE - side.length(), 0.0)
+	var dir := want.normalized()
+	if side.dot(dir) < ahead_of and want.length_squared() > 0.000001:
+		side += dir * (KNEE - side.dot(dir))
+	else:
+		side += want * maxf(KNEE - side.length(), 0.0)
 	var along := (thigh * thigh + span * span - shin * shin) / (2.0 * span)
 	var bent := way * along + side.normalized() * sqrt(maxf(thigh * thigh - along * along, 0.0))
 	_turn(skeleton, leg[0], knee - hip, bent)

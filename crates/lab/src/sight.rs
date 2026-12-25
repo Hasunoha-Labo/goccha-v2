@@ -1,7 +1,9 @@
 //! All a bot ever receives. `World` and the setup of a run stay with the
 //! runner, so a bot has no path to a value the traveller cannot see.
 use crate::play::{Ask, Seen};
-use goccha_sim::explore::{GearStats, MoveIntent, ObservedId, Phase, Pos, Query, Tell};
+use goccha_sim::explore::{
+    GearStats, MoveIntent, ObservedId, Phase, Pos, Query, Tell, UNITS_PER_TILE,
+};
 use std::collections::VecDeque;
 
 /// The opponent as it looked one reaction time ago.
@@ -37,7 +39,7 @@ impl Sight {
         matches!(self.phase, Phase::Windup | Phase::Strike)
     }
 
-    /// The reach on the card of the weapon in hand.
+    /// The reach on the card of the weapon in hand, or about that of an arm without one.
     pub fn reach(&self) -> i32 {
         self.reach
     }
@@ -65,13 +67,14 @@ fn reach(seen: &Seen) -> i32 {
             Some(GearStats::Weapon { reach, .. }) => Some(reach),
             _ => None,
         })
-        .expect("the runner equips a known weapon first")
+        .unwrap_or(UNITS_PER_TILE)
 }
 
 /// Turns the client's observations into sights that arrive `reaction` ticks late.
 pub(crate) struct Eyes {
     reaction: usize,
     seen: VecDeque<Option<Foe>>,
+    last: Option<Foe>,
 }
 
 impl Eyes {
@@ -79,6 +82,7 @@ impl Eyes {
         Self {
             reaction: reaction as usize,
             seen: VecDeque::new(),
+            last: None,
         }
     }
 
@@ -93,11 +97,19 @@ impl Eyes {
             .iter()
             .find(|c| c.observed_id != 0 && c.phase != Phase::Fallen);
         let handle = foe.and_then(|c| c.observed_id.try_into().ok().map(ObservedId));
-        self.seen.push_back(foe.map(|c| Foe {
+        // One lost round a corner is looked for where it was last seen.
+        let lost = || {
+            let fell = rows.iter().any(|c| c.observed_id != 0);
+            let last = self.last.clone().filter(|_| !fell)?;
+            Some(Foe { tell: None, ..last })
+        };
+        let now = foe.map(|c| Foe {
             position: c.position,
-            facing: c.facing,
+            facing: c.aim.unwrap_or(c.facing),
             tell: c.tell,
-        }));
+        });
+        self.last = now.or_else(lost);
+        self.seen.push_back(self.last.clone());
         let late = if self.seen.len() > self.reaction {
             self.seen.pop_front().flatten()
         } else {

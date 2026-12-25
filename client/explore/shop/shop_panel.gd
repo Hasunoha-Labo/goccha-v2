@@ -81,6 +81,7 @@ var _do: Button
 func _init(world_port: RefCounted, trade: Visit, table: Taking = Taking.read()) -> void:
 	super(world_port, table)
 	name = "ShopPanel"
+	passing = Actions.BESIDE + Actions.HOTBAR + [&"item_rotate"]
 	visit = trade
 
 
@@ -704,14 +705,11 @@ func _release() -> void:
 
 
 ## R は亡骸の窓だけのキー。Esc は、選びかけの交換から順に閉じる。
-func _key(event: InputEventKey) -> bool:
-	if event.physical_keycode == KEY_R:
-		return false
-	if event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE and _bartering \
-			and _pinned_id == 0 and not event.alt_pressed and not event.is_command_or_control_pressed():
+func use(given: Array) -> bool:
+	if visible and not resting and _bartering and _pinned_id == 0 and &"ui_cancel" in given:
 		_leave_barter()
 		return true
-	return super(event)
+	return super(given.filter(func(action: StringName) -> bool: return action != &"loot_take_all"))
 
 
 ## R も「全部取る」も無い。

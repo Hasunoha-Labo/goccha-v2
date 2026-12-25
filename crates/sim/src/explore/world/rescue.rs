@@ -111,25 +111,25 @@ impl World {
     }
 
     /// Before the door of the town's chapel, looking out of it. Where a creature
-    /// would come for someone there, or a tile further, it is before the nearest
-    /// door of the town that none guards. A territory is where a creature was
+    /// would see someone there from its post, or a tile further, it is before the
+    /// nearest door of the town that none watches. A post is where a creature was
     /// placed, alive or not, so the place tells nothing about it.
     fn refuge(&self) -> Option<Refuge> {
         let area = &self.area;
         let chapel = residents::doors(area)
             .filter(|&(role, ..)| role == BuildingRole::Chapel)
             .min_by_key(|&(_, cell, _)| cell)?;
-        let territories: Vec<_> = self
+        let watches: Vec<_> = self
             .individuals
-            .fighters()
+            .driven()
             .into_iter()
-            .filter(|&id| self.individuals.plane(id) == Plane::default())
-            .filter_map(|id| self.individuals.fighter(id)?.territory())
+            .filter(|&(id, _)| self.individuals.plane(id) == Plane::default())
+            .filter_map(|(_, drive)| drive.watch())
             .collect();
         let safe = |cell: Cell| {
-            let hunted =
+            let watched =
                 |&(home, sight): &(Pos, i32)| within(home, cell.center(), sight + UNITS_PER_TILE);
-            !territories.iter().any(hunted)
+            !watches.iter().any(watched)
         };
         let (building, cell, (dx, dy)) = residents::doors(area)
             .filter(|&(_, cell, _)| safe(cell))
@@ -182,7 +182,7 @@ impl World {
             left: self.left_behind(content, fell),
             paid_money: self.thanks(content),
             minutes: content.rescue().asleep_minutes.get(),
-            journeyed: fell / time::TICKS_PER_GAME_MINUTE,
+            journeyed: (fell - self.arrived) / time::TICKS_PER_GAME_MINUTE,
         })
     }
 
@@ -247,7 +247,8 @@ impl World {
             .revive(rules.waking.hp_permille.get(), wake);
         self.recover(actor, &rules.waking);
         let (_, motion, knowledge) = self.individuals.character_mut(actor);
-        motion.facing = facing;
+        motion.face(facing);
+        motion.crouched = false;
         knowledge.perceive(&self.area, at.cell(), wake);
         self.clock.start_tick();
         self.refresh_objects();

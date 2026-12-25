@@ -1,6 +1,58 @@
-//! Whether a blow lands: one rule for everybody, from the shape of the attack and the size of the
-//! body it is meant for.
+//! What a blow is: one rule for everybody. Whether it lands comes from the shape of the attack and
+//! the size of the body it is meant for, and all of it is settled before any of it takes effect.
 use super::*;
+
+/// A blow at the end of its windup, as the world stood before it: nothing it does, wearing out the
+/// weapon it was struck with included, changes what it was.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Blow {
+    /// The look of the weapon in the hand, empty for a bare or broken one.
+    pub(super) weapon: String,
+    /// None where it met nobody.
+    pub(super) harm: Option<Harm>,
+    /// What it does to the armor it met. None where there was none that kept anything off.
+    pub(super) plate: Option<Scar>,
+}
+
+/// A blow on its way from one to another.
+#[derive(Debug)]
+pub(super) struct Due {
+    pub(super) blow: Blow,
+    pub(super) id: PersistentId,
+    pub(super) target: PersistentId,
+}
+
+impl World {
+    /// The committed blow of `id` as it comes down on `target`.
+    pub(super) fn blow(&self, id: PersistentId, target: PersistentId) -> Blow {
+        let f = self.individuals.fighter(id).unwrap();
+        let swing = f.swing.expect("an accepted windup commits its blow");
+        let shape = self.shape(id, swing, target);
+        let lands = self.visible_id(id, target).is_some()
+            && self.visible_id(target, id).is_some()
+            && shape.lands(self.position(id), f.aim, self.position(target))
+            && self.individuals.fighter(target).is_some_and(|t| t.alive());
+        let weapon = self.individuals.equipment(id).weapon;
+        if !lands {
+            return Blow {
+                weapon,
+                harm: None,
+                plate: None,
+            };
+        }
+        // What is worn on the body and then the body.
+        let law = self.individuals.fighter(target).unwrap().law;
+        let plate = self.individuals.equipment(target).plate;
+        let body = law.layers.iter().copied();
+        let layers: Vec<_> = plate.into_iter().chain(body).collect();
+        let harm = swing.striker.on(&layers);
+        Blow {
+            weapon,
+            plate: plate.map(|_| harm.worn[0]),
+            harm: Some(harm),
+        }
+    }
+}
 
 /// The ground an attack covers, middle to middle, as a definition gives it: for a target as wide
 /// as [`BODY_RADIUS_UNITS`].

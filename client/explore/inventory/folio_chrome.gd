@@ -1,8 +1,8 @@
 extends RefCounted
 ## 革手帳ウィンドウの共通外装と部品工場。鞍革外枠（folio_frame）、中央彫り込み背溝、
 ## 枠外突き出しタブ（アイコン＋四角キーキャップ）、縫い目の掴み、閉じるボタン、荷重の足。
-## v1 src/view/folio_chrome.gd（ba6af630）を移した。v2 で開ける頁は鞄だけなので、
-## タブは鞄の 1 枚だけを置く（状態・パーク・工作・戦技の頁が入るまで架空のタブは出さない）。
+## v1 src/view/folio_chrome.gd（ba6af630）を移した。タブは v2 で開ける頁だけを置く
+## （パーク・工作・戦技の頁が入るまで架空のタブは出さない）。
 
 const UiStyle := preload("res://explore/ui/ui_style.gd")
 const Wave2Widgets := preload("res://explore/ui/wave2_widgets.gd")
@@ -10,7 +10,8 @@ const VoxelGauge := preload("res://explore/ui/ui_voxel_gauge.gd")
 const EncumbranceView := preload("res://explore/ui/encumbrance_view.gd")
 const SelfVitals := preload("res://explore/ui/self_vitals.gd")
 const Items := preload("item_text.gd")
-const PickupHud := preload("res://explore/pickup_hud.gd")
+const Actions := preload("res://explore/ui/actions.gd")
+const KeyNames := preload("res://explore/ui/key_names.gd")
 
 const FOLIO_PAD_X := 22
 const FOLIO_PAD_TOP := 20
@@ -24,7 +25,11 @@ const TEXT := Color("f0e2c8")
 const TEXT_DIM := Color("bfa88e")
 const TEXT_HI := Color("fff8e2")
 
-const BAG_PICTURE := preload("res://assets/v2/ui/bag.png")
+## 頁の名前 → 絵と、開くキーの動作。並びはタブの並び。
+const TABS := {
+	"bag": [preload("res://assets/v2/ui/bag.png"), &"bag"],
+	"stats": [preload("res://assets/v2/ui/person.png"), &"stats"],
+}
 
 
 class Spine:
@@ -109,8 +114,8 @@ static func style_toggle(btn: Button, on: bool) -> void:
 	Wave2Widgets.style_text_tab(btn, on)
 
 
-## 天帯。鞄の絵のタブ・掴み・閉じるボタンを並べる。
-static func build_tabs(on_close: Callable) -> Dictionary:
+## 天帯。頁のタブ・掴み・閉じるボタンを並べる。どのタブも、絵と開くキーだけの同じ形。
+static func build_tabs(on_page: Callable, on_close: Callable) -> Dictionary:
 	var rail := PanelContainer.new()
 	rail.name = "TabRail"
 	rail.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -126,32 +131,61 @@ static func build_tabs(on_close: Callable) -> Dictionary:
 	row.add_theme_constant_override("separation", 2)
 	rail.add_child(row)
 
-	var tab := Panel.new()
-	tab.name = "BagTab"
-	tab.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tabs := {}
+	for page: String in TABS:
+		tabs[page] = _tab(page, on_page.bind(page))
+		row.add_child(tabs[page])
+
+	var grip := StitchGrip.new()
+	row.add_child(grip)
+
+	# 初めのキーは、開いている頁のもの（show_tab）。
+	var closes: Array[StringName] = [&"bag", &"ui_cancel"]
+	var close_btn := Wave2Widgets.voxel_close_button(on_close, Vector2(24.0, 26.0), closes)
+	close_btn.focus_mode = Control.FOCUS_NONE
+	row.add_child(close_btn)
+	return {"root": rail, "tabs": tabs, "grip": grip, "close_button": close_btn, "closes": closes}
+
+
+static func _tab(page: String, on_press: Callable) -> Button:
+	var tab := UiStyle.button("", on_press, Actions.called(TABS[page][1]))
+	tab.name = "%sTab" % page.capitalize()
+	tab.focus_mode = Control.FOCUS_NONE
 	tab.custom_minimum_size = Vector2(TAB_WIDTH, HEADER_HEIGHT - 1.0)
-	tab.add_theme_stylebox_override("panel", Wave2Widgets.frame_box("t2_tab_on"))
 	var inner := HBoxContainer.new()
+	inner.name = "Face"
 	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inner.alignment = BoxContainer.ALIGNMENT_CENTER
 	inner.add_theme_constant_override("separation", 4)
 	UiStyle.fill_parent(inner, 2.0)
 	tab.add_child(inner)
 	var picture := TextureRect.new()
-	picture.texture = BAG_PICTURE
+	picture.texture = TABS[page][0]
 	picture.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inner.add_child(picture)
-	inner.add_child(Wave2Widgets.key_mark(PickupHud.bag_key_text(), TEXT_HI))
-	row.add_child(tab)
+	var mark := Wave2Widgets.key_mark(TABS[page][1], TEXT_HI)
+	inner.add_child(mark)
+	var fit := func() -> void:
+		tab.custom_minimum_size.x = maxf(TAB_WIDTH, inner.get_combined_minimum_size().x + 8.0)
+	UiStyle.wire(inner.ready, fit)
+	mark.minimum_size_changed.connect(func() -> void:
+		if inner.is_node_ready():
+			fit.call())
+	return tab
 
-	var grip := StitchGrip.new()
-	row.add_child(grip)
 
-	var close_btn := Wave2Widgets.voxel_close_button(on_close, Vector2(24.0, 26.0), "閉じる（%s・Esc）" % PickupHud.bag_key_text())
-	close_btn.focus_mode = Control.FOCUS_NONE
-	row.add_child(close_btn)
-	return {"root": rail, "grip": grip, "close_button": close_btn}
+## 開いている頁のタブだけを前に出す。
+static func show_tab(tabs: Dictionary, open_page: String) -> void:
+	tabs.closes[0] = TABS[open_page][1]
+	KeyNames.rewrite(tabs.close_button)
+	for page: String in tabs.tabs:
+		var tab: Button = tabs.tabs[page]
+		var on := page == open_page
+		for state: String in ["normal", "hover", "pressed"]:
+			var look := "on" if on or state == "pressed" else "hover" if state == "hover" else "off"
+			tab.add_theme_stylebox_override(state, Wave2Widgets.frame_box("t2_tab_" + look))
+		tab.get_node("Face").modulate = Color.WHITE if on else Color(0.72, 0.72, 0.72)
 
 
 ## 荷重の足（アイコン・ボクセルゲージ・数値）。v1 _build_weight_footer。

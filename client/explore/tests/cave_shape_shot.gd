@@ -2,9 +2,10 @@ extends SceneTree
 ## Holds the walls the shaders really draw below ground against drawn_cave.gd, which the
 ## headless tests and, through them, the pointer rest on. Both are drawn flat white on black
 ## from the same view, and the pixels that differ are counted: walls that stand and feet of
-## those that do not, at five turns of the camera and in both shapes. Through
+## those that do not, at five turns of the camera and in every shape. Through
 ## tools/offscreen/run.sh.
 ## After `--`, --whole reads every wall at its full height instead: the count must then fail.
+## just pixels:
 
 const Driver := preload("res://explore/tests/driver.gd")
 const Below := preload("res://explore/tests/below_world.gd")
@@ -19,7 +20,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var worst := 0.0
-	for place: String in ["abandoned_mine", "watchtower"]:
+	for place: String in ["abandoned_mine", "rock_cave", "watchtower"]:
 		var drive := Driver.new(self, Below.hall(place))
 		for i in 30:
 			drive.frame()

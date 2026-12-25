@@ -4,7 +4,7 @@ extends MeshInstance3D
 ## from a cairn and the memory overlay tells a last sighting from one in view; no text is drawn.
 
 const Blocks := preload("res://explore/v1_look/blocks.gd")
-## The roles drawn; a site in view with any other role is not drawn.
+## The roles drawn; a site with any other role is not drawn.
 const ROLES := ["camp", "cairn"]
 static var _models := {}
 

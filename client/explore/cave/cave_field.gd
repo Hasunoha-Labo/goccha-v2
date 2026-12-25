@@ -5,8 +5,9 @@ extends RefCounted
 ##
 ## Walls are low by two rules. Those with known floor right behind them as the camera sees it go
 ## all the way down wherever anyone stands (v1 zone_terrain_chunk_3d.gd is_wall_cut). Those on the
-## camera's side of a body go down as far as the body is near. So walking changes only walls near
-## a body, by as much as it walked; turning the view changes the others.
+## camera's side of a body go down as far as the body is near, and all of them up to the eye where
+## that is as near as in a talk. So walking changes only walls near a body, by as much as it walked;
+## turning the view changes the others.
 
 const Look := preload("res://explore/cave/cave_look.gd")
 const SeeThrough := preload("res://explore/see_through/see_through.gd")
@@ -24,9 +25,15 @@ var texture: ImageTexture
 var uploads := 0
 var turns := 0
 
+## Walls of which something else stands in the place: cave.gd furnish().
+var furnished: Dictionary[Vector2i, bool] = {}
+
+var _water: Dictionary[Vector2i, bool] = {}
 var _image: Image
 var _pixels := PackedByteArray()
 var _kinds := PackedByteArray()
+## Walls that were seen to be about to give way.
+var _cracked: Dictionary[Vector2i, bool] = {}
 var _sight := PackedByteArray()
 var _lit := PackedFloat32Array()
 ## Cells on their way to another light: [from, to, seconds so far].
@@ -46,6 +53,8 @@ var _enclosed: Dictionary[Vector2i, bool] = {}
 var _toward := Vector2i.ZERO
 var _near_side := Vector2i.ONE
 var _bodies: Array[Vector2] = []
+## Look.NEAR_AHEAD, or as far as the eye where that is near: then no wall between it and a body stands.
+var _ahead := Look.NEAR_AHEAD
 ## How far bodies want the wall in a cell gone, where at all.
 var _near: Dictionary[Vector2i, float] = {}
 var _settled := false
@@ -95,12 +104,17 @@ func gone(cell: Vector2i) -> float:
 	return _gone[cell.y * size.x + cell.x] if is_wall(cell) else 0.0
 
 
+## Whether the wall in `cell` was seen to be about to give way.
+func is_cracked(cell: Vector2i) -> bool:
+	return _cracked.has(cell)
+
+
 func _has(cell: Vector2i) -> bool:
 	return cell.x >= 0 and cell.y >= 0 and cell.x < size.x and cell.y < size.y
 
 
-## Takes perceived land, {cell: {ground, visible}}. Returns the cells where something else
-## stands than before.
+## Takes perceived land, {cell: {ground, feature, visible, cracked}}, the last where it is so.
+## Returns the cells where something else stands than before.
 func learn(changed: Dictionary) -> Dictionary[Vector2i, bool]:
 	var other: Dictionary[Vector2i, bool] = {}
 	var told: Array[Vector2i] = []
@@ -108,10 +122,19 @@ func learn(changed: Dictionary) -> Dictionary[Vector2i, bool]:
 		if not _has(cell):
 			continue
 		var i := cell.y * size.x + cell.x
-		var now := ROCK if changed[cell].ground == "rock" else OPEN
+		# A pillar fills its cell as rock does.
+		var solid: bool = changed[cell].ground == "rock" or changed[cell].get("feature", "") == "pillar"
+		var now := ROCK if solid else OPEN
 		var seen: bool = changed[cell].visible
-		if _kinds[i] != now:
+		var cracked: bool = changed[cell].get("cracked", false)
+		if _kinds[i] != now or is_cracked(cell) != cracked:
 			_kinds[i] = now
+			_water.erase(cell)
+			if changed[cell].ground == "water":
+				_water[cell] = true
+			_cracked.erase(cell)
+			if cracked:
+				_cracked[cell] = true
 			_enclosed.erase(cell)
 			other[cell] = true
 		elif bool(_sight[i]) == seen:
@@ -144,7 +167,8 @@ func learn(changed: Dictionary) -> Dictionary[Vector2i, bool]:
 ## it: rock beside seen floor is seen. Sight never reaches such rock, and a black slot would stand
 ## among lit walls, so it is drawn as rock. That is told from what was seen alone; what the cell
 ## holds is never asked. The simulation's floors have no such cell that is open
-## (enclosed_rock_test.gd); of those with rock on two sides that meet, some are.
+## (enclosed_rock_test.gd), but for a few in the crypts, which turn out open once seen; of those
+## with rock on two sides that meet, many are.
 func _is_enclosed(cell: Vector2i) -> bool:
 	return _has(cell) and kind(cell) == UNSEEN \
 			and BESIDE.filter(func(side: Vector2i) -> bool: return is_wall(cell + side)).size() >= 3 \
@@ -233,8 +257,10 @@ func _face(yaw: float, bodies: Array[Vector2]) -> void:
 	var near_side := Vector2i(_near_way(lean.x, _near_side.x), _near_way(lean.y, _near_side.y))
 	var turned := toward != _toward
 	_toward = toward
-	if near_side != _near_side or bodies != _bodies:
+	var ahead := SeeThrough.NEAR.lerp(Look.NEAR_AHEAD, SeeThrough.rest / SeeThrough.REST)
+	if near_side != _near_side or bodies != _bodies or ahead != _ahead:
 		_near_side = near_side
+		_ahead = ahead
 		_bodies = bodies.duplicate()
 		var was := _near
 		_near = {}
@@ -255,11 +281,11 @@ func _face(yaw: float, bodies: Array[Vector2]) -> void:
 func _clear_about(body: Vector2) -> void:
 	var own := Vector2i(body.floor())
 	var from := (Vector2(own) + Vector2(0.5, 0.5) - body) * Vector2(_near_side)
-	for y in range(-ceili(Look.NEAR_BEHIND.y), ceili(Look.NEAR_AHEAD.y + 0.5)):
+	for y in range(-ceili(Look.NEAR_BEHIND.y), ceili(_ahead.y + 0.5)):
 		var down := _nearness(from.y + y)
 		if down == 0.0:
 			continue
-		for x in range(-ceili(Look.NEAR_BEHIND.y), ceili(Look.NEAR_AHEAD.y + 0.5)):
+		for x in range(-ceili(Look.NEAR_BEHIND.y), ceili(_ahead.y + 0.5)):
 			var share := down * _nearness(from.x + x)
 			var cell := own + Vector2i(x, y) * _near_side
 			if share >= SeeThrough.EASED and share > _near.get(cell, 0.0) and _has(cell):
@@ -267,8 +293,8 @@ func _clear_about(body: Vector2) -> void:
 
 
 ## How far a wall is to go for a body `ahead` of which its middle lies on one axis, 0 to 1.
-static func _nearness(ahead: float) -> float:
-	return 1.0 - smoothstep(Look.NEAR_AHEAD.x, Look.NEAR_AHEAD.y, ahead) if ahead > 0.0 \
+func _nearness(ahead: float) -> float:
+	return 1.0 - smoothstep(_ahead.x, _ahead.y, ahead) if ahead > 0.0 \
 			else 1.0 - smoothstep(Look.NEAR_BEHIND.x, Look.NEAR_BEHIND.y, -ahead)
 
 
@@ -321,7 +347,7 @@ func _paint(cell: Vector2i) -> void:
 	var wall := is_wall(cell)
 	var light := roundi(_lit[i] * 255.0)
 	var upper := roundi(_gone[i] * 255.0) if wall else 0
-	var known := 0 if _kinds[i] == UNSEEN else 255
+	var known := 0 if _kinds[i] == UNSEEN else 254 if _water.has(cell) else 255
 	if _pixels[i * 4] != light or _pixels[i * 4 + 3] != known:
 		_pixels[i * 4] = light
 		_pixels[i * 4 + 3] = known

@@ -182,7 +182,7 @@ fn candidate(input: &RegionInput, seed: u64) -> Result<Area, RegionError> {
         p.connect(p.edge(edge), Ground::Road);
     }
     if let Some(c) = bank {
-        p.connect(offset(c, p.axis, T::LOT_PITCH * 2, 0), Ground::Road);
+        p.connect(offset(c, p.axis, T::BANK_GAP * 2, 0), Ground::Road);
     }
     if ore {
         p.mine(ridge)?;

@@ -5,11 +5,10 @@ extends RefCounted
 
 const UiStyle := preload("res://explore/ui/ui_style.gd")
 const UiVoxelGauge := preload("res://explore/ui/ui_voxel_gauge.gd")
+const KeyNames := preload("res://explore/ui/key_names.gd")
 
-const CELL_SIZE := Vector2(52, 55)
 const MAT_CELL_SIZE := Vector2(52, 52)
 const PAPER_INK := Color("3a2a1c")
-const PAPER_DIM := Color("6d5740")
 const DARK_INK := Color("3d2606")
 const STONE_INK := Color("3a3026")
 const KEYCAP_INK := Color("3d3328")
@@ -101,15 +100,6 @@ const DEFAULT_PADS := {
 	"t2_tab_off": Vector4i(6, 2, 6, 2),
 }
 
-const STAT_TINTS := {
-	"str": Color("d66848"),
-	"dex": Color("70c4a0"),
-	"vit": Color("e2687a"),
-	"per": Color("e8b84a"),
-	"int": Color("74a4f0"),
-	"cha": Color("c88ae8"),
-}
-
 
 static func frame_box(
 	sprite_name: String,
@@ -151,10 +141,6 @@ static func modal_stele(
 	return panel
 
 
-static func stat_tint(stat_key: String) -> Color:
-	return STAT_TINTS.get(stat_key, UiStyle.WHEAT)
-
-
 static func stat_icon(stat_key: String, box_size: Vector2 = Vector2(24, 27)) -> TextureRect:
 	return UiStyle.voxel_icon("stat_" + stat_key, box_size)
 
@@ -167,10 +153,6 @@ static func weight_icon_name(encumbrance: String) -> String:
 			return "weight_over"
 		_:
 			return "weight_normal"
-
-
-static func weight_icon(encumbrance: String, box_size: Vector2 = Vector2(20, 22)) -> TextureRect:
-	return UiStyle.voxel_icon(weight_icon_name(encumbrance), box_size)
 
 
 ## 体力ゲージの 3 色（上・中・下）。満腹度が「飢餓」のときもこの赤を使う。
@@ -191,10 +173,6 @@ static func paint_hunger_gauge(gauge: UiVoxelGauge, tier: String) -> void:
 			paint_hp_gauge(gauge)
 		_:
 			gauge.set_palette(Color("e8b95a"), Color("c68e32"), Color("865c1b"))
-
-
-static func clock_sprite_name(hour: int) -> String:
-	return "clock_%02d" % posmod(hour, 24)
 
 
 static func slab_button(
@@ -299,36 +277,16 @@ static func style_compact_slab(
 
 ## 細ボクセルの天面へ直接「×」を彫り込んだ閉じるボタン（CloseButton）。「×」は絵だけで、文字は持たない。
 static func voxel_close_button(
-	callback: Callable, btn_size: Vector2 = Vector2(24.0, 26.0), tooltip: String = "閉じる (Esc)"
+	callback: Callable, btn_size: Vector2 = Vector2(24.0, 26.0), keys: Array[StringName] = [&"ui_cancel"]
 ) -> Button:
-	var btn := UiStyle.button("", callback, tooltip)
+	var btn := UiStyle.button("", callback)
 	btn.name = "CloseButton"
+	KeyNames.follow(btn, func() -> void: btn.tooltip_text = "閉じる (%s)" % "・".join(keys.map(KeyNames.of)))
 	btn.custom_minimum_size = btn_size
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	btn.add_theme_stylebox_override("normal", _sprite_box("btn_close", Color.WHITE, 3, 26))
 	btn.add_theme_stylebox_override("hover", _sprite_box("btn_close_hover", Color.WHITE, 3, 26))
 	btn.add_theme_stylebox_override("pressed", _sprite_box("btn_close_pressed", Color.WHITE, 3, 26))
-	return btn
-
-
-static func sprite_button(
-	normal_sprite: String,
-	disabled_sprite: String,
-	callback: Callable,
-	btn_size: Vector2 = Vector2(24, 28),
-	tooltip: String = ""
-) -> Button:
-	var btn := UiStyle.button("", callback, tooltip)
-	btn.custom_minimum_size = btn_size
-	var dis := disabled_sprite if disabled_sprite != "" else normal_sprite
-	btn.add_theme_stylebox_override("normal", _sprite_box(normal_sprite, Color.WHITE))
-	btn.add_theme_stylebox_override(
-		"hover", _sprite_box(normal_sprite, Color(1.12, 1.12, 1.12, 1.0))
-	)
-	btn.add_theme_stylebox_override(
-		"pressed", _sprite_box(normal_sprite, Color(0.9, 0.9, 0.9, 1.0))
-	)
-	btn.add_theme_stylebox_override("disabled", _sprite_box(dis, Color.WHITE))
 	return btn
 
 
@@ -365,7 +323,8 @@ static func style_text_tab(btn: Button, active: bool, dim_fg: Color = Color("bca
 	btn.add_theme_stylebox_override("hover_pressed", hover)
 
 
-## 窓の下端に添える操作キーヒント行。pairs は [["Esc", "閉じる"], ...] の配列。
+## 窓の下端に添える操作キーヒント行。pairs は [[&"ui_cancel", "閉じる"], ...] の配列。
+## キーの文字を渡す所はどれも key_names.gd の text が読むもので、動作の名を渡すと、キーを変えた時に文字も変わる。
 static func key_hint_bar(pairs: Array) -> PanelContainer:
 	var bar := PanelContainer.new()
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -380,21 +339,21 @@ static func key_hint_bar(pairs: Array) -> PanelContainer:
 	row.add_theme_constant_override("separation", 12)
 	bar.add_child(row)
 	for pair: Array in pairs:
-		row.add_child(key_hint_item(str(pair[0]), str(pair[1])))
+		row.add_child(key_hint_item(pair[0], str(pair[1])))
 	return bar
 
 
-static func key_hint_item(key_text: String, caption: String, font_size: int = 11) -> HBoxContainer:
-	return _key_group(PackedStringArray([key_text]), caption, font_size)
+static func key_hint_item(key: Variant, caption: String, font_size: int = 11) -> HBoxContainer:
+	return _key_group([key], caption, font_size)
 
 
-static func _key_group(keys: PackedStringArray, caption: String, font_size: int) -> HBoxContainer:
+static func _key_group(keys: Array, caption: String, font_size: int) -> HBoxContainer:
 	var item := HBoxContainer.new()
 	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	item.add_theme_constant_override("separation", 3)
-	for key_text: String in keys:
-		if key_text != "":
-			var cap := keycap(key_text)
+	for key: Variant in keys:
+		if KeyNames.text(key) != "":
+			var cap := keycap(key)
 			cap.custom_minimum_size = Vector2(22, 24)
 			item.add_child(cap, true)
 	if caption != "":
@@ -403,20 +362,6 @@ static func _key_group(keys: PackedStringArray, caption: String, font_size: int)
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		item.add_child(label)
 	return item
-
-
-static func key_hint_flow(pairs: Array, font_size: int = 11) -> HFlowContainer:
-	var flow := HFlowContainer.new()
-	flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	flow.add_theme_constant_override("h_separation", 10)
-	flow.add_theme_constant_override("v_separation", 2)
-	for pair: Array in pairs:
-		if pair[0] is PackedStringArray:
-			var group: PackedStringArray = pair[0]
-			flow.add_child(_key_group(group, str(pair[1]), font_size))
-		elif pair[0] != "":
-			flow.add_child(key_hint_item(str(pair[0]), str(pair[1]), font_size))
-	return flow
 
 
 ## The key face sits above the midpoint of the sprite because of its lower bevel.
@@ -429,14 +374,14 @@ static func align_key_caption(label: Label, sprite: String = "keycap") -> void:
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 
-static func keycap(text: String) -> PanelContainer:
-	var cap := _key_label(text, KEYCAP_INK, frame_box("keycap"))
+static func keycap(key: Variant) -> PanelContainer:
+	var cap := _key_label(key, KEYCAP_INK, frame_box("keycap"))
 	cap.custom_minimum_size = Vector2(24, 26)
 	return cap
 
 
 ## ボタン内は同じインクでキーの輪郭だけを描く。
-static func key_mark(text: String, ink: Color) -> PanelContainer:
+static func key_mark(key: Variant, ink: Color) -> PanelContainer:
 	var line := StyleBoxFlat.new()
 	line.draw_center = false
 	line.anti_aliasing = false
@@ -444,19 +389,20 @@ static func key_mark(text: String, ink: Color) -> PanelContainer:
 	line.set_border_width_all(1)
 	line.content_margin_left = 4
 	line.content_margin_right = 4
-	var mark := _key_label(text, ink, line)
+	var mark := _key_label(key, ink, line)
 	mark.custom_minimum_size = Vector2(18, 18)
 	return mark
 
 
-static func _key_label(text: String, ink: Color, style: StyleBox) -> PanelContainer:
+static func _key_label(key: Variant, ink: Color, style: StyleBox) -> PanelContainer:
 	var cap := PanelContainer.new()
 	cap.name = "Keycap"
 	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cap.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	cap.add_theme_stylebox_override("panel", style)
-	var lbl := UiStyle.label(text, ink, 11, true)
+	var lbl := UiStyle.label("", ink, 11, true)
+	KeyNames.follow(lbl, func() -> void: lbl.text = KeyNames.text(key))
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -481,7 +427,7 @@ static func button_row(btn: Button, inset: int = 10) -> HBoxContainer:
 
 static func keycap_slab_button(
 	label_text: String,
-	key_text: String,
+	key: Variant,
 	sprite_name: String,
 	callback: Callable,
 	min_height: float = 38.0,
@@ -496,11 +442,14 @@ static func keycap_slab_button(
 	lbl.name = "Caption"
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(lbl)
-	var kc := key_mark(key_text, fg)
-	kc.visible = key_text != ""
+	var kc := key_mark(key, fg)
+	kc.visible = KeyNames.text(key) != ""
 	row.add_child(kc)
 	# The row needs the scene's font metrics before it can report its width.
 	UiStyle.wire(row.ready, _fit_key_button.bind(btn))
+	kc.minimum_size_changed.connect(func() -> void:
+		if row.is_node_ready():
+			_fit_key_button(btn))
 	return btn
 
 
@@ -508,14 +457,6 @@ static func _fit_key_button(btn: Button) -> void:
 	var row := btn.get_node("KeycapRow") as HBoxContainer
 	var width := row.get_combined_minimum_size().x + row.offset_left - row.offset_right
 	btn.custom_minimum_size.x = maxf(btn.custom_minimum_size.x, width)
-
-
-static func set_button_caption(btn: Button, text: String, min_width: float = 0.0) -> void:
-	var row := btn.get_node("KeycapRow") as HBoxContainer
-	var caption := row.get_node("Caption") as Label
-	caption.text = text
-	btn.custom_minimum_size.x = min_width
-	_fit_key_button(btn)
 
 
 static func set_button_key(btn: Button, text: String) -> void:
@@ -604,66 +545,6 @@ static func carved_well(
 	return panel
 
 
-static func star_row(rank: int, max_rank: int, size_px: int = 14) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation", 1)
-	for i: int in max_rank:
-		var sprite := "star_on" if i < rank else "star_off"
-		var icon := UiStyle.voxel_icon(sprite, Vector2(size_px, size_px))
-		if i >= rank:
-			icon.modulate = Color(1.42, 1.35, 1.26, 0.92)
-		row.add_child(icon)
-	return row
-
-
-static func pip_row(
-	base_count: int, current_count: int, max_count: int, pip_size: Vector2 = Vector2(9, 14)
-) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation", 2)
-	for i: int in range(1, max_count + 1):
-		var sprite := "pip_off"
-		if i <= base_count:
-			sprite = "pip_base"
-		elif i <= current_count:
-			sprite = "pip_add"
-		row.add_child(UiStyle.voxel_icon(sprite, pip_size))
-	return row
-
-
-static func delta_row(
-	label_text: String,
-	before_text: String,
-	after_text: String,
-	improved: bool,
-	neutral: bool = false,
-	note_text: String = ""
-) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation", 6)
-	var key_lbl := UiStyle.label(label_text, UiStyle.STONE_LIGHT, 11, true)
-	key_lbl.custom_minimum_size.x = 46
-	row.add_child(key_lbl)
-	var before_lbl := UiStyle.label(before_text, UiStyle.STONE_LIGHT, 11)
-	before_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	before_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	row.add_child(before_lbl)
-	row.add_child(UiStyle.label("->", UiStyle.INK_4, 10))
-	var after_color := UiStyle.PARCHMENT
-	if not neutral:
-		after_color = UiStyle.SPRING if improved else UiStyle.ROSE
-	row.add_child(UiStyle.label(after_text, after_color, 12, true))
-	if not neutral:
-		var arrow := "delta_gain" if improved else "delta_loss"
-		row.add_child(UiStyle.voxel_icon(arrow, Vector2(14, 14)))
-	if note_text != "":
-		row.add_child(UiStyle.label(note_text, UiStyle.WHEAT, 10, true))
-	return row
-
-
 static func banner(title: String, crimson: bool = true) -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -693,15 +574,6 @@ static func stone_banner(title: String, large: bool = false) -> PanelContainer:
 	return panel
 
 
-static func attach_keycap(btn: Button, key_text: String) -> void:
-	if key_text == "":
-		return
-	var holder := button_row(btn)
-	holder.name = "KeycapOverlay"
-	holder.alignment = BoxContainer.ALIGNMENT_END
-	holder.add_child(key_mark(key_text, btn.get_theme_color("font_color")))
-
-
 static func mat_grid_box() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color("221712")
@@ -709,16 +581,3 @@ static func mat_grid_box() -> StyleBoxFlat:
 	style.set_border_width_all(1)
 	style.set_content_margin_all(2)
 	return style
-
-
-static func cell_box(selected: bool, pit_sprite: String = "socket_pit") -> StyleBox:
-	if selected:
-		return UiStyle.voxel_box("hotbar_active_brass", 6, 4, 4)
-	if pit_sprite == "mat":
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color("241914")
-		style.border_color = Color("17100c")
-		style.set_border_width_all(1)
-		style.set_content_margin_all(4)
-		return style
-	return UiStyle.voxel_box(pit_sprite, 6, 4, 4)

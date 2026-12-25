@@ -4,6 +4,7 @@ extends "res://explore/inventory/folio_stage.gd"
 ## ground, which stands beside the folio once it was opened; one dragged back lands in the very
 ## cell it was let go on.
 const LootPanel := preload("loot_panel.gd")
+const PressOrder := preload("res://explore/ui/press_order.gd")
 
 var _anchor := 0
 
@@ -1013,11 +1014,11 @@ func _keys() -> String:
 			return "folio %s, R is shown %s" % [ui.book.visible, cap.is_visible_in_tree()]
 		var sent: int = _sent("pick_up").size()
 		var lay: int = panel.loot.rows.size()
-		Input.action_press("explore_tilt_up")
-		drive.tap(KEY_R)
-		var held := Input.is_action_pressed("explore_tilt_up")
-		Input.action_release("explore_tilt_up")
+		drive.hold(KEY_R, true)
+		# The window closes under the key, which is still down.
 		await _frame()
+		var held := PressOrder.pressed("explore_tilt_up")
+		drive.hold(KEY_R, false)
 		if held or _sent("pick_up").size() != sent + lay or panel.visible:
 			return "R beside the folio %s: the view turns %s, sent %s" % [beside, held, _sent("pick_up").slice(sent)]
 	var failure := await _open_ground()

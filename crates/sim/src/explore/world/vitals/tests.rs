@@ -1,15 +1,15 @@
 use super::*;
-use crate::explore::items::shipped::{CONTENT, cached, kitted};
+use crate::explore::Dungeons;
+use crate::explore::items::shipped::{CONTENT, cached, gather, kitted};
 use crate::explore::time::TICKS_PER_HOUR;
 
 use crate::explore::{
-    BagAction, BagRefusal, BurdenTier, EntityKind, HungerTier, ItemAction, MOVE_FULL, Query,
-    RegionInput, TICK_MICROS,
+    BagAction, BagRefusal, BurdenTier, HungerTier, ItemAction, MOVE_FULL, Query, RegionInput,
+    TICK_MICROS,
 };
-use goccha_vitals::LawsError;
+use goccha_vitals::{LawsError, Pace};
 
 const LAWS: &str = include_str!("../../../../../../content/vitals/metabolism.tsv");
-const LAYOUTS: &str = include_str!("../../../../../../content/dungeons/layouts.tsv");
 const RULES: &str = include_str!("../../../../../../client/combat.tsv");
 const APPRAISAL: &str = include_str!("../../../../../../content/knowledge/appraisal.tsv");
 const M: u64 = TICKS_PER_GAME_MINUTE;
@@ -22,7 +22,16 @@ fn region() -> RegionInput {
 
 /// The one new-game path, with the given body laws.
 fn fighting(laws: &str) -> Option<World> {
-    World::expedition(7, &region(), &CONTENT, APPRAISAL, RULES, laws, LAYOUTS).ok()
+    World::expedition(
+        7,
+        &region(),
+        &CONTENT,
+        APPRAISAL,
+        RULES,
+        laws,
+        Dungeons::built_in(),
+    )
+    .ok()
 }
 
 fn start() -> World {
@@ -33,7 +42,16 @@ fn start() -> World {
 /// weight is known, the whole kit is over the threshold.
 fn start_heavy() -> World {
     let items = cached(&CONTENT, "gold");
-    World::expedition(7, &region(), &items, APPRAISAL, RULES, LAWS, LAYOUTS).unwrap()
+    World::expedition(
+        7,
+        &region(),
+        &items,
+        APPRAISAL,
+        RULES,
+        LAWS,
+        Dungeons::built_in(),
+    )
+    .unwrap()
 }
 
 fn tick(w: &mut World) -> Vec<Event> {
@@ -120,7 +138,7 @@ fn take_all(w: &mut World) {
             }
             w.apply(Command::Stop).unwrap();
         }
-        w.apply(Command::PickUp(item.observed_id)).unwrap();
+        gather(w, item.observed_id).unwrap();
     }
 }
 
@@ -227,7 +245,7 @@ fn satiety_falls_on_meal_boundaries_and_tiers_follow_the_thresholds() {
         let mut v = laws.spawn("human").unwrap();
         v.satiety = 1000;
         for t in offset + 1..=offset + 120 * M {
-            laws.elapse(&mut v, t, true);
+            laws.elapse(&mut v, t, true, Pace::ORDINARY);
         }
         assert_eq!(v.satiety, 980);
     }
@@ -382,24 +400,32 @@ fn code(action: BagAction) -> &'static str {
 /// Each action below really changes the same world while its traveller lives.
 #[test]
 fn a_fallen_traveller_changes_nothing_in_the_bag() {
-    let mut alive =
-        World::expedition(7, &region(), &kitted(1), APPRAISAL, RULES, LAWS, LAYOUTS).unwrap();
+    let mut alive = World::expedition(
+        7,
+        &region(),
+        &kitted(1),
+        APPRAISAL,
+        RULES,
+        LAWS,
+        Dungeons::built_in(),
+    )
+    .unwrap();
     take_all(&mut alive);
     for worn in ["鉄製の剣", "鉄製の胸当て"] {
         let id = carried(&alive, worn).observed_id;
         alive.bag_action(BagAction::Equip(id)).unwrap();
     }
-    // Lay the spear where it has room to turn, so rotating works too.
+    // Lay a sword where it has room to turn, so rotating works too.
     let cells = || (0..16).flat_map(|x| (0..8).map(move |y| (x, y)));
-    let spear = carried(&alive, "鉄製の槍").observed_id;
+    let sword = carried(&alive, "未鑑定の剣").observed_id;
     let (x, y) = cells()
         .find(|&(x, y)| {
             let mut w = alive.clone();
-            w.bag_action(BagAction::Move(spear, x, y)).is_ok()
-                && w.bag_action(BagAction::Rotate(spear)).is_ok()
+            w.bag_action(BagAction::Move(sword, x, y)).is_ok()
+                && w.bag_action(BagAction::Rotate(sword)).is_ok()
         })
         .unwrap();
-    alive.bag_action(BagAction::Move(spear, x, y)).unwrap();
+    alive.bag_action(BagAction::Move(sword, x, y)).unwrap();
     wound(&mut alive, 6);
     assert_eq!(body(&alive).satiety, 750);
 
@@ -424,7 +450,7 @@ fn a_fallen_traveller_changes_nothing_in_the_bag() {
             BagAction::Drop(id),
         ]);
     }
-    tried.extend(cells().map(|(x, y)| BagAction::Move(spear, x, y)));
+    tried.extend(cells().map(|(x, y)| BagAction::Move(sword, x, y)));
     let mut works = Vec::new();
     for action in tried {
         let mut living = alive.clone();
@@ -720,14 +746,7 @@ fn stairs_pause_and_unloading_charge_no_distance() {
     w.apply(Command::Stop).unwrap();
 
     // Changing floors moves the body without walking.
-    let gate = w
-        .area
-        .places()
-        .iter()
-        .filter(|p| p.kind == EntityKind::DungeonEntrance)
-        .min_by_key(|p| p.position.cell().distance_squared(w.area.start()))
-        .unwrap()
-        .position;
+    let gate = crate::explore::dungeon::nearest_rooms(&w.area);
     w.apply(Command::MoveTo(gate)).unwrap();
     for _ in 0..TICKS_PER_SECOND * 60 {
         tick(&mut w);
@@ -788,7 +807,7 @@ fn the_view_is_the_traveller_s_own_body_only() {
     );
     assert_eq!(w.individuals.metabolisers(), vec![w.control.0]);
     assert!(
-        World::seeded(7, &region(), Some(CONTENT.shopkeeper()))
+        World::seeded(7, &region(), Some(&CONTENT))
             .unwrap()
             .vitals()
             .is_none()
@@ -843,6 +862,6 @@ fn a_tier_change_is_announced_once_by_time_or_by_walking() {
     assert_eq!(fed.vitals().unwrap().hunger_tier, HungerTier::Normal);
     assert!(tier_events(&tick(&mut fed)).is_empty());
     // A world without laws never speaks of hunger.
-    let mut plain = World::seeded(7, &region(), Some(CONTENT.shopkeeper())).unwrap();
+    let mut plain = World::seeded(7, &region(), Some(&CONTENT)).unwrap();
     assert!(tier_events(&plain.advance(16 * TICK_MICROS)).is_empty());
 }

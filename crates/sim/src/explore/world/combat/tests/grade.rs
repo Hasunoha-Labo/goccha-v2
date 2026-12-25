@@ -3,6 +3,7 @@
 use super::drops::{body_handle, fell, place};
 use super::shipped::{circulating, edited, worn};
 use super::*;
+use crate::explore::Dungeons;
 use crate::explore::definitions::{Value, json};
 use crate::explore::{
     Content, Definitions, EntranceKind, Kind, LootAction, LootVerb, LootView, SiteRole,
@@ -13,13 +14,20 @@ use std::collections::BTreeSet;
 fn journey(seed: u64, radius_m: Option<i32>, items: &Content) -> World {
     let tuning = radius_m.map_or(SurfaceTuning::STANDARD, SurfaceTuning::for_radius);
     let region = RegionInput::from_seed(seed, tuning);
-    World::expedition(seed, &region, items, APPRAISAL, RULES, VITALS, LAYOUTS).unwrap()
+    World::expedition(
+        seed,
+        &region,
+        items,
+        APPRAISAL,
+        RULES,
+        VITALS,
+        Dungeons::built_in(),
+    )
+    .unwrap()
 }
 
 fn creatures(w: &World) -> Vec<PersistentId> {
-    let mut found = w.individuals.fighters();
-    found.retain(|&id| id != w.control.0);
-    found
+    w.individuals.creatures()
 }
 
 fn loot<V: Into<Value>, const N: usize>(content: &Content, fields: [(&str, V); N]) -> Content {
@@ -47,7 +55,7 @@ fn definitions(items: &Content) -> Definitions<'_> {
         appraisal: Some(APPRAISAL),
         combat: Some(RULES),
         vitals: Some(VITALS),
-        layouts: Some(LAYOUTS),
+        dungeons: Some(Dungeons::built_in()),
     }
 }
 
@@ -64,7 +72,7 @@ fn one_journey_always_meets_the_same_materials() {
         (Some(Watchtower), "cursed_iron"),
     ]
     .map(|(kind, material)| (kind, material.to_owned()));
-    let mut w = journey(7, None, &CLAD);
+    let mut w = journey(7, None, &CLAD).with_foe_ahead();
     assert_eq!(armors(&w), shipped);
     let foe = enemy(&w);
     refused(&mut w, foe, Rejected::OutOfReach);

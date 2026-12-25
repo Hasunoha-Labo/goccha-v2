@@ -5,7 +5,7 @@ const Contract := preload("bag_rows.gd")
 const Runner := preload("res://explore/tests/case_runner.gd")
 const Items := preload("item_text.gd")
 const LEFT := {"points": 12, "max": 40, "condition": "worn"}
-const GEAR := {"attack": 12, "reach": 1536, "windup_ticks": 10, "recovery_ticks": 16}
+const GEAR := {"force": 30, "hardness": 60, "reach": 1536, "windup_ticks": 10, "recovery_ticks": 16}
 
 
 static func good_row(id := 11) -> Dictionary:
@@ -91,11 +91,11 @@ func _broken_fields() -> String:
 		"no text for a material": func(r: Dictionary) -> void: r.merge({"identified": true, "material": null}, true),
 		"numbers for an unidentified piece": func(r: Dictionary) -> void: r.gear_stats = GEAR.duplicate(),
 		"null numbers": func(r: Dictionary) -> void: r.merge({"identified": true, "gear_stats": null}, true),
-		"a number missing": func(r: Dictionary) -> void: r.merge({"identified": true, "gear_stats": {"attack": 12, "reach": 1536, "windup_ticks": 10}}, true),
+		"a number missing": func(r: Dictionary) -> void: r.merge({"identified": true, "gear_stats": {"force": 30, "reach": 1536, "windup_ticks": 10, "recovery_ticks": 16}}, true),
 		"a number as a float": func(r: Dictionary) -> void: r.merge({"identified": true, "gear_stats": GEAR.merged({"reach": 1536.0}, true)}, true),
 		"a negative time": func(r: Dictionary) -> void: r.merge({"identified": true, "gear_stats": GEAR.merged({"windup_ticks": -1}, true)}, true),
 		"a number too many": func(r: Dictionary) -> void: r.merge({"identified": true, "gear_stats": GEAR.merged({"speed": 3})}, true),
-		"armour numbers on a weapon": func(r: Dictionary) -> void: r.merge({"identified": true, "gear_stats": {"protection": 12}}, true),
+		"armour numbers on a weapon": func(r: Dictionary) -> void: r.merge({"identified": true, "gear_stats": {"thickness": 219, "hardness": 60}}, true),
 		"durability of an unidentified piece": func(r: Dictionary) -> void: r.durability = LEFT.duplicate(),
 		"durability of a supply": func(r: Dictionary) -> void: r.merge({"identified": true, "slot": "", "durability": LEFT}, true),
 		"null durability": func(r: Dictionary) -> void: r.merge({"identified": true, "durability": null}, true),

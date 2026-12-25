@@ -139,10 +139,9 @@ func _descent() -> String:
 	drive.tap(KEY_C)
 	drive.frame()
 	await _still("6_road")
-	for entity: Dictionary in port.snapshot.entities:
-		if failure == "" and entity.visible and entity.kind == "dungeon_entrance":
-			failure = drive.walk_to(Vector2(entity.position) / UNIT, quiet)
-			break
+	var gate := Driver.nearest_gate(port)
+	if failure == "" and not gate.is_empty():
+		failure = drive.walk_to(Vector2(gate.position) / UNIT, quiet)
 	if failure != "" or not port.stairs.available:
 		return "could not reach the entrance " + failure
 	drive.tap(KEY_C)

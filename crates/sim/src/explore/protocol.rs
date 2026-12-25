@@ -1,8 +1,8 @@
 //! Dynamic objects have a separate observer-local namespace from static places.
-use super::{Pos, Velocity};
+use super::{Pos, Pose, Velocity};
 use std::num::NonZeroU32;
 
-pub use goccha_items::{Condition, Durability, GearStats, Refusal as PickupRefusal};
+pub use goccha_items::{Condition, Durability, GearStats, Refusal as PickupRefusal, Slot};
 
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
@@ -32,6 +32,9 @@ pub enum Query {
     Attack(ObservedId),
     UseStairs,
     PickUp(ObservedId),
+    /// The same for a piece in sight wherever it lies, as far as the traveller can tell: the weight
+    /// and the shape of one they do not recognize show only within reach.
+    Carry(ObservedId),
     /// Whether this chest would open.
     Open(ObservedId),
 }
@@ -60,6 +63,10 @@ pub struct ResidentView {
     pub velocity: Velocity,
     pub visible: bool,
     pub last_seen_tick: u64,
+    /// Only while in view.
+    pub look: Option<super::PersonLook>,
+    /// Only while in view, and of someone with a body.
+    pub pose: Option<Pose>,
 }
 
 /// A chest as it was last seen. What is in it is [`World::query_loot`]'s to
@@ -73,6 +80,8 @@ pub struct ChestView {
     /// The neighbouring cell its lock looks at, as a step from its own.
     pub facing: (i8, i8),
     pub opened: bool,
+    /// Whether nobody can walk over its cell.
+    pub blocks: bool,
     pub visible: bool,
     pub last_seen_tick: u64,
 }
@@ -349,6 +358,18 @@ pub struct LootView {
     pub items: Vec<LootItem>,
     /// Why `take_all` would take nothing now, as trying it would answer.
     pub take_all_blocked: Option<LootRefusal>,
+}
+
+/// Something in sight that holds goods and can be looked into, whatever it is: a fallen body, a
+/// chest, a sack, or a cart that nobody pulls. Whether anything is in it is not told.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceView {
+    pub observed_id: ObservedId,
+    pub position: Pos,
+    /// The neighbouring cell from which it is opened, as a step from its own, if it has such a side.
+    pub faces: Option<(i8, i8)>,
+    /// False for what has to be opened before anything in it shows.
+    pub opened: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

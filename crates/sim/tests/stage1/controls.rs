@@ -98,10 +98,14 @@ fn tuning_controls_both_sight_ranges_and_walking_speed() {
             ..t
         };
         let nearer = World::with_tuning(area, seed, limited).unwrap();
-        assert!(nearer.observe().entities.is_empty());
+        let mut noticed = nearer.observe().entities.into_iter();
+        assert!(noticed.all(|e| e.kind != EntityKind::Landmark));
         assert!(!nearer.land_since(0).iter().any(|l| l.cell == tower.cell));
         world.apply(Command::MoveTo(edge.center())).unwrap();
-        world.advance(TICK_MICROS);
+        // Past the ramp.
+        for _ in 0..TICKS_PER_SECOND / 2 {
+            world.advance(TICK_MICROS);
+        }
         let velocity = world.observe().player.velocity;
         assert_eq!(velocity.y, 0);
         assert_eq!(
@@ -120,8 +124,8 @@ fn the_only_tower_must_be_in_range_at_departure() {
     let t = SurfaceTuning::default();
     let area = road(t, None);
     let initial = World::new(area.clone(), seed).observe();
-    let [tower] = initial.entities.as_slice() else {
-        panic!("seed={seed}: expected a single landmark");
+    let [tower, _entrance] = initial.entities.as_slice() else {
+        panic!("seed={seed}: expected a landmark and the entrance before it");
     };
     assert_eq!(tower.kind, EntityKind::Landmark);
     assert_eq!(tower.cell.y, initial.player.cell.y);

@@ -20,6 +20,10 @@ static func build(entry: Dictionary, variant: int, step: float) -> ArrayMesh:
 			Landmarks.tower(b)
 		"entrance":
 			Landmarks.entrance(b, c, step)
+		"shaft":
+			Landmarks.shaft(b, c, step)
+		"cave_mouth":
+			Landmarks.cave_mouth(b, variant, entry.get("ground", ""), c, step)
 		"stones":
 			_stones(b, variant)
 		_:
@@ -29,7 +33,20 @@ static func build(entry: Dictionary, variant: int, step: float) -> ArrayMesh:
 
 static func _stones(b: Blocks, variant: int) -> void:
 	var rake := Vector2(0.04, -0.07)
+	var slabs := _slabs(variant)
+	Upland.shard(b, slabs[0], 5, rake, Color("76716a"))
+	Upland.shard(b, slabs[1], 6, rake, Color("847e71"))
+	Upland.shard(b, slabs[2], 3, rake, Color("626570"))
+
+
+## What each of the stepping stones covers of its cell [m from its corner].
+static func slabs(variant: int) -> Array[Rect2]:
+	var made: Array[Rect2] = []
+	for slab in _slabs(variant):
+		made.append(Rect2(slab.position / 32.0, slab.size / 32.0))
+	return made
+
+
+static func _slabs(variant: int) -> Array[Rect2]:
 	var shift := variant % 3 - 1
-	Upland.shard(b, Rect2(2 + shift, 2, 19, 12), 5, rake, Color("76716a"))
-	Upland.shard(b, Rect2(11 - shift, 15, 19, 15), 6, rake, Color("847e71"))
-	Upland.shard(b, Rect2(3, 18, 7, 8), 3, rake, Color("626570"))
+	return [Rect2(2 + shift, 2, 19, 12), Rect2(11 - shift, 15, 19, 15), Rect2(3, 18, 7, 8)]

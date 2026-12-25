@@ -77,11 +77,12 @@ func _drags_both_ways() -> String:
 			or not whetstone in _shelf_ids() or _line() != "鞄に空きがない":
 		return "let go on another piece: %s, '%s'" % [_sent().slice(sent), _line()]
 	var cells := []
-	await _drag(_shelf_at(whetstone), _cell_at(Vector2i(6, 3)), func() -> void: cells.append(drive.view.inventory.carried_cell()))
-	if cells != [Vector2i(6, 3)]:
+	var free := _free(Vector2i.ONE)
+	await _drag(_shelf_at(whetstone), _cell_at(free), func() -> void: cells.append(drive.view.inventory.carried_cell()))
+	if cells != [free]:
 		return "held over the bag, it is shown at %s" % [cells]
 	if whetstone in _shelf_ids() or drive.view.port.money >= purse or not drive.view.port.objects.bag.items.any(
-			func(row: Dictionary) -> bool: return row.name == "砥石" and Vector2i(row.x, row.y) == Vector2i(6, 3)):
+			func(row: Dictionary) -> bool: return row.name == "砥石" and Vector2i(row.x, row.y) == free):
 		return "dragged into the bag: %s" % [_sent().slice(sent)]
 	return ""
 
@@ -93,9 +94,10 @@ func _an_unidentified_piece() -> String:
 	if id == 0 or _counter().slice(0, 2) != ["未鑑定の剣", "120"] or _counter()[3] != "買う":
 		return "on the shelf"
 	# Into the very cells it is let go over: the middle of the piece is in the hand.
-	await _drag(_shelf_at(id), _cell_at(Vector2i(7, 1)))
-	if _in_bag("未鑑定の剣") != id or _row(id).x != 7 or _row(id).y != 0:
-		return "not bought back: %s, %s" % [_sent().slice(-2), _row(id)]
+	var free := _free(Vector2i(1, 3))
+	await _drag(_shelf_at(id), _cell_at(free + Vector2i(0, 1)))
+	if _in_bag("未鑑定の剣") != id or Vector2i(_row(id).x, _row(id).y) != free:
+		return "not bought back to %s: %s, %s" % [free, _sent().slice(-2), _row(id)]
 	await _press_at(_bag_at(id))
 	return "" if _counter() == ["未鑑定の剣", "60", "", "売る"] else "in the bag"
 

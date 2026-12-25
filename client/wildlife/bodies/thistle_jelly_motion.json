@@ -1,0 +1,36 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "thistle_jelly",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    179
+   ],
+   "duration_sec": 6.0,
+   "loop": true,
+   "elevation_mode": "air",
+   "events": {},
+   "contacts": []
+  },
+  "move": {
+   "play_range": [
+    0,
+    89
+   ],
+   "duration_sec": 3.0,
+   "loop": true,
+   "elevation_mode": "air",
+   "events": {},
+   "contacts": [],
+   "stride_cycles": 2,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.42,
+     0.42
+    ]
+   }
+  }
+ }
+}

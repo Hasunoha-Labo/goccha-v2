@@ -35,7 +35,7 @@ fn sample(cells: impl IntoIterator<Item = Cell>, step: usize) -> Vec<Pos> {
 }
 
 fn trip_to(area: &Area, destination: Pos) -> (World, Trip) {
-    let mut world = World::new(area.clone(), SEED);
+    let mut world = World::new(area.clone(), SEED).at_once();
     world
         .apply(Command::MoveTo(destination))
         .unwrap_or_else(|why| panic!("{destination:?} refused: {why:?}"));
@@ -233,7 +233,7 @@ fn a_held_direction_and_a_destination_never_steer_together() {
             x: start.x + 2 * UNITS_PER_TILE,
             y: start.y,
         };
-        let fresh = || World::new(area.clone(), SEED);
+        let fresh = || World::new(area.clone(), SEED).at_once();
         let position = |w: &World| w.observe().player.position;
 
         // MoveTo drops a held direction.
@@ -399,10 +399,10 @@ fn travel_in_the_open_goes_straight_at_walking_speed() {
 }
 
 /// Replaces every tile not in `keep` and holding no place with another of
-/// the same opacity, chosen by `seed`. Heights stay: corners are shared
+/// the same opacity, chosen by `seed`, on which nothing is noticed from afar. Heights stay: corners are shared
 /// with neighbouring tiles.
 fn perturb(area: &Area, keep: &BTreeSet<Cell>, seed: u64) -> Area {
-    const CLEAR: [Tile; 7] = [
+    const CLEAR: [Tile; 5] = [
         Tile {
             ground: Ground::Grass,
             feature: None,
@@ -423,16 +423,8 @@ fn perturb(area: &Area, keep: &BTreeSet<Cell>, seed: u64) -> Area {
             ground: Ground::Stone,
             feature: None,
         },
-        Tile {
-            ground: Ground::Grass,
-            feature: Some(Feature::Fence),
-        },
-        Tile {
-            ground: Ground::Water,
-            feature: Some(Feature::Stones),
-        },
     ];
-    const OPAQUE: [Tile; 3] = [
+    const OPAQUE: [Tile; 2] = [
         Tile {
             ground: Ground::Rock,
             feature: None,
@@ -440,10 +432,6 @@ fn perturb(area: &Area, keep: &BTreeSet<Cell>, seed: u64) -> Area {
         Tile {
             ground: Ground::Grass,
             feature: Some(Feature::Tree),
-        },
-        Tile {
-            ground: Ground::Road,
-            feature: Some(Feature::House),
         },
     ];
     let places: BTreeSet<Cell> = area.places().iter().map(|p| p.position.cell()).collect();
@@ -635,7 +623,7 @@ fn a_tile_changing_in_front_of_the_character_makes_it_plan_anew() {
             x: start.x + 2 * UNITS_PER_TILE,
             y: start.y,
         };
-        let mut world = World::new(area.clone(), SEED);
+        let mut world = World::new(area.clone(), SEED).at_once();
         world.apply(Command::MoveTo(goal)).unwrap();
         // Four ticks bring the body within one step of the next tile.
         advance_ticks(&mut world, 4);
@@ -716,7 +704,8 @@ fn a_step_that_no_longer_fits_costs_no_distance_and_the_order_still_ends() {
 }
 
 /// Every accepted order ends with `reached` or `unreachable`. On land that
-/// does not change the body moves on every tick until then, and a route is
+/// does not change the body moves on every tick until then, but for what it takes to turn there,
+/// and a route is
 /// planned anew only when a discovery can change the path or stop, at most once
 /// per tile, so with n tiles an order takes at most (n + 1) routes of at
 /// most n + 1 diagonal tile lengths each.
@@ -747,6 +736,7 @@ fn every_accepted_order_ends_and_the_body_never_stands_still() {
             let bound = order_bound(&area);
             let mut ended = None;
             let mut positions = vec![world.observe().player.position];
+            let mut stood = 0;
             for _ in 0..bound {
                 let before = world.observe().player.position;
                 let events = world.advance(TICK_MICROS);
@@ -756,18 +746,16 @@ fn every_accepted_order_ends_and_the_body_never_stands_still() {
                     ended = events
                         .iter()
                         .find(|e| matches!(e, Event::Reached { .. } | Event::Unreachable { .. }))
-                        .copied();
+                        .cloned();
                     assert!(
                         ended.is_some(),
                         "{rows:?} to {goal:?}: ended without saying so"
                     );
                     break;
                 }
-                assert_ne!(
-                    world.observe().player.position,
-                    before,
-                    "{rows:?} to {goal:?}: stood still"
-                );
+                let moved = world.observe().player.position != before;
+                stood = if moved { 0 } else { stood + 1 };
+                assert!(stood < TURN_TICKS, "{rows:?} to {goal:?}: stood still");
             }
             let what = format!("{rows:?} to {goal:?}");
             assert_walking_speed(&positions, 64, &what);
@@ -889,7 +877,7 @@ fn travel_faces_the_way_it_goes() {
             };
             let mut world = World::new(area.clone(), SEED);
             world.apply(Command::MoveTo(goal)).unwrap();
-            world.advance(TICK_MICROS);
+            advance_ticks(&mut world, TURN_TICKS);
             let facing = world.observe().player.facing;
             // These slopes remain exact after quantization: the oblique
             // components truncate to 894 and 447, still in a 2:1 ratio.

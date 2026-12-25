@@ -17,12 +17,16 @@ const HOVER_RIM := Color(0.86, 0.74, 0.54, 0.72)
 const PENDING_RIM := Color(0.95, 0.80, 0.48, 0.95)
 const UPRIGHT_MIN_Y := 0.12
 const CAMERA_FOV := 10.0
-## v1 bag_tray_3d の WORLD_UNITS_PER_METER（1 / 0.205）。v1 は同じ人物の縮尺の品モデルをこの倍率で
-## マスに置いた。#136 の ItemLook.mesh は #138 の人の背丈に合わせ済みなので、並んだ品はみな同じ倍率で
-## 人物に対する大小を保つ。ここで人の縮尺を掛け直したり、品ごとに拡大したり厚みを潰したりはしない。
-const CELLS_PER_UNIT := 1.0 / 0.205
+## 1 マスは品の定義（content/items/items.json の bag_cell）の一辺と同じ大きさ。品のマス数はその実寸から
+## 決まるので（#120）、同じ縮尺で描けば枠に合う。#136 の ItemLook.mesh は #138 の人の背丈に合わせ済みなので、
+## ここで人の縮尺を掛け直したり、品ごとに拡大したり厚みを潰したりはしない。
+const CELLS_PER_UNIT := 1024.0 / 192.0
 const HumanScale := preload("res://explore/human_scale.gd")
 const MARGIN_CELLS := 0.26
+## マスの枠線に触れないように空ける、四方の余白（マス。約 2 px）。
+const INSET := 0.04
+## 鞄（8×4）を見る目の位置。
+static var BAG_EYE := Vector3(4.0, -2.0, 2.0 / tan(deg_to_rad(CAMERA_FOV * 0.5)))
 const TRAY_SURFACE_Z := 0.012
 const SELECTED_Z := 0.06
 
@@ -245,8 +249,7 @@ func mesh_count() -> int:
 
 ## render_entries は primary_id・appearance・material・broken・pos・size・shape・dimmed・selected を持つ。
 ## モデルを描けた品の id を返す（描けない品は呼び出し側が名前を添える）。
-## 並んだ品は一つの倍率を共有する。その倍率で枠からはみ出す品だけを、はみ出さない大きさまで縮める
-## （他の品は大きさを変えない）。scale を渡すと（持ち上げた品など）その倍率で描く。
+## 並んだ品は一つの倍率を共有し、item_scale() だけがそれを縮める。scale を渡すと（持ち上げた品など）その倍率で描く。
 var shared_scale := CELLS_PER_UNIT
 ## カメラから床面までの距離。0 なら行数に合わせた既定の距離。持ち上げた品は並んだ鞄と同じ距離から
 ## 見る（近いカメラは高さのある部分だけを遠近で大きく見せる）。床面の 1 マス = CELL_PX は画角で保つ。
@@ -293,18 +296,57 @@ func sync_entries(cols: int, rows: int, render_entries: Array[Dictionary], drag_
 		var inst := MeshInstance3D.new()
 		inst.mesh = mesh
 		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		# A broken piece lies as it did when it was whole.
-		var whole: Mesh = mesh_for.call(appearance, entry.material, false)
-		inst.transform = fitted_transform(whole, box_size, item_scale(whole, box_size, shared_scale))
+		inst.transform = fitted_transform(mesh, box_size, item_scale(mesh, box_size, shared_scale, appearance))
 		if dimmed:
 			inst.transparency = 0.55
 		var pivot := Node3D.new()
 		pivot.position = centre + Vector3(0.0, 0.0, z_lift)
 		pivot.add_child(inst)
 		_items_root.add_child(pivot)
+		_place(inst, pivot.position, Vector2(box_size))
 		_mesh_nodes.append(inst)
 		drawn.append(primary_id)
 	return drawn
+
+
+## 品の見えている形を、その品のマスの中央に置く。立ち上がった部分はトレイの縁へ倒れて見えるので、模型の
+## 中心を合わせただけでは縁の品ほど片寄る。マスに収まらない品は縮める。その大きさは鞄のいちばん隅、つまり
+## 最も倒れて見える所で決めるので、どこに置いても、手に持っても、ほかの窓でも同じになる。
+func _place(inst: MeshInstance3D, centre: Vector3, cells: Vector2) -> void:
+	var points := _outline(inst.mesh)
+	var corner := Vector3(cells.x * 0.5, -cells.y * 0.5, 0.0)
+	var seen := _seen(points, inst.transform, corner, BAG_EYE)
+	var room := cells - Vector2.ONE * INSET * 2.0
+	var small := minf(1.0, minf(room.x / seen.size.x, room.y / seen.size.y))
+	if small < 1.0:
+		inst.transform = Transform3D(Basis.from_scale(Vector3.ONE * small), Vector3.ZERO) * inst.transform
+	# 高い所ほど床より大きく動いて見えるので、一度では少し行き過ぎる。
+	for i in 2:
+		seen = _seen(points, inst.transform, centre, _camera.position)
+		var off := Vector2(centre.x, -centre.y) - seen.get_center()
+		inst.position += Vector3(off.x, -off.y, 0.0)
+
+
+## 模型の凸包の頂点。見える範囲の端はいつもこのどれかになる。
+static var _outlines: Dictionary[Mesh, PackedVector3Array] = {}
+
+
+static func _outline(mesh: Mesh) -> PackedVector3Array:
+	if not _outlines.has(mesh):
+		_outlines[mesh] = mesh.create_convex_shape().points
+	return _outlines[mesh]
+
+
+## eye から見て、centre に置いた品が覆う床面の範囲。マスの単位、左上が原点。
+static func _seen(points: PackedVector3Array, at: Transform3D, centre: Vector3, eye: Vector3) -> Rect2:
+	var low := Vector2.INF
+	var high := -Vector2.INF
+	for point in points:
+		var there := centre + at * point
+		var flat := eye + (there - eye) * eye.z / (eye.z - there.z)
+		low = low.min(Vector2(flat.x, -flat.y))
+		high = high.max(Vector2(flat.x, -flat.y))
+	return Rect2(low, high - low)
 
 
 func show_drop_zone(preview: Dictionary) -> void:
@@ -338,7 +380,8 @@ func _sync_dimensions(cols: int, rows: int) -> void:
 	custom_minimum_size = px_size
 	size = px_size
 	if _camera != null:
-		var cam_z := (float(_rows) * 0.5) / tan(deg_to_rad(CAMERA_FOV * 0.5))
+		# 行の少ない枠も鞄（4 行）と同じ距離から見る。近いほど、立ち上がった部分が大きく見えるため。
+		var cam_z := (float(maxi(_rows, 4)) * 0.5) / tan(deg_to_rad(CAMERA_FOV * 0.5))
 		if view_distance > 0.0:
 			cam_z = view_distance
 		_camera.fov = rad_to_deg(2.0 * atan(float(_rows) * 0.5 / cam_z))
@@ -372,9 +415,11 @@ static func parcel_scale(box_size: Vector2i, scale: float) -> float:
 	return minf(1.0, HumanScale.target("parcel") * scale / longest)
 
 
-## 共有の倍率、ただし枠に収まらないときはその品だけ収まる大きさ。
-static func item_scale(mesh: Mesh, box_size: Vector2i, scale: float) -> float:
-	return minf(scale, largest_fit(mesh, box_size))
+## 共有の倍率、ただし枠に収まらないときはその品だけ収まる大きさ。ここで縮むのは、小物を見やすく拡大した分
+## （#138）だけ。実寸でもマスから見えてはみ出す品（壊れた鎧など）は _place が収める。
+static func item_scale(mesh: Mesh, box_size: Vector2i, scale: float, appearance: String) -> float:
+	var real := HumanScale.physical(appearance) / HumanScale.target(appearance) if HumanScale.has(appearance) else 0.0
+	return maxf(minf(scale, largest_fit(mesh, box_size)), scale * real)
 
 
 ## 品の長辺が枠の長辺に沿う向き（0 か 90 度、v1 _fitted_mesh_transform）で、その品が枠に収まる最大の倍率。

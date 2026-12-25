@@ -123,9 +123,11 @@ impl Individuals {
     ) -> Result<AppraisalView, AppraisalRefusal> {
         let target = self.held_target(observer, id)?;
         self.appraisal(observer, target, tick)?.can_identify()?;
-        let broken = self.held_gear(observer, target)?.durability() == Some(0);
+        let broken = self.held_gear(observer, target)?.broken();
+        let able = self.able(observer).ok_or(Unavailable)?;
         self.appraiser_mut(observer)?
-            .attempt(target, broken, seed, tick, id.0.get())?;
+            .attempt(able, target, broken, seed, tick, id.0.get())?;
+        self.count_cells(observer);
         self.appraisal(observer, target, tick)
     }
 
@@ -180,6 +182,7 @@ impl Individuals {
             .remove_one::<super::Bag>(self.by_id[&owner])
             .unwrap();
         self.storage.insert(handle, (at, plane)).unwrap();
-        self.spatial.insert(target, plane, at);
+        let longest = self.item(target).unwrap().longest();
+        self.spatial.insert(target, plane, at, longest);
     }
 }

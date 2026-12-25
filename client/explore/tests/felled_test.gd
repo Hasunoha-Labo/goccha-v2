@@ -384,7 +384,7 @@ func _what_is_in_the_hand_does_not_jump_by_rock() -> String:
 func _a_chest_beside_it_stays_clear() -> String:
 	var at := Vector2(8.45, 8.5)
 	world.chests = [{"observed_id": 31, "position": Vector2i(Vector2(7.5, 8.5) * UNIT), "heading": 0.0,
-		"opened": false, "visible": true, "last_seen_tick": 0}] as Array[Dictionary]
+		"opened": false, "blocks": true, "visible": true, "last_seen_tick": 0}] as Array[Dictionary]
 	var reach: Array[float] = []
 	for there in [true, false]:
 		if not there:

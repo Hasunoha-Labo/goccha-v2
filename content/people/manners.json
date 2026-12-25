@@ -1,0 +1,81 @@
+{
+  "$schema": "../schemas/manners.schema.json",
+  "version": 1,
+  "there": {
+    "strong_percent": 70,
+    "middling_percent": 40,
+    "weak_percent": 12
+  },
+  "ask": {
+    "strong_percent": 55,
+    "middling_percent": 30,
+    "weak_percent": 13
+  },
+  "anger": {
+    "ways": {
+      "strong_percent": 75,
+      "middling_percent": 40,
+      "weak_percent": 17
+    },
+    "telling": {
+      "strong": "angry",
+      "weak": "angry"
+    },
+    "asking": {
+      "strong": "angry",
+      "weak": "focused"
+    }
+  },
+  "fear": {
+    "ways": {
+      "strong_percent": 60,
+      "middling_percent": 30,
+      "weak_percent": 6
+    },
+    "telling": {
+      "strong": "surprised",
+      "weak": "fear"
+    },
+    "asking": {
+      "strong": "fear",
+      "weak": "sad"
+    }
+  },
+  "loss": {
+    "ways": {
+      "strong_percent": 65,
+      "middling_percent": 35,
+      "weak_percent": 8
+    },
+    "telling": {
+      "strong": "annoyed",
+      "weak": "sad"
+    },
+    "asking": {
+      "strong": "confused",
+      "weak": "annoyed"
+    }
+  },
+  "care": {
+    "ways": {
+      "strong_percent": 60,
+      "middling_percent": 30,
+      "weak_percent": 10
+    },
+    "telling": {
+      "strong": "fear",
+      "weak": "fear"
+    },
+    "asking": {
+      "strong": "smile",
+      "weak": "tired"
+    }
+  },
+  "thanks": {
+    "moved_from_pity": 500,
+    "moved": "relieved",
+    "unmoved": "neutral"
+  },
+  "strong_from_percent": 60,
+  "halting_below_percent": 30
+}

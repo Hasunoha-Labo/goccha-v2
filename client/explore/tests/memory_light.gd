@@ -1,6 +1,6 @@
 extends SceneTree
-## How bright remembered things are drawn against the same things in sight, by the hour:
-## bash tools/offscreen/run.sh OUT res://explore/tests/memory_light.gd
+## How bright remembered things are drawn against the same things in sight, by the hour.
+## just pixels:
 ## In the seeded region as a new game opens it, each hour is drawn twice from one camera, once
 ## with the memory filter on everything perceived and once without, so only the filter differs.
 ## The hour is set on the light alone; the world does not move. fog.gd's rule holds for each
@@ -64,7 +64,7 @@ func _run() -> void:
 
 func _compare(time: String, look: Dictionary, surfaces: Dictionary) -> void:
 	drive.view.daylight._apply(look)
-	drive.view.land.remember_in(look.memory)
+	drive.view.land.remember_in(look)
 	var seen := await _picture(null)
 	var remembered := await _picture(LandView._filter(1.0))
 	if time in ["00:00", "12:00", "19:00"]:

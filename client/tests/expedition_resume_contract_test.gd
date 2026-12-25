@@ -6,7 +6,9 @@ extends SceneTree
 
 const CaseRunner := preload("res://explore/tests/case_runner.gd")
 const CladBeetle := preload("res://explore/tests/clad_beetle.gd")
+const Driver := preload("res://explore/tests/driver.gd")
 const WorldPort := preload("res://explore/world_port.gd")
+const CryptByStart := preload("res://explore/tests/crypt_by_start.gd")
 const TICK := GocchaExplore.TICK_USEC / 1_000_000.0
 const LIMIT := 4000
 ## Out of sight of the creature on the road, in world units.
@@ -135,24 +137,33 @@ func _go_below() -> String:
 		return failure
 	whole.move_to(whole.landmark_point())
 	failure = _until(func() -> bool: return whole.stairs.available, func() -> void:
-		for entity: Dictionary in whole.snapshot.entities:
-			var at := whole.point(entity.position, 0)
-			if entity.visible and entity.kind == "dungeon_entrance" and whole.destination_point() != at:
-				whole.move_to(at))
+		var gate := Driver.nearest_gate(whole)
+		if not gate.is_empty() and whole.destination_point() != whole.point(gate.position, 0):
+			whole.move_to(whole.point(gate.position, 0)))
 	return failure if failure != "" else _use_stairs(true)
 
 
 ## Stops the first fight with both blows on their way.
 func _raise_blows() -> String:
+	var failure := _to(CryptByStart.MEET)
+	if failure != "":
+		return failure
 	foe = whole.objects.combatants[1].observed_id
 	whole.set_move(Vector2(_row(foe).position - _row(0).position).normalized())
-	var failure := _until(func() -> bool: return _row(foe).phase == "windup")
+	failure = _until(func() -> bool: return _row(foe).phase == "windup")
 	whole.set_move(Vector2.ZERO)
 	if failure == "" and whole.attack(foe) != "":
 		failure = "no blow to raise"
 	if failure == "":
 		failure = _tick()
 	return failure if failure != "" or _row(0).phase == "windup" else "not both blows are raised: %s" % [whole.objects.combatants]
+
+
+## Both walk to a place on the first floor.
+func _to(at: Vector2) -> String:
+	_both("move_to", [Vector3(at.x, 0.0, at.y)])
+	var failure := _tick()
+	return failure if failure != "" else _until(func() -> bool: return whole.snapshot.player.destination == null)
 
 
 func _beat() -> String:
@@ -192,10 +203,12 @@ func _climb() -> String:
 ## Down once more, where the body still lies, and off along the road.
 func _set_out_again() -> String:
 	var failure := _use_stairs(true)
+	if failure == "":
+		failure = _to(CryptByStart.MEET)
 	if failure == "" and _row(foe).get("phase") != "fallen":
 		failure = "the beaten one does not lie there: %s" % [whole.objects.combatants]
 	if failure == "":
-		failure = _use_stairs(false)
+		failure = _climb()
 	_both("set_move", [Vector2(0, 1)])
 	for i in 120:
 		if failure == "":

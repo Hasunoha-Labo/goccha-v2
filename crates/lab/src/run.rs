@@ -3,7 +3,7 @@ use crate::bot::Style;
 use crate::fight::Hands;
 use crate::play::Policy;
 use crate::tables::Tables;
-use crate::{cli, report, sweep};
+use crate::{cli, journeys, report, sweep};
 use std::io::Write;
 
 /// Returns the exit code. A run that breaks the audit writes no result at all.
@@ -15,7 +15,8 @@ pub fn run<P: Policy>(
 ) -> u8 {
     let done = match args.split_first() {
         Some((lab, rest)) if lab == "weapons" => weapons(policy, rest),
-        _ => Err(cli::USAGE.to_owned()),
+        Some((lab, rest)) if lab == "journey" => journey(rest),
+        _ => Err(format!("{}\n\n{}", cli::USAGE, journeys::USAGE)),
     };
     let (code, results, notes) = match done {
         Ok((results, notes)) => (0, results, notes),
@@ -29,6 +30,17 @@ pub fn run<P: Policy>(
     }
 }
 
+fn read(path: &str) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))
+}
+
+fn journey(args: &[String]) -> Result<(String, String), String> {
+    if args.iter().any(|a| a == "--help") {
+        return Ok((format!("{}\n", journeys::USAGE), String::new()));
+    }
+    journeys::run(&journeys::parse(args, read)?)
+}
+
 /// What goes to stdout and to stderr.
 fn weapons<P: Policy>(
     policy: impl Fn(Style, Hands) -> P + Sync,
@@ -37,9 +49,7 @@ fn weapons<P: Policy>(
     if args.iter().any(|a| a == "--help") {
         return Ok((format!("{}\n", cli::USAGE), String::new()));
     }
-    let (setup, rows) = cli::parse(args, |path| {
-        std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))
-    })?;
+    let (setup, rows) = cli::parse(args, read)?;
     let tables = Tables::shipped()?.with_rows(&rows)?;
     let results = sweep::run(&tables, &setup, policy)?;
     let report = report::Report::new(&setup, &rows, &results);

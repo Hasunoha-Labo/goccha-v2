@@ -2,6 +2,7 @@
 //! lives, and the same pieces through every record.
 use super::drops::{GRASS, arena_of, body_handle, fell, place};
 use super::*;
+use crate::explore::Dungeons;
 use crate::explore::{
     Definitions, LootAction, LootItem, LootRefusal, LootVerb, LootView, SaveError,
     definitions::json,
@@ -33,7 +34,7 @@ fn definitions(content: &Content) -> Definitions<'_> {
         appraisal: Some(APPRAISAL),
         combat: Some(RULES),
         vitals: Some(VITALS),
-        layouts: Some(LAYOUTS),
+        dungeons: Some(Dungeons::built_in()),
     }
 }
 
@@ -77,7 +78,7 @@ fn nothing_tells_the_count_before_the_fall() {
         )];
         let content = shipped::edited(&CONTENT, Kind::Enemy, Some("iron_beetle"), own);
         let mut w = arena_of(&content, |_| GRASS);
-        let body = w.individuals.fighters()[1];
+        let body = w.individuals.creatures()[0];
         let at = w.observe().player.position;
         place(
             &mut w,
@@ -88,6 +89,9 @@ fn nothing_tells_the_count_before_the_fall() {
             },
             (0, 1000),
         );
+        // It belongs there, and does not leave once the traveller is down.
+        let there = w.position(body);
+        w.individuals.move_home(body, there);
         let source = ObservedId(body_handle(&w, body).unwrap().try_into().unwrap());
         let mut seen = Vec::new();
         for _ in 0..200 {

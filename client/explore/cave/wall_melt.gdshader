@@ -7,10 +7,13 @@ render_mode depth_draw_never;
 #include "res://explore/cave/wall_melt.gdshaderinc"
 
 void fragment() {
-	NORMAL = flat_normal(VERTEX, VIEW);
+	NORMAL = rock ? normalize(NORMAL) : flat_normal(VERTEX, VIEW);
 	float dark = dark_on_wall(world.xz);
-	ALBEDO = skin(world, (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz) * (1.0 - dark);
-	EMISSION = dark_colour * dark;
+	vec3 outward = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	vec3 stone = skin(world, outward) * (1.0 - dark);
+	float left = crack_light(world, outward);
+	ALBEDO = stone * left;
+	EMISSION = dark_colour * dark + stone * shows_by_itself(left);
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.25 * (1.0 - dark);
 	ALPHA = upper(world.xz, own);

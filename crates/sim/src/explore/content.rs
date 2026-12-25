@@ -2,24 +2,33 @@
 use goccha_definitions::caravan::Lot;
 use goccha_definitions::content::{Content, Rules};
 use goccha_definitions::departure::Good;
-use goccha_definitions::item::{Effect as Use, Kind, Slot as Part};
+use goccha_definitions::enemy;
+use goccha_definitions::item::Slot as Part;
+use goccha_definitions::item::{BAG_CELLS, Effect as Use, Form as Shape, Kind, Points, Size};
 use goccha_definitions::loot::Weighted;
-use goccha_definitions::{Bounded, Key, material::Material as Stuff};
-use goccha_items::{Catalog, Chances, Effect, Equipment, Item, Loot, Material, Properties};
-use goccha_items::{Slot, Strike};
+use goccha_definitions::{Bounded, Key, material};
+use goccha_items::{Catalog, Chances, Effect, Equipment, Form, Item, Layer, Loot, Material};
+use goccha_items::{POINT, Properties, Slot, Stacked, Striker, Stuff, Weapon, plate};
 use std::num::{NonZeroU16, NonZeroU32};
+
+// A definition is refused unless its piece goes into the bag there is.
+const _: () = assert!(BAG_CELLS.0 == goccha_items::COLUMNS && BAG_CELLS.1 == goccha_items::ROWS);
 
 // The ranges of the definitions are those of the rules, so nothing is lost on the way.
 fn small<const MIN: u32>(n: Bounded<MIN, 65_535>) -> u16 {
     n.get() as u16
 }
 
+fn positive<const MAX: u32>(n: Bounded<1, MAX>) -> NonZeroU32 {
+    NonZeroU32::new(n.get()).expect("at least one")
+}
+
 fn some(n: Bounded<1, 65_535>) -> NonZeroU16 {
     NonZeroU16::new(small(n)).expect("at least one")
 }
 
-fn positive<const MAX: u32>(n: Bounded<1, MAX>) -> NonZeroU32 {
-    NonZeroU32::new(n.get()).expect("at least one")
+fn hundredths(points: Points) -> NonZeroU32 {
+    positive(points).saturating_mul(NonZeroU32::new(POINT).expect("at least one"))
 }
 
 fn slot(part: Part) -> Slot {
@@ -29,17 +38,60 @@ fn slot(part: Part) -> Slot {
     }
 }
 
+fn form(form: Shape) -> Form {
+    let [width, thickness] = [form.width_mm, form.thickness_mm].map(|n| n.get() as u16);
+    Form { width, thickness }
+}
+
+fn stuff(p: &material::Properties) -> Stuff {
+    let stuff = Stuff::new(p.hardness.get() as u8, p.brittle.get() as u8);
+    stuff.expect("within the range of the definitions")
+}
+
+/// Of a material or a substance. None where neither has that id.
+pub(super) fn stuff_of(content: &Rules, id: &str) -> Option<Stuff> {
+    content.properties(id).map(stuff)
+}
+
+/// What a blow on a body has to go through under anything it wears.
+pub(super) fn layers(content: &Rules, own: &[enemy::Layer]) -> Vec<Layer> {
+    let layer = |own: &enemy::Layer| Layer {
+        stuff: stuff_of(content, own.of.as_str()).expect("checked"),
+        depth: own.depth_hundredths_mm.get(),
+    };
+    own.iter().map(layer).collect()
+}
+
+/// What a body strikes with that holds no weapon.
+pub(super) fn striker(content: &Rules, shape: Shape, of: &Key, power: Points) -> Striker {
+    Striker {
+        form: form(shape),
+        stuff: stuff_of(content, of.as_str()).expect("checked"),
+        force: power.get() * POINT,
+    }
+}
+
 /// Every piece of `content` and how materials are drawn for it.
 pub fn catalog(content: &Rules) -> Catalog {
     let mut equipment = Vec::new();
     let mut supplies = Vec::new();
     for item in content.items() {
         let (id, name) = (item.id.to_string(), String::from(item.name.clone()));
-        let (size, piece) = match item.kind {
+        let grams = item.base_weight_grams.get();
+        let cells = |size: &Size| {
+            let (width, height) = content.bag_cell().cells(size);
+            (width as u8, height as u8)
+        };
+        let stacked = Stacked {
+            cells: cells(&item.size),
+            longest: item.size.longest() as i32,
+            limit: content.bag_cell().stack(item),
+        };
+        let piece = match item.kind {
             Kind::Supply(supply) => {
                 let effect = match supply.effect {
                     Use::Heal(heal) => Effect::Heal(heal.hp_points.get()),
-                    Use::Mend(mend) => Effect::Mend(small(mend.durability_points)),
+                    Use::Mend(mend) => Effect::Mend(hundredths(mend.durability_points).get()),
                     Use::Repair(kit) => Effect::Repair(kit.up_to_permille.get() as u16),
                     Use::Identify => Effect::Identify,
                     Use::Eat(food) => Effect::Food {
@@ -48,49 +100,51 @@ pub fn catalog(content: &Rules) -> Catalog {
                         sp: small(food.sp_points),
                     },
                 };
-                let (grams, limit) = (item.base_weight_grams.get(), supply.stack_limit.get() as u8);
-                supplies.push(Item::supply(id, name, grams, effect, limit));
+                supplies.push(Item::supply(id, name, grams, effect, stacked));
                 continue;
             }
-            Kind::Resource(resource) => {
-                let (grams, limit) = (item.base_weight_grams.get(), resource.stack_limit.get());
-                supplies.push(Item::resource(id, name, grams, limit as u8));
+            Kind::Resource(_) => {
+                supplies.push(Item::resource(id, name, grams, stacked));
                 continue;
             }
-            Kind::Weapon(weapon) => (
-                weapon.bag_size,
-                Equipment {
-                    name,
-                    slot: Slot::Hand,
-                    grams: positive(item.base_weight_grams),
-                    protection: 0,
-                    durability: some(weapon.durability_points),
-                    wear: small(weapon.wear_points_per_blow),
-                    shape: (1, 1),
-                    strike: Strike {
-                        attack: weapon.attack_points.get(),
-                        reach: i32::from(small(weapon.reach_units)),
-                        windup: weapon.windup_ticks.get(),
-                        recovery: weapon.recovery_ticks.get(),
-                    },
+            Kind::Find(_) => {
+                supplies.push(Item::find(id, name, grams, stacked));
+                continue;
+            }
+            Kind::Weapon(weapon) => Equipment {
+                name,
+                slot: Slot::Hand,
+                grams: positive(item.base_weight_grams),
+                depth: 0,
+                durability: hundredths(weapon.durability_points),
+                cells: stacked.cells,
+                broken_cells: cells(&weapon.broken_size),
+                longest: stacked.longest,
+                weapon: Some(Weapon {
+                    form: form(weapon.form),
+                    grams: weapon.striking_grams.get(),
+                    reach: i32::from(small(weapon.reach_units)),
+                    windup: weapon.windup_ticks.get(),
+                    recovery: weapon.recovery_ticks.get(),
+                }),
+            },
+            Kind::Armor(armor) => Equipment {
+                name,
+                slot: slot(armor.slot),
+                grams: positive(item.base_weight_grams),
+                depth: {
+                    let size = &item.size;
+                    let sides = [size.width_units, size.height_units, size.thickness_units];
+                    plate(positive(item.base_weight_grams), sides.map(positive))
                 },
-            ),
-            Kind::Armor(armor) => (
-                armor.bag_size,
-                Equipment {
-                    name,
-                    slot: slot(armor.slot),
-                    grams: positive(item.base_weight_grams),
-                    protection: small(armor.protection_points),
-                    durability: some(armor.durability_points),
-                    wear: small(armor.wear_points_per_blow),
-                    shape: (1, 1),
-                    strike: Strike::default(),
-                },
-            ),
+                durability: hundredths(armor.durability_points),
+                cells: stacked.cells,
+                broken_cells: cells(&armor.broken_size),
+                longest: stacked.longest,
+                weapon: None,
+            },
         };
-        let shape = (size.width_cells.get() as u8, size.height_cells.get() as u8);
-        equipment.push((id, Equipment { shape, ..piece }));
+        equipment.push((id, piece));
     }
     let materials = content.materials().iter();
     Catalog::new(
@@ -110,7 +164,7 @@ fn fingerprint(content: &Rules) -> NonZeroU32 {
     NonZeroU32::new(crc32fast::hash(content.gear_text().as_bytes())).unwrap_or(NonZeroU32::MIN)
 }
 
-fn material(m: &Stuff) -> Material {
+fn material(m: &material::Material) -> Material {
     let (ratios, p) = (m.multipliers_permille, m.properties_percent);
     let percent = |n: Bounded<0, 100>| n.get() as u8;
     Material {
@@ -118,7 +172,7 @@ fn material(m: &Stuff) -> Material {
         tier: m.tier.get() as u8,
         weight: some(ratios.weight),
         attack: some(ratios.attack),
-        protection: some(ratios.protection),
+        stuff: stuff(&p),
         pv: some(ratios.pv),
         magic_power: some(ratios.magic_power),
         value: some(ratios.value),
@@ -126,12 +180,10 @@ fn material(m: &Stuff) -> Material {
             flammable: percent(p.flammable),
             conductive: percent(p.conductive),
             adhesive: percent(p.adhesive),
-            brittle: percent(p.brittle),
             arcane_conduit: percent(p.arcane_conduit),
             absorbent: percent(p.absorbent),
             sanctified: percent(p.sanctified),
             cursed: percent(p.cursed),
-            hardness: percent(p.hardness),
         },
     }
 }
@@ -198,7 +250,7 @@ fn goods(list: &[Good], catalog: &Catalog) -> Vec<Item> {
             Good::Gear(gear) => {
                 let piece = catalog.equipment(gear.item.as_str(), gear.material.as_str());
                 let mut piece = piece.expect("checked").with_label(gear.labelled);
-                piece.damage(small(gear.worn_points));
+                piece.damage(gear.worn_points.get() * POINT);
                 goods.push(piece);
             }
             Good::Supply(supply) => {

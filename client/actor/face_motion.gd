@@ -151,7 +151,7 @@ static func _seconds(expr: String, talking: bool, attacking: bool) -> float:
 			return 0.075
 		"surprised", "fear", "alert":
 			return 0.12
-		"angry", "focused":
+		"angry", "focused", "earnest":
 			return 0.10 if attacking else 0.16
 		"smile", "happy":
 			return 0.22 if talking else 0.28

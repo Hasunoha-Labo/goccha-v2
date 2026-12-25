@@ -76,13 +76,13 @@ pub struct Audited {
     pub ticks: u64,
 }
 
-/// Runs `job` for 0..count on every core and returns the results in order.
-fn parallel<T: Send>(
+/// Runs `job` for 0..count on so many threads, at most, and returns the results in order.
+pub(crate) fn parallel<T: Send>(
+    workers: usize,
     count: usize,
     job: impl Fn(usize) -> Result<T, String> + Sync,
 ) -> Result<Vec<T>, String> {
     let next = AtomicUsize::new(0);
-    let workers = std::thread::available_parallelism().map_or(1, |n| n.get());
     let mut done: Vec<(usize, Result<T, String>)> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..workers.min(count))
             .map(|_| {
@@ -100,7 +100,7 @@ fn parallel<T: Send>(
             .collect();
         workers
             .into_iter()
-            .flat_map(|w| w.join().expect("a fight panicked"))
+            .flat_map(|w| w.join().expect("a run panicked"))
             .collect()
     });
     done.sort_by_key(|&(i, _)| i);
@@ -180,7 +180,8 @@ pub fn run<P: Policy>(
     };
 
     // The full start refuses what the lab's shorter one would let through.
-    let scenes = parallel(setup.scenes.len(), |i| {
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let scenes = parallel(workers, setup.scenes.len(), |i| {
         let scene = &setup.scenes[i];
         let tables = tables.change(scene.change)?;
         stage::expedition(&tables, setup.region).map_err(|e| format!("{}: {e}", scene.name))?;
@@ -188,7 +189,7 @@ pub fn run<P: Policy>(
     })?;
 
     let jobs = setup.weapons.len() * materials.len();
-    let done = parallel(jobs, |job| {
+    let done = parallel(workers, jobs, |job| {
         let (weapon, material) = (job / materials.len(), job % materials.len());
         let piece = &setup.weapons[weapon];
         let issued = tables.issue(piece, &materials[material].id);

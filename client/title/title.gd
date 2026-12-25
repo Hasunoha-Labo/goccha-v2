@@ -3,27 +3,38 @@ extends Control
 ## journeys recorded (slots_window.gd), or a new game, which asks in which world. Every answer
 ## opens the exploration scene. No world is made before that.
 
+const GraphicsWindow := preload("res://explore/graphics/graphics_window.gd")
 const Landscape := preload("res://title/landscape.gdshader")
 const EXPLORE := "res://explore/explore.tscn"
+const WorldPort := preload("res://explore/world_port.gd")
 const JourneySave := preload("res://explore/journey_save.gd")
 const JourneySlots := preload("res://explore/journey_slots.gd")
 const SlotsWindow := preload("res://title/slots_window.gd")
+const PrepareCave := preload("res://explore/cave/prepare.gd")
+const PrepareChart := preload("res://explore/chart/chart_prepare.gd")
 const EditedMap := preload("res://explore/edited_map.gd")
 const MapWindow := preload("res://explore/maps/map_window.gd")
+const Bindings := preload("res://explore/ui/bindings.gd")
 const UiStyle := preload("res://explore/ui/ui_style.gd")
 const Widgets := preload("res://explore/ui/wave2_widgets.gd")
+## So many numbers a new world is drawn from: enough to meet none twice, and short to pass on.
+const WORLDS := 1_000_000
 const LOGO := Vector2(453, 114)
 const BUTTON := Vector2(320, 60)
 const GAP := 12
 ## Room for so many buttons, so that nothing moves from one question to the next.
 const ROWS := 4
 const TOLD_CHARS := 24
+## How long a world may run before its traveller comes until the next frame is drawn [us], looked at
+## every so many ticks.
+const RUN_USEC := 24_000
+const RUN_TICKS := 16
 const WORDS := {
 	"resume": "つづきから",
 	"new": "ニューゲーム",
 	"quit": "ゲームを終了する",
 	"where": "どこで遊びますか",
-	"usual": "いつもの世界",
+	"usual": "新しい世界",
 	"on_map": "描いた地図",
 	"back": "もどる",
 	"opening": "土地を用意しています……\n10秒ほどかかることがあります",
@@ -31,6 +42,10 @@ const WORDS := {
 	"begun_untitled": "描かれた地図の土地で、新しい旅を始めました",
 }
 
+## The number a new world is looked for from. Tests put their own in its place, for every title
+## they come to.
+static var pick := any_world
+var settings := GraphicsWindow.new()
 var window := MapWindow.new()
 var slots := SlotsWindow.new()
 var _column: VBoxContainer
@@ -39,9 +54,11 @@ var _asked: Label
 var _rows: VBoxContainer
 var _told: Label
 var _wait: Label
+var _stopped := false
 
 
 func _ready() -> void:
+	Bindings.start()
 	# The exploration scene asks for the opposite.
 	get_tree().auto_accept_quit = true
 	theme = UiStyle.build_theme()
@@ -78,6 +95,8 @@ func _ready() -> void:
 	slots.chosen.connect(_resume)
 	slots.cleared.connect(_clear)
 	add_child(slots)
+	add_child(settings)
+	settings.closed.connect(_leave_settings)
 	_wait = UiStyle.label(WORDS.opening, UiStyle.WHEAT, 18, true)
 	_wait.add_theme_stylebox_override("normal", UiStyle.box(Color(UiStyle.INK, 0.8)))
 	_wait.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -111,8 +130,19 @@ func _open(at := "") -> void:
 	if JourneySlots.any():
 		rows.append(["Resume", WORDS.resume, _open_shelf])
 	rows.append(["New", WORDS.new, _ask_where])
+	rows.append(["Settings", "設定", _settings])
 	rows.append(["Quit", WORDS.quit, get_tree().quit])
 	_put("", rows, at)
+
+
+func _settings() -> void:
+	_column.hide()
+	settings.open()
+
+
+func _leave_settings() -> void:
+	_column.show()
+	_open("Settings")
 
 
 ## `said` tells what happened to the slot with the number `on`. With no record left there is no
@@ -182,6 +212,8 @@ func _pointed(event: InputEvent, button: Button) -> void:
 func _dropped(paths: PackedStringArray) -> void:
 	if _wait.visible:
 		return
+	if settings.visible:
+		settings.close()
 	if slots.visible:
 		_leave_shelf()
 	if not window.visible:
@@ -192,9 +224,21 @@ func _dropped(paths: PackedStringArray) -> void:
 func _input(event: InputEvent) -> void:
 	if not event is InputEventKey:
 		return
-	if window.visible or slots.visible or _wait.visible:
+	if settings.visible:
+		if settings.keys.clash.visible:
+			get_viewport().set_input_as_handled()
+			if event.pressed and not event.is_command_or_control_pressed() and not event.alt_pressed:
+				settings.keys.clash.key(event)
+		elif settings.keys.waiting == &"" and event.is_action_pressed("ui_cancel"):
+			get_viewport().set_input_as_handled()
+			settings.close()
+		return
+	if _wait.visible:
 		get_viewport().set_input_as_handled()
-		if not _wait.visible and event.pressed and not event.is_command_or_control_pressed() and not event.alt_pressed:
+		_stopped = _stopped or event.is_action_pressed("ui_cancel")
+	elif window.visible or slots.visible:
+		get_viewport().set_input_as_handled()
+		if event.pressed and not event.is_command_or_control_pressed() and not event.alt_pressed:
 			(slots if slots.visible else window).key(event)
 	elif _asked.text != "" and event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
@@ -205,39 +249,74 @@ func _input(event: InputEvent) -> void:
 
 
 ## Making a world takes seconds in which nothing else is drawn, so the player is told first.
-func _drawn_wait() -> void:
+## False if a journey is being made ready already: a mouse button let go of asks once more.
+func _drawn_wait() -> bool:
+	if _wait.visible:
+		return false
+	_stopped = false
 	_wait.show()
 	await get_tree().process_frame
 	await get_tree().process_frame
+	await PrepareCave.once(self)
+	await PrepareChart.once(self)
+	return true
 
 
-func _fail(why: String) -> void:
+func _fail(why: String, at := "Maps") -> void:
 	_wait.hide()
 	window.hide()
-	_ask_where("Maps")
+	_ask_where(at)
 	_told.text = why
 
 
-## The usual journey. The scene makes its world itself, in the one place that knows the seed
-## (WorldPort._begin).
+## Lets the world run until its traveller is there, and frames be drawn meanwhile. Without the
+## "world" if it could not, or with "" as the "error" if the player would rather not wait: then
+## nothing is kept of it.
+func _arrived(begun: Dictionary) -> Dictionary:
+	while not begun.has("error"):
+		var until := Time.get_ticks_usec() + RUN_USEC
+		var left: int = begun.under_way.advance(RUN_TICKS)
+		while left > 0 and Time.get_ticks_usec() < until:
+			left = begun.under_way.advance(RUN_TICKS)
+		if left == 0:
+			break
+		await get_tree().process_frame
+		if _stopped:
+			return {"error": ""}
+	return WorldPort.arrived(begun)
+
+
+static func any_world() -> int:
+	return randi_range(0, WORLDS - 1)
+
+
+## A journey in a world of its own, or in the one the game was told.
 func _begin() -> void:
-	await _drawn_wait()
-	_begin_with(load(EXPLORE).instantiate(), "usual")
+	if not await _drawn_wait():
+		return
+	var begun := await _arrived(WorldPort.set_out_told(OS.get_cmdline_user_args(), func() -> Dictionary: return WorldPort.set_out(pick.call(), true)))
+	if begun.has("error"):
+		_fail(begun.error, "Usual")
+		return
+	var next: Node = load(EXPLORE).instantiate()
+	next.world = begun.world
+	_begin_with(next, "usual")
 
 
 ## A journey on the land of a map from the window.
 func _begin_on(map: MapWindow.Library.Entry) -> void:
-	await _drawn_wait()
+	if not await _drawn_wait():
+		return
 	var bytes := window.library.bytes_of(map)
 	if bytes.is_empty():
 		_fail(MapWindow.WORDS.other)
 		return
-	if not window.library.hold(map):
-		_fail(MapWindow.WORDS.uncopied)
-		return
-	var begun: Dictionary = EditedMap.begin(bytes)
+	var begun := await _arrived(EditedMap.set_out(bytes))
 	if begun.has("error"):
 		_fail(begun.error)
+		return
+	if not window.library.hold(map):
+		_fail(MapWindow.WORDS.uncopied)
 		return
 	var next: Node = load(EXPLORE).instantiate()
 	next.world = begun.world
@@ -258,7 +337,8 @@ func _begin_with(next: Node, kind: String, title := "") -> void:
 
 ## The very record the shelf showed, or none.
 func _resume(slot: JourneySlots.Slot) -> void:
-	await _drawn_wait()
+	if not await _drawn_wait():
+		return
 	var opened := JourneySave.scene_of(slot.path, slot.digest)
 	if opened.has("scene"):
 		get_tree().change_scene_to_node(opened.scene)

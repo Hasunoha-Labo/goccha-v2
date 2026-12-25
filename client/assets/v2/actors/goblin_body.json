@@ -1,0 +1,228 @@
+{
+  "schema": 1,
+  "asset_id": "goblin",
+  "glb_file": "goblin_body.glb",
+  "drawn_by": "tools/art/creatures/goblins.py",
+  "axes": "godot: +x the side of hand_r, +y up, +z ahead",
+  "skeleton": "actor_player_wanderer_anim",
+  "leg": 0.68,
+  "bones": {
+    "pelvis": {
+      "parent": null,
+      "godot_head_m": [
+        0.0,
+        0.1275,
+        0.0
+      ]
+    },
+    "chest": {
+      "parent": "pelvis",
+      "godot_head_m": [
+        0.0,
+        0.2015,
+        0.01875
+      ]
+    },
+    "head": {
+      "parent": "chest",
+      "godot_head_m": [
+        0.0,
+        0.27131,
+        0.08437
+      ]
+    },
+    "arm_l_up": {
+      "parent": "chest",
+      "godot_head_m": [
+        -0.15625,
+        0.27087,
+        0.01875
+      ]
+    },
+    "arm_l_lo": {
+      "parent": "arm_l_up",
+      "godot_head_m": [
+        -0.15625,
+        0.15756,
+        0.02487
+      ]
+    },
+    "hand_l": {
+      "parent": "arm_l_lo",
+      "godot_head_m": [
+        -0.15625,
+        0.07488,
+        0.04631
+      ]
+    },
+    "arm_r_up": {
+      "parent": "chest",
+      "godot_head_m": [
+        0.15625,
+        0.27087,
+        0.01875
+      ]
+    },
+    "arm_r_lo": {
+      "parent": "arm_r_up",
+      "godot_head_m": [
+        0.13775,
+        0.15756,
+        0.02487
+      ]
+    },
+    "hand_r": {
+      "parent": "arm_r_lo",
+      "godot_head_m": [
+        0.15625,
+        0.07488,
+        0.04631
+      ]
+    },
+    "leg_l": {
+      "parent": "pelvis",
+      "godot_head_m": [
+        -0.0625,
+        0.12325,
+        0.0
+      ]
+    },
+    "shin_l": {
+      "parent": "leg_l",
+      "godot_head_m": [
+        -0.0625,
+        0.07437,
+        0.00319
+      ]
+    },
+    "foot_l": {
+      "parent": "shin_l",
+      "godot_head_m": [
+        -0.0625,
+        0.02125,
+        0.0
+      ]
+    },
+    "leg_r": {
+      "parent": "pelvis",
+      "godot_head_m": [
+        0.0625,
+        0.12325,
+        0.0
+      ]
+    },
+    "shin_r": {
+      "parent": "leg_r",
+      "godot_head_m": [
+        0.0625,
+        0.07437,
+        0.00319
+      ]
+    },
+    "foot_r": {
+      "parent": "shin_r",
+      "godot_head_m": [
+        0.0625,
+        0.02125,
+        0.0
+      ]
+    },
+    "cape_0": {
+      "parent": "chest",
+      "godot_head_m": [
+        0.0,
+        0.27781,
+        -0.075
+      ]
+    },
+    "cape_1": {
+      "parent": "cape_0",
+      "godot_head_m": [
+        0.0,
+        0.15525,
+        -0.10625
+      ]
+    },
+    "ko_eyes": {
+      "parent": "head",
+      "godot_head_m": [
+        0.0,
+        0.40625,
+        0.1875
+      ]
+    },
+    "eyelids": {
+      "parent": "head",
+      "godot_head_m": [
+        0.0,
+        0.4377,
+        0.1875
+      ]
+    }
+  },
+  "poses": {
+    "ready": [
+      "Idle_Ready",
+      0.2,
+      {
+        "arm_r_lo": [
+          -50.0,
+          0.0
+        ]
+      }
+    ],
+    "runs": [
+      "Run_Forward",
+      0.1,
+      {
+        "arm_r_lo": [
+          -50.0,
+          0.0
+        ]
+      }
+    ],
+    "strikes": [
+      "Attack_Thrust",
+      0.45
+    ]
+  },
+  "gear": [
+    {
+      "model": "dagger",
+      "bone": "hand_r",
+      "material": "iron",
+      "turn": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "only": [],
+      "godot_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "grip": [
+        0.0,
+        0.06641,
+        0.0
+      ]
+    },
+    {
+      "model": "trail_pack",
+      "bone": "chest",
+      "material": "leather",
+      "turn": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "only": [],
+      "godot_position": [
+        0.0,
+        -0.0765,
+        0.0125
+      ]
+    }
+  ]
+}

@@ -6,6 +6,7 @@ extends "save_stage.gd"
 const EditedMap := preload("res://explore/edited_map.gd")
 const EditedContent := preload("res://explore/tests/edited_content.gd")
 const WorldPort := preload("res://explore/world_port.gd")
+const JourneyStart := preload("res://explore/tests/journey_start.gd")
 ## What tells the game's land apart, as this build makes it.
 const LAND := "res://../crates/map/land.json"
 const TODAY := "res://explore/tests/maps/land.json"
@@ -267,8 +268,8 @@ func _without(places: Array) -> String:
 func _what_a_map_is_called_and_changes_is_told() -> String:
 	var text := _redrawn().replace('"title":"","author":""', '"title":"川辺の宿","author":"だれか"')
 	var given := WorldPort.definitions()
-	var begun: Dictionary = GocchaEditedMap.expedition(
-			text.to_utf8_buffer(), given[0], given[1], given[2], given[3], given[4])
+	var begun: Dictionary = GocchaEditedMap.set_out(text.to_utf8_buffer(), given[0],
+			PackedStringArray(given.slice(1)), JourneyStart.text(8, 0))
 	var told := [begun.get("title"), begun.get("author"), begun.get("changed_cells"),
 			begun.get("changed_corners"), begun.get("cut_off")]
 	if told != ["川辺の宿", "だれか", 40, 20, PackedStringArray()]:

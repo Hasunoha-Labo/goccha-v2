@@ -14,12 +14,12 @@ const StruckSway := preload("res://actor/struck_sway.gd")
 const FALL_SECONDS := 0.65
 const PHASES: Array[String] = ["idle", "move", "windup", "strike", "recover", "hurt", "fallen"]
 const CUES: Array[String] = ["windup", "swing", "hit", "miss", "block", "hurt", "fall"]
-## v1 hit_feel.gd hitstop by tier: a deflection (GLANCE) does not stop, a hit
+## v1 hit_feel.gd hitstop by tier: a deflection (GLANCE) does not stop, a hit that came through whole
 ## (STANDARD) stops briefly, a kill stops longest. Only the poses hold; the
 ## observed clock, the world and its commands never wait.
-const HOLDS := {"deflect": 0.0, "partial": 0.02, "hurt": 0.035, "kill": 0.095}
-## Armour that absorbed part of a blow softens the sway it still causes.
-const PARTIAL := 0.55
+const HOLDS := {"hurt": 0.035, "kill": 0.095}
+## The sway left of a blow that hardly came through what the body wears or is.
+const LEAST_SWAY := 0.2
 ## Where a blow lands on the hero, above its feet; a creature's body says where on it.
 const HERO_CHEST := 0.95
 ## How far the hero's middle stands from its near side, and the lowest a blow fells it [m].
@@ -29,11 +29,13 @@ const HERO_LOW := 0.76
 const HERO_BREADTH := 0.42
 ## How long after a body has landed its dust still rises, for one seen only then [s].
 const DUST_LATE := 0.3
+## From how far off nothing of a fight is heard any more [m].
+const SILENT := 32.0
 
 ## The land the character knows (land_view.gd), which falling bodies meet; with none, they fall
 ## on open level ground.
 var land: Node3D
-## The cells of the chests the character knows of: nobody walks there and no body falls there.
+## The cells that chests the character knows of fill: nobody walks there and no body falls there.
 var _chests: Dictionary[Vector2i, bool] = {}
 
 var creatures: Dictionary[int, Creature] = {}
@@ -55,6 +57,8 @@ var _previous := -1
 var _fall_ticks := 1.0
 var _tps := 64.0
 var _clock := 0.0
+## Within what the player notices everything [m].
+var _near := INF
 var _context := []
 var _tick := -1
 var _reset := false
@@ -88,6 +92,7 @@ func begin(port: RefCounted, terrain: Node3D, sounds: Node) -> bool:
 		_warned = false
 	_previous = _tick
 	_tick = state.tick
+	_near = port.near_metres()
 	_tps = port.ticks_per_second()
 	_fall_ticks = FALL_SECONDS * _tps
 	return _reset
@@ -164,13 +169,14 @@ func _refuse(reason: String) -> void:
 		_warned = true
 
 
-## Returns true when the observed action owns the player pose this frame.
-func refresh(port: RefCounted, terrain: Node3D, player: Node3D, sounds: Node, clock: float) -> bool:
+## Returns true when the observed action owns the player pose this frame. `heading` is how far the
+## player has turned by `clock`, which the newest row may be ahead of.
+func refresh(port: RefCounted, terrain: Node3D, player: Node3D, sounds: Node, clock: float, heading: Variant = null, real_delta := 0.0) -> bool:
 	_terrain = terrain
 	_player = player
 	_clock = clock
 	_chests.clear()
-	for chest: Dictionary in port.objects.get("chests", []):
+	for chest: Dictionary in port.objects.get("chests", []).filter(func(row: Dictionary) -> bool: return row.blocks):
 		var at: Vector3 = port.point(chest.position, 0)
 		_chests[Vector2i(floori(at.x), floori(at.z))] = true
 	var current := {}
@@ -233,7 +239,9 @@ func refresh(port: RefCounted, terrain: Node3D, player: Node3D, sounds: Node, cl
 	if port.objects.get("combatants") == null or not player.has_method("present_combat"):
 		return false
 	player.struck = _struck_of(0, hero)
-	return player.present_combat(hero, _progress(0, hero, clock), _reset, _fall_of(0, hero, port))
+	if heading != null and not hero.is_empty():
+		hero = hero.merged({"heading": heading}, true)
+	return player.present_combat(hero, _progress(0, hero, clock), _reset, _fall_of(0, hero, port), real_delta)
 
 
 ## The blows `id` still gives way to now, or null.
@@ -292,10 +300,11 @@ func _fell(id: int, row: Dictionary, start: Variant, blow: Blow) -> void:
 	_falls[id] = {"tick": row.phase_start_tick, "run": run, "start": start, "dusted": start == null}
 
 
-## The blow of `striker` as its own attack lands it on `id`, by where the world has the two.
-func _blow_of(striker: int, id: int) -> Blow:
+## The blow of `striker` as its own attack with `weapon` lands it on `id`, by where the world has
+## the two.
+func _blow_of(striker: int, id: int, weapon: String) -> Blow:
 	var from := Transform3D(Basis(Vector3.UP, _visible[striker].heading), _points[striker])
-	var attack: Dictionary = _player.own_blow() if striker == 0 else creatures[striker].own_blow()
+	var attack: Dictionary = _player.own_blow(weapon) if striker == 0 else creatures[striker].own_blow()
 	if id == 0:
 		return Blow.landed(attack, from, _points[id], HERO_GIRTH, HERO_LOW, HERO_CHEST)
 	var body := creatures[id]
@@ -367,7 +376,9 @@ func _progress(id: int, row: Dictionary, clock: float) -> float:
 func receive(event: Dictionary, port: RefCounted, _sounds: Node) -> void:
 	var id: Variant = event.get("observed_id")
 	var tick: Variant = event.get("tick")
-	if typeof(id) != TYPE_INT or typeof(tick) != TYPE_INT or not event.get("cue") in CUES:
+	if typeof(id) != TYPE_INT or typeof(tick) != TYPE_INT or not event.get("cue") in CUES \
+			or (event.cue == "swing" and not event.get("weapon") is String) \
+			or (event.cue == "block" and not event.get("through") in range(101)):
 		_refuse("invalid combat event")
 		return
 	if _reset or port.paused or not _visible.has(id) or tick > _tick or tick <= _previous:
@@ -382,34 +393,44 @@ func resolve(port: RefCounted, sounds: Node) -> void:
 	if _inbox.is_empty():
 		return
 	var ticks := {}
+	# What each blow was struck with. The rows may tell of the hand after it: empty, if it broke.
+	var weapons := {}
+	# How much of each blow came through to the body, of those it did not feel whole.
+	var shares := {}
 	for event in _inbox:
 		var cues: Dictionary = ticks.get_or_add(event.tick, {})
 		(cues.get_or_add(event.observed_id, []) as Array).append(event.cue)
+		var swung: Dictionary = weapons.get_or_add(event.tick, {})
+		if event.cue == "swing":
+			swung[event.observed_id] = event.weapon
+		var through: Dictionary = shares.get_or_add(event.tick, {})
+		if event.cue == "block":
+			through[event.observed_id] = event.through / 100.0
 	var events := _inbox.duplicate()
 	_inbox.clear()
 	var held := false
 	var order := ticks.keys()
 	order.sort()
 	for tick: int in order:
-		held = _exchange(tick, ticks[tick], events, sounds) or held
+		held = _exchange(tick, ticks[tick], weapons[tick], shares[tick], events, sounds) or held
 	if held:
 		refresh(port, _terrain, _player, sounds, _clock)
 
 
-func _exchange(tick: int, cues: Dictionary, events: Array[Dictionary], sounds: Node) -> bool:
+func _exchange(tick: int, cues: Dictionary, weapons: Dictionary, shares: Dictionary, events: Array[Dictionary], sounds: Node) -> bool:
 	var landed: Array[int] = []
 	for id: int in cues:
 		var row: Dictionary = _visible[id]
 		var creature: bool = id != 0
 		var own: Array = cues[id]
 		if "windup" in own and creature:
-			sounds.combat_cue(id, "monster_growl")
+			_sound(sounds, id, "monster_growl")
 		if "swing" in own:
 			if not "miss" in own:
 				landed.append(id)
-			sounds.combat_cue(id, Bodies.row(row.kind).swing if creature else CombatAudio.swing(row.weapon, false))
+			_sound(sounds, id, Bodies.row(row.kind).swing if creature else CombatAudio.swing(weapons[id], false))
 		if "miss" in own:
-			sounds.combat_cue(id, "miss")
+			_sound(sounds, id, "miss")
 	var held := false
 	for id: int in cues:
 		var own: Array = cues[id]
@@ -417,7 +438,8 @@ func _exchange(tick: int, cues: Dictionary, events: Array[Dictionary], sounds: N
 		var block := "block" in own
 		if not (hurt or block or "fall" in own):
 			continue
-		var kind := "kill" if "fall" in own else ("partial" if block and hurt else ("hurt" if hurt else "deflect"))
+		var killed := "fall" in own
+		var share: float = shares.get(id, 1.0)
 		var row: Dictionary = _visible[id]
 		var at := _ground(id)
 		var striker := _striker(id, at, landed)
@@ -426,14 +448,14 @@ func _exchange(tick: int, cues: Dictionary, events: Array[Dictionary], sounds: N
 		var flat := toward.normalized() if toward.length_squared() > 0.0001 else Vector3.BACK
 		var body: Node3D = _player if id == 0 else creatures.get(id)
 		var chest: float = HERO_CHEST if id == 0 else creatures[id].chest
-		effects.impact(kind, at + Vector3.UP * chest - flat * 0.2, flat, tick, id, body)
-		var hold: float = HOLDS[kind] * _tps
+		effects.impact(killed, share, at + Vector3.UP * chest - flat * 0.2, flat, tick, id, body)
+		var hold := (HOLDS.kill if killed else HOLDS.hurt * share) * _tps
 		held = held or hold > 0
 		if hurt and id != 0:
 			_driven[id] = {"tick": tick, "push": flat}
 		# A body that is felled falls by the blow; one that stays up sways with it.
-		if hurt and kind != "kill":
-			_sway(id, striker if id != 0 else _hitter(cues), tick, PARTIAL if block else 1.0)
+		if hurt and not killed:
+			_sway(id, striker if id != 0 else _hitter(cues), tick, weapons, maxf(share * share, LEAST_SWAY))
 		if hold > 0:
 			for one: int in [id, striker]:
 				if one >= 0:
@@ -442,17 +464,25 @@ func _exchange(tick: int, cues: Dictionary, events: Array[Dictionary], sounds: N
 						_struck[one].stop(tick, hold)
 		# One impact per exchange as in v1: armour rings, then flesh or the hero's own hurt.
 		if block:
-			sounds.combat_cue(id, "block_shield")
+			_sound(sounds, id, "block_shield")
 		if hurt:
-			var weapon: String = _visible[striker].weapon if striker >= 0 else ""
-			sounds.combat_cue(id, "hurt" if id == 0 else CombatAudio.hit(weapon))
-		if kind == "kill":
-			sounds.combat_cue(id, "kill")
-			if _fell_limp(id, row, tick, events):
+			_sound(sounds, id, "hurt" if id == 0 else CombatAudio.hit(weapons.get(striker, "")))
+		if killed:
+			_sound(sounds, id, "kill")
+			if _fell_limp(id, row, tick, weapons, events):
 				continue
 			var landing: float = _fall_ticks * 0.55 if id == 0 else creatures[id].landing_seconds * _tps
 			effects.land(at, _breadth(id), tick + landing)
 	return held
+
+
+## Full from anywhere near the player, and from there on the fainter the further off.
+func _sound(sounds: Node, id: int, cue: String) -> void:
+	var spot: Vector3 = _points[id]
+	var away := spot.distance_to(_points.get(0, spot))
+	var left := inverse_lerp(SILENT, minf(_near, SILENT - 1.0), away)
+	if left > 0.0:
+		sounds.combat_cue(id, cue, linear_to_db(minf(left, 1.0)))
 
 
 func _breadth(id: int) -> float:
@@ -461,7 +491,7 @@ func _breadth(id: int) -> float:
 
 ## Lets go of a body felled in `tick`, if it is one that falls by its blow. The hero does so only
 ## when the blow is known: one that hunger fells sinks down.
-func _fell_limp(id: int, row: Dictionary, tick: int, events: Array[Dictionary]) -> bool:
+func _fell_limp(id: int, row: Dictionary, tick: int, weapons: Dictionary, events: Array[Dictionary]) -> bool:
 	if row.phase != "fallen" or row.phase_start_tick != tick or _falls.has(id):
 		return false
 	if not (_player.has_method("fall_by") if id == 0 else creatures[id].falls_limp()):
@@ -471,7 +501,7 @@ func _fell_limp(id: int, row: Dictionary, tick: int, events: Array[Dictionary]) 
 	if id == 0 and not known:
 		return false
 	var start: float = tick + _holds[id].ticks
-	_fell(id, row, start, _blow_of(striker, id) if known else Blow.unseen(row.heading, creatures[id].girth, creatures[id].chest))
+	_fell(id, row, start, _blow_of(striker, id, weapons.get(striker, "")) if known else Blow.unseen(row.heading, creatures[id].girth, creatures[id].chest))
 	return true
 
 
@@ -483,10 +513,10 @@ func _ground(id: int) -> Vector3:
 
 ## Has `id` give way from `tick` on to the blow of `striker`; with none known it does not, as any
 ## lean could be into the one that struck.
-func _sway(id: int, striker: int, tick: int, scale: float) -> void:
+func _sway(id: int, striker: int, tick: int, weapons: Dictionary, scale: float) -> void:
 	if striker < 0:
 		return
-	(_struck.get_or_add(id, StruckSway.new()) as StruckSway).take(tick, _blow_of(striker, id), scale)
+	(_struck.get_or_add(id, StruckSway.new()) as StruckSway).take(tick, _blow_of(striker, id, weapons.get(striker, "")), scale)
 
 
 ## Whose blow the hero took in this tick, or -1 when the cues do not say: every landed blow gives

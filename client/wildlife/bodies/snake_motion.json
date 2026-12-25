@@ -1,0 +1,167 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "snake",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    149
+   ],
+   "duration_sec": 5.0,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "root",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link1",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link2",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link3",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link4",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link5",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link6",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link7",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link8",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link9",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link10",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link11",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link12",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "move": {
+   "play_range": [
+    0,
+    35
+   ],
+   "duration_sec": 1.2,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "root",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link1",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link2",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link3",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link4",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link5",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link6",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link7",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link8",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link9",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link10",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link11",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "link12",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ],
+   "stride_cycles": 1,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.6875
+    ]
+   }
+  }
+ }
+}

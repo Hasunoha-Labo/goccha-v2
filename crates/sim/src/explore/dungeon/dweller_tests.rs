@@ -1,6 +1,7 @@
 //! Who else lives below, in the game a player starts: met on the way to the ring, unseen and
 //! unheard until then, and in the journey for good from its first tick.
 use super::*;
+use crate::explore::Dungeons;
 use crate::explore::motion::BODY_RADIUS_UNITS;
 use crate::explore::{Cue, EntranceKind, SiteRole};
 
@@ -17,6 +18,7 @@ fn colony(kind: EntranceKind) -> usize {
         EntranceKind::Ruins => 4,
         EntranceKind::Crypt => 5,
         EntranceKind::Watchtower => 0,
+        EntranceKind::RockCave => unreachable!("made as somebody goes down"),
     }
 }
 
@@ -29,7 +31,8 @@ fn kind_of(w: &World, plane: Plane) -> EntranceKind {
 
 /// `content` with nobody below but the posted creatures.
 fn nobody() -> Content {
-    let none = json!({"abandoned_mine": [], "crypt": [], "ruins": [], "watchtower": []});
+    let none =
+        json!({"abandoned_mine": [], "crypt": [], "rock_cave": [], "ruins": [], "watchtower": []});
     let change = Change::new(Kind::Dwellers, None, "/places", none);
     CONTENT.with(&[change]).unwrap()
 }
@@ -78,9 +81,9 @@ fn walk_on(w: &mut World, way: &[Cell]) {
 }
 
 /// One look at the screen and what a plain player does about it: on along `way` until a bat stirs,
-/// then stand and, where `strikes`, strike whenever it is in reach.
+/// then stand and, where `strikes`, strike whenever it is in reach, and on again once none is left.
 fn play_on(w: &mut World, way: &[Cell], strikes: bool, ticks: u64) -> Vec<Event> {
-    match bat(w).filter(|bat| bat.phase != Phase::Idle) {
+    match bat(w).filter(|bat| !matches!(bat.phase, Phase::Idle | Phase::Fallen)) {
         None => walk_on(w, way),
         Some(bat) => {
             w.apply(Command::Stop).unwrap();
@@ -184,12 +187,18 @@ fn an_ordinary_expedition_meets_and_fights_the_bats() {
     }
     let raised = bat(&w).unwrap();
     assert_ne!(raised.position, home, "it came out to meet the traveller");
-    assert_eq!(raised.phase_end_tick - raised.phase_start_tick, 24);
+    assert_eq!(raised.phase_end_tick - raised.phase_start_tick, 34);
     assert!(raised.tell.is_some() && raised.armor.is_empty());
+    let felled = |w: &World| {
+        let rows = w.objects().combatants.into_iter();
+        rows.filter(|c| is_bat(&c.kind) && c.phase == Phase::Fallen)
+            .count()
+    };
+    let colony = colony(kind_of(&w, plane));
     // They bite before the traveller answers.
     for i in 0..20 * TICKS_PER_SECOND {
         events.extend(play_on(&mut w, &way, i > 60, 1));
-        if bat(&w).is_some_and(|b| b.phase == Phase::Fallen) {
+        if felled(&w) == colony {
             break;
         }
     }
@@ -199,11 +208,8 @@ fn an_ordinary_expedition_meets_and_fights_the_bats() {
         })
     };
     assert!(heard(raised.observed_id, Cue::Swing) && heard(raised.observed_id, Cue::Fall));
-    let rows = w.objects().combatants;
-    let felled = |c: &&crate::explore::CombatantView| is_bat(&c.kind) && c.phase == Phase::Fallen;
-    let colony = colony(kind_of(&w, plane));
-    assert_eq!(rows.iter().filter(felled).count(), colony);
-    let (left, most) = rows[0].health.unwrap();
+    assert_eq!(felled(&w), colony);
+    let (left, most) = w.objects().combatants[0].health.unwrap();
     println!("{left} of {most} left after {colony} bats");
     assert!(left > 0);
     w.audit().unwrap();
@@ -216,7 +222,7 @@ fn an_ordinary_expedition_meets_and_fights_the_bats() {
 fn a_bat_out_of_sight_changes_nothing_a_player_can_tell() {
     let (plane, gate) = den(7);
     let mut with = expedition(7);
-    let mut without = begin(7, &nobody(), COMBAT, LAYOUTS);
+    let mut without = begin(7, &nobody(), COMBAT, Dungeons::built_in());
     assert_eq!(fighters_on(&without, plane).len(), 1);
     let same = |a: &World, b: &World| {
         assert_eq!(a.observe(), b.observe());
@@ -254,8 +260,7 @@ fn a_bat_out_of_sight_changes_nothing_a_player_can_tell() {
 #[test]
 fn a_journey_keeps_its_own_dwellers_whatever_the_file_says_later() {
     let swarm = json!([{"enemy": BAT, "count": 8}]);
-    let swarms =
-        json!({"abandoned_mine": swarm, "crypt": swarm, "ruins": swarm, "watchtower": swarm});
+    let swarms = json!({"abandoned_mine": swarm, "crypt": [], "rock_cave": [], "ruins": swarm, "watchtower": swarm});
     let swarms = CONTENT
         .with(&[Change::new(Kind::Dwellers, None, "/places", swarms)])
         .unwrap();
@@ -271,7 +276,7 @@ fn a_journey_keeps_its_own_dwellers_whatever_the_file_says_later() {
         uncut.save_with(&path, *DEFINITIONS).unwrap();
         let mut cut = World::resume_with(&path, now).unwrap();
         // The file does say otherwise.
-        let other = begin(7, content, COMBAT, LAYOUTS);
+        let other = begin(7, content, COMBAT, Dungeons::built_in());
         assert_ne!(
             fighters_on(&other, plane).len(),
             fighters_on(&uncut, plane).len()
@@ -318,7 +323,9 @@ fn a_fight_with_a_bat_through_files_is_the_fight_without_them() {
     }
     let mut phases = std::collections::BTreeSet::new();
     for i in 0..400 {
-        t.play(|w| play_on(w, &way, i > 60, 1));
+        // It is let strike once, however long it takes to come.
+        let strikes = phases.contains("Recover");
+        t.play(|w| play_on(w, &way, strikes, 1));
         if i % 5 == 0 {
             t.reopen();
         }
@@ -331,4 +338,73 @@ fn a_fight_with_a_bat_through_files_is_the_fight_without_them() {
         assert!(phases.contains(phase), "{phase}: {phases:?}");
     }
     println!("phases through {} files: {phases:?}", t.files);
+}
+
+/// Whoever chased the traveller to the stairs does not lie in wait there: each goes back to its own
+/// seat while nobody is on the floor, and the floor then rests as if nobody had come.
+#[test]
+fn a_den_left_behind_is_back_on_its_seats() {
+    let (mut dens, mut stirred) = (0, 0);
+    for seed in 0..12 {
+        let mut w = expedition(seed);
+        let floors: Vec<_> = dungeon::floors(&w.area).map(|(plane, _)| plane).collect();
+        let den = |&plane: &Plane| fighters_on(&w, plane).len() > 3;
+        let Some(plane) = floors.into_iter().find(den) else {
+            continue;
+        };
+        dens += 1;
+        let seats = fighters_on(&w, plane);
+        let distinct: std::collections::BTreeSet<_> = seats.iter().map(|&(_, at)| at).collect();
+        assert_eq!(distinct.len(), seats.len());
+        let (last, _) = *seats.last().unwrap();
+        let home = w.individuals.drive(last).unwrap().home().unwrap();
+        let up = w.observe().player.position;
+        stand_on(&mut w, plane, home);
+        w.advance(96 * TICK_MICROS);
+        assert!(!w.fallen(), "{seed}");
+        stand_on(&mut w, Plane::default(), up);
+        let away = fighters_on(&w, plane);
+        stirred += away.iter().zip(&seats).filter(|(a, b)| a != b).count();
+        for _ in 0..40 {
+            w.advance(64 * TICK_MICROS);
+        }
+        assert_eq!(fighters_on(&w, plane), seats, "{seed}");
+        for (id, seat) in seats {
+            let (own, attention) = w.individuals.dwells(id).unwrap();
+            assert_eq!(own, seat);
+            assert!(attention.rests(seat, own), "{seed}");
+        }
+    }
+    assert!(dens >= 4 && stirred >= 8, "{dens} dens, {stirred} stirred");
+}
+
+/// How far somebody goes from its seat decides nothing about where anybody, or anything, is put.
+#[test]
+fn a_wider_territory_moves_nobody() {
+    let with = |units: i32| {
+        let of = |id| Change::new(Kind::Enemy, Some(id), "/pursuit/territory_units", units);
+        CONTENT.with(&[of("iron_beetle"), of(BAT)]).unwrap()
+    };
+    let contents = [1000, 4096, 20_000].map(with);
+    for seed in 0..3 {
+        let [first, others @ ..] = contents.each_ref().map(|content| {
+            let w = begin(seed, content, COMBAT, Dungeons::built_in());
+            let foes = w.individuals.driven().into_iter();
+            let foes: Vec<_> = foes
+                .map(|(id, drive)| {
+                    let at = w.individuals.read_character(id, |p, _, _| p);
+                    (id, w.individuals.plane(id), at, drive.watch())
+                })
+                .collect();
+            let planes: std::collections::BTreeSet<_> = foes.iter().map(|foe| foe.1).collect();
+            let chests: Vec<_> = planes
+                .into_iter()
+                .map(|plane| w.individuals.chests(plane))
+                .collect();
+            assert!(chests.iter().flatten().count() > 0);
+            (foes, chests, w.chest_contents(), w.area)
+        });
+        assert!(first.0.len() > 10);
+        assert!(others.iter().all(|other| *other == first), "{seed}");
+    }
 }

@@ -87,8 +87,8 @@ func _play() -> String:
 	view._pickup_feedback("")
 	_filming = not _stills
 	await _wait(0.4)
-	# The sword is nearly worn out by the first blow and breaks at the second, the vest between.
-	for step: String in ["give", "take", "give"]:
+	# The sword is nearly worn out by the first blow and breaks at the third, the vest between.
+	for step: String in ["give", "take", "give", "give"]:
 		var was := _left("hand" if step == "give" else "body")
 		failure = await fight.stand() if step == "take" else await _strike()
 		for i in FPS:
@@ -106,9 +106,6 @@ func _play() -> String:
 	drive.tap(KEY_SPACE)
 	await _wait(0.2 if _stills else 0.6)
 	await _body("body_broken")
-	if _stills:
-		for slot: String in ["hand", "body"]:
-			await _rest(view.status_panel.gear_marks[slot][0].get_global_rect().get_center(), "mark_" + slot)
 	drive.tap(KEY_TAB)
 	await _wait(0.3)
 	_open_gear()

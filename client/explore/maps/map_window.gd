@@ -126,8 +126,8 @@ func _init() -> void:
 	_page = UiStyle.vbox(pages, 6)
 	_page.name = "MapPage"
 	_page.custom_minimum_size = Vector2(PAGE, HEIGHT)
-	_hints = Widgets.key_hint_bar([[KeyNames.of("ui_up") + KeyNames.of("ui_down"), "選ぶ"],
-			[KeyNames.of("ui_accept"), WORDS.go], [KeyNames.of("ui_cancel"), "閉じる"]])
+	_hints = Widgets.key_hint_bar([[func() -> String: return KeyNames.of("ui_up") + KeyNames.of("ui_down"), "選ぶ"],
+			[&"ui_accept", WORDS.go], [&"ui_cancel", "閉じる"]])
 	_hints.size_flags_horizontal = SIZE_SHRINK_END
 	column.add_child(_hints)
 	question.answered.connect(_answered)
@@ -311,11 +311,11 @@ func _show_page() -> void:
 	var rest := Control.new()
 	rest.size_flags_vertical = SIZE_EXPAND_FILL
 	_page.add_child(rest)
-	var go := Widgets.keycap_slab_button(WORDS.go, KeyNames.of("ui_accept"), "cta_brass", _go, 40.0)
+	var go := Widgets.keycap_slab_button(WORDS.go, &"ui_accept", "cta_brass", _go, 40.0)
 	go.name = "Go"
 	go.disabled = not entry.playable()
 	if entry.kept:
-		var away := Widgets.keycap_slab_button(WORDS.let_go, KeyNames.of("map_copy_remove"), "slab_walnut", _ask_let_go, 38.0)
+		var away := Widgets.keycap_slab_button(WORDS.let_go, &"map_copy_remove", "slab_walnut", _ask_let_go, 38.0)
 		away.name = "LetGo"
 		away.size_flags_horizontal = SIZE_SHRINK_END
 		_page.add_child(away)

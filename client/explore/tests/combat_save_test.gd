@@ -49,7 +49,8 @@ func _fight(path: String) -> String:
 		port.set_move(forward)
 	for i in 240:
 		_both(drive, plain, dt)
-		if plain.objects.combatants[1].phase == "windup":
+		# A gatepost hides it for a moment on the way to it.
+		if plain.objects.combatants.size() > 1 and plain.objects.combatants[1].phase == "windup":
 			break
 	for port: RefCounted in [scene.port, plain]:
 		port.set_move(Vector2.ZERO)

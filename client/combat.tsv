@@ -1,8 +1,13 @@
-combat	2	5
-# Who the traveller is in a fight: HP, power, reach (Pos), windup ticks, recovery ticks
-player	36	18	1440	16	28
+combat	3	6
+# Who the traveller is in a fight: HP, reach (Pos), windup ticks, recovery ticks
+player	36	1440	16	28
+# The bare hand: what it is of, width and thickness (about mm). The arm behind it is the one that
+# every weapon is made for (goccha_items ARM)
+fist	bone	40	16
+# What a blow on the traveller has to go through under what is worn, and how deep (1/100 mm)
+skin	flesh	300
 # The enemy posted at the start and in every place, by its id in content/enemies/enemies.json,
 # and the preferred distance (tiles)
 posting	iron_beetle	6
-# Protection points per damage absorbed, strike ticks, hurt ticks
-impact	4	6	10
+# Strike ticks, hurt ticks
+impact	6	10

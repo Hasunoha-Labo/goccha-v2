@@ -7,6 +7,9 @@ use std::collections::BTreeSet;
 pub(super) struct PersistentId(u64);
 
 impl PersistentId {
+    /// No individual has it, and every one comes after it.
+    pub(super) const BEFORE_ALL: Self = Self(0);
+
     pub(super) fn stored(self) -> u64 {
         self.0
     }

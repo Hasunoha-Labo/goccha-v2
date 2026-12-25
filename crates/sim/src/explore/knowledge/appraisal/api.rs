@@ -29,7 +29,10 @@ impl World {
     }
 
     pub fn learn_arcane_appraiser(&mut self) -> Result<Learning, AppraisalRefusal> {
-        self.individuals.appraiser_mut(self.control.0)?.learn()
+        let own = self.control.0;
+        let able = self.individuals.able(own);
+        let able = able.ok_or(AppraisalRefusal::Unavailable)?;
+        self.individuals.appraiser_mut(own)?.learn(able)
     }
 }
 

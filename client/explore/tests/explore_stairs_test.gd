@@ -3,10 +3,13 @@ extends SceneTree
 
 const Driver := preload("res://explore/tests/driver.gd")
 const CaseRunner := preload("res://explore/tests/case_runner.gd")
+const DrawnGround := preload("res://explore/tests/drawn_ground.gd")
 const PastCreature := preload("res://explore/tests/past_creature.gd")
+const Furniture := preload("res://furniture/furniture.gd")
 const UNIT := GocchaExplore.UNITS_PER_TILE
 
 var drive: Driver
+var gate := Vector2.INF
 var saves := DirAccess.create_temp("stairs")
 
 
@@ -21,10 +24,13 @@ func _run() -> void:
 	current_scene = view
 	view.set_process(false)
 	drive = Driver.new(self, null, null, view)
-	await CaseRunner.run(self, [_journey], _finish, func(ran: int) -> String:
-		if OS.get_cmdline_user_args().has("--capture"):
-			print("GOCCHA_EXPLORE_STAIRS_TEST_OK")
-		return "explore stairs: %d default journey" % ran)
+	await CaseRunner.run(self, [_journey], _finish, _summary)
+
+
+func _summary(ran: int) -> String:
+	if OS.get_cmdline_user_args().has("--capture"):
+		print("GOCCHA_EXPLORE_STAIRS_TEST_OK")
+	return "explore stairs: %d default journey" % ran
 
 
 func _stairs(unicode: int) -> void:
@@ -99,17 +105,23 @@ func _avoided(cell: Vector2i, from := cell) -> bool:
 
 
 static func _floor(known: Dictionary, cell: Vector2i) -> bool:
-	return known.has(cell) and not known[cell].ground in ["rock", "water"]
+	return known.has(cell) and not known[cell].ground in ["rock", "water"] and not known[cell].feature in ["pillar", "opening"]
 
 
 ## Remembered floor by fewest steps from where the player stands, as each cell's previous cell.
-## Goes round creatures the player has seen, and round chests, which fill their cells.
+## Goes round creatures the player has seen, and round chests and what else fills its cells.
 func _paths(known: Dictionary) -> Dictionary:
 	for row: Dictionary in drive.view.port.objects.combatants:
 		if row.observed_id != 0:
 			wary[row.observed_id] = Vector2(row.position) / UNIT
 	var start := Vector2i(drive.here().floor())
 	var shut: Array = drive.view.port.objects.chests.map(func(row: Dictionary) -> Vector2i: return Vector2i(row.position / UNIT))
+	for thing: Dictionary in drive.view.port.things_after(0):
+		var row := Furniture.row(thing.piece)
+		if row.blocks:
+			var turn := Vector2(thing.facing).angle_to(Vector2.DOWN)
+			for own: Array in row.cells:
+				shut.append(thing.cell + Vector2i(Vector2(own[0], own[1]).rotated(-turn).round()))
 	var came := {start: start}
 	var queue: Array[Vector2i] = [start]
 	while not queue.is_empty():
@@ -145,8 +157,46 @@ func _travel(goal: Vector2, found := Callable()) -> String:
 	return ""
 
 
+## The chests and creatures seen on this floor so far.
+func _met() -> int:
+	for row: Dictionary in drive.view.port.objects.combatants:
+		if row.observed_id != 0:
+			wary.get_or_add(row.observed_id, Vector2(row.position) / UNIT)
+	return drive.view.port.objects.chests.size() + wary.size()
+
+
+## The ring among what is in sight, or {}.
+func _ring() -> Dictionary:
+	for item: Dictionary in drive.view.port.objects.items:
+		if item.visible and item.appearance == "silver_ring":
+			return item
+	return {}
+
+
+## Walks to a free cell from whose middle `item` is in reach, as it may lie on what fills its own.
+func _travel_beside(item: Dictionary) -> String:
+	var at := Vector2(item.position) / UNIT
+	var came := _paths(drive.view.port.known_land())
+	for side: Vector2i in [Vector2i.ZERO] + SIDES:
+		var cell := Vector2i(at.floor()) + side
+		var middle := Vector2(cell) + Vector2(0.5, 0.5)
+		if came.has(cell) and middle.distance_to(at) <= 1.0:
+			return _travel(middle)
+	return "no free cell beside %s" % at
+
+
+## Goes on to the next of what is in reach until it is `item`.
+func _mark(item: Dictionary) -> bool:
+	for i in drive.view.port.objects.items.size():
+		if drive.view.pickup.target == item.observed_id:
+			return true
+		drive.tap(KEY_X)
+		drive.frame()
+	return drive.view.pickup.target == item.observed_id
+
+
 ## Explores as a player does by sight: walks to the nearest remembered floor that borders
-## unseen land until `found` holds, and thinks again where a chest comes into sight.
+## unseen land until `found` holds, and thinks again where a chest or a creature comes into sight.
 func _explore(found: Callable) -> String:
 	for i in 200:
 		if found.call():
@@ -160,9 +210,9 @@ func _explore(found: Callable) -> String:
 				break
 		if edge == null:
 			return "explored the whole floor without finding it"
-		var chests: int = drive.view.port.objects.chests.size()
+		var met := _met()
 		var failed := _travel(Vector2(edge) + Vector2(0.5, 0.5), func() -> bool:
-			return found.call() or drive.view.port.objects.chests.size() != chests)
+			return found.call() or _met() != met)
 		if failed != "" and failed != "found":
 			return failed
 	return "still exploring after 200 legs"
@@ -198,7 +248,7 @@ func _reopen() -> String:
 	if fresh.snapshot != port.snapshot or fresh.objects != port.objects or fresh.known_land() != port.known_land():
 		return "floor observations changed on reload"
 	var below: bool = port.stairs.return_at != null
-	if fresh.stairs != port.stairs or drive.view.has_node("ReturnStair") != below:
+	if fresh.stairs != port.stairs or (drive.view.land.ways().size() != port.stairs.ways.size()):
 		return "lost or stale stairs after reload"
 	if _sky_shown() == below:
 		return "wrong floor lighting after reload"
@@ -222,6 +272,77 @@ func _check_body() -> String:
 	return ""
 
 
+## The way that leads there as the world tells of it on this floor, or {}.
+func _way(leads: String) -> Dictionary:
+	for way: Dictionary in drive.view.port.stairs.ways:
+		if way.leads == leads:
+			return way
+	return {}
+
+
+## Walks to the stairs seen and clicks on their steps from there, which offers them; one floor on by the key.
+## Notes how the floor is left.
+func _down_a_flight(floors: Array[Dictionary]) -> String:
+	var port: RefCounted = drive.view.port
+	var way := _way("down")
+	var down := Vector2(way.at) / UNIT
+	var failed := _travel(down)
+	drive.frame()
+	if failed != "":
+		return failed
+	if not drive.view._status.text.contains(">  下の階へ下りる"):
+		return "the stairs down are not offered: %s" % drive.view._status.text
+	var step := Vector2i(down.floor()) + Vector2i(way.towards)
+	if not DrawnGround.open(drive.view, step):
+		return "the ground is still drawn over the steps at %s" % step
+	if absf(drive.view.player.position.y) > 0.001:
+		return "the figure does not stand on level floor before the steps"
+	floors.append({"up": Vector2(_way("up").at) / UNIT, "down": down, "land": port.known_land()})
+	_stairs(62)
+	wary.clear()
+	var up := _way("up")
+	if up.is_empty() or drive.here() != Vector2(up.at) / UNIT or up.outside:
+		return "the stairs down ended at %s" % drive.here()
+	drive.frame()
+	return _check_body()
+
+
+## From where the last floor's stairs lead up, to where those of the first lead out.
+func _up_every_flight(floors: Array[Dictionary]) -> String:
+	for i in range(floors.size() - 1, -1, -1):
+		_stairs(60)
+		wary.clear()
+		var left := floors[i]
+		if drive.here() != left.down or drive.view.port.known_land() != left.land:
+			return "floor %d is not as it was left" % (i + 1)
+		var failed := _travel(left.up)
+		if failed != "":
+			return "up from floor %d: %s" % [i + 1, failed]
+	return ""
+
+
+func _approach() -> String:
+	var port: RefCounted = drive.view.port
+	var marker: Vector3 = port.landmark_point()
+	if not marker.is_finite():
+		return "no visible guide"
+	# Follow the cemetery road towards the light until the entrance is seen, round the beetle
+	# that comes to meet the walker.
+	var failed := PastCreature.walk(drive, Vector2(drive.here().x, marker.z + 4.0))
+	if failed != "":
+		return failed
+	gate = Vector2.INF
+	var seen := Driver.nearest_gate(port)
+	if not seen.is_empty():
+		gate = Vector2(seen.position) / UNIT
+	if not gate.is_finite() or port.stairs.available:
+		return "expected a visible but distant gate"
+	failed = _walk(gate)
+	if failed != "" or not port.stairs.available:
+		return "could not approach gate " + failed
+	return ""
+
+
 func _journey() -> String:
 	var view := drive.view
 	var port: RefCounted = view.port
@@ -236,23 +357,9 @@ func _journey() -> String:
 	drive.frame()
 	if port.objects.bag.items.size() != 1:
 		return "could not take the starting stone"
-	var marker: Vector3 = port.landmark_point()
-	if not marker.is_finite():
-		return "no visible guide"
-	# Follow the cemetery road towards the light until the entrance is seen, round the beetle
-	# that comes to meet the walker.
-	var failed := PastCreature.walk(drive, Vector2(drive.here().x, marker.z + 4.0))
+	var failed := _approach()
 	if failed != "":
 		return failed
-	var gate := Vector2.INF
-	for e: Dictionary in port.snapshot.entities:
-		if e.visible and e.kind == "dungeon_entrance":
-			gate = Vector2(e.position) / UNIT
-	if not gate.is_finite() or port.stairs.available:
-		return "expected a visible but distant gate"
-	failed = _walk(gate)
-	if failed != "" or not port.stairs.available:
-		return "could not approach gate " + failed
 	failed = await _still("gate")
 	if failed != "":
 		return failed
@@ -267,9 +374,10 @@ func _journey() -> String:
 	if is_instance_valid(surface) or port.area_size() == region or port.stairs.return_at == null:
 		return "surface did not close"
 	var landing := Vector2(port.stairs.return_at) / UNIT
-	if drive.here() != landing or not view.camera.attached or not view.has_node("ReturnStair"):
+	if drive.here() != landing or not view.camera.attached or view.land.ways().is_empty():
 		return "same-tick player, camera or stair failed to move"
-	if not port.objects.items.is_empty() or not port.objects.residents.is_empty() or not port.snapshot.entities.is_empty():
+	if not port.objects.items.is_empty() or not port.objects.residents.is_empty() \
+			or port.snapshot.entities.any(func(e: Dictionary) -> bool: return e.kind != "stair"):
 		return "surface objects leaked into basement"
 	if view.land.get_child_count() or view.objects.get_child_count() or view.terrain.covers(Vector2i(gate)):
 		return "surface drawing or picking survived descent"
@@ -280,14 +388,24 @@ func _journey() -> String:
 	failed = await _still("landing")
 	if failed != "":
 		return failed
-	failed = _explore(func() -> bool: return not port.objects.items.is_empty())
-	if failed != "":
-		return failed
-	if port.stairs.available or port.objects.items.size() != 1 or view.pickup.target:
+	var floors: Array[Dictionary] = []
+	while true:
+		failed = _explore(func() -> bool: return not _ring().is_empty() or not _way("down").is_empty())
+		if failed != "":
+			return "on floor %d: %s" % [floors.size() + 1, failed]
+		if not _ring().is_empty():
+			break
+		failed = _down_a_flight(floors)
+		if failed != "":
+			return "on floor %d: %s" % [floors.size() + 1, failed]
+		landing = drive.here()
+	if floors.is_empty() or floors.size() > 2:
+		return "%d floors to go down in a crypt" % floors.size()
+	if port.stairs.available or view.pickup.target:
 		return "expected a distant find with no nearby stair"
-	var ring: Dictionary = port.objects.items[0]
-	failed = _travel(Vector2(ring.position) / UNIT)
-	if failed != "" or view.pickup.target != ring.observed_id:
+	var ring := _ring()
+	failed = _travel_beside(ring)
+	if failed != "" or not _mark(ring):
 		return "could not approach find " + failed
 	failed = await _still("ring")
 	if failed != "":
@@ -297,19 +415,34 @@ func _journey() -> String:
 		return failed
 	view = drive.view
 	port = view.port
-	if view.pickup.target != ring.observed_id:
+	if not _mark(ring):
 		return "reloaded a different ring"
 	drive.tap(KEY_G)
 	drive.frame()
+	for i in 60:
+		if not view.orders.active():
+			break
+		drive.frame()
 	failed = _travel(landing)
+	if failed != "":
+		return failed
+	failed = await _bag_blocks_stairs(60, "<  上の階へ上る")
+	if failed != "":
+		return failed
+	var last: Dictionary = port.known_land()
+	var beside: Array = port.objects.items.map(func(item: Dictionary) -> int: return item.observed_id)
+	if beside.is_empty():
+		return "nothing lay beside the ring"
+	failed = _up_every_flight(floors)
 	if failed != "":
 		return failed
 	failed = await _bag_blocks_stairs(60, "<  地上へ戻る")
 	if failed != "":
 		return failed
+	landing = floors[0].up
 	var basement: Dictionary = port.known_land()
 	_stairs(60)
-	if port.area_size() != region or drive.here() != gate or view.has_node("ReturnStair"):
+	if port.area_size() != region or drive.here() != gate or not view.land.ways().is_empty():
 		return "wrong return location or stale landing"
 	if not view.terrain.covers(Vector2i(gate)) or not view.land.get_child_count() or port.known_land() != old_land:
 		return "surface drawing or memory was lost"
@@ -346,14 +479,28 @@ func _journey() -> String:
 	_stairs(62)
 	if port.known_land() != basement or not port.objects.items.is_empty() or drive.here() != landing:
 		return "basement memory or pickup lost on revisit"
+	# All the way down once more over the floors as they are remembered, and up again.
+	for i in floors.size():
+		failed = _travel(floors[i].down)
+		if failed != "":
+			return "back on floor %d: %s" % [i + 1, failed]
+		_stairs(62)
+	# What lay beside the ring is remembered there, and the ring is not.
+	var left: Array = port.objects.items.map(func(item: Dictionary) -> int: return item.observed_id)
+	if port.known_land() != last or left != beside or left.has(ring.observed_id):
+		return "the last floor is not as it was left"
+	failed = _up_every_flight(floors)
+	if failed != "":
+		return failed
 	# The same live world can also be supplied to a fresh scene while below.
 	var live: Object = port._world
+	landing = drive.here()
 	await drive.dispose()
 	drive = Driver.new(self, live)
-	if not drive.view.has_node("ReturnStair") or drive.here() != landing or _sky_shown():
+	if drive.view.land.ways().is_empty() or drive.here() != landing or _sky_shown():
 		return "opening downstairs lost the exit or basement lighting"
 	_stairs(60)
-	if drive.here() != gate or drive.view.has_node("ReturnStair"):
+	if drive.here() != gate or not drive.view.land.ways().is_empty():
 		return "could not return after reopening the scene"
 	print("default stairs: %s -> %s -> %s -> %s, %d g" % [
 			gate, landing, Vector2(ring.position) / UNIT, gate, port.objects.bag.weight_g])

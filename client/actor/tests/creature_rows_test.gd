@@ -73,10 +73,15 @@ func _keeps_to_the_ground(body: Node3D, row: Dictionary) -> String:
 		var failure := _grounded(body, row.idle)
 		if failure != "":
 			return failure
+	var corners := Probe.corners(body.skeleton)
 	for phase: String in ["windup", "strike", "recover"]:
 		for progress: float in [0.0, 0.25, 0.5, 0.75, 1.0]:
 			_show(body, phase, progress, 0.5, 4.0)
 			var low: float = Probe.lowest(body.skeleton, 0.0, []).all
+			# The quick way that the longer trials take finds the same as every vertex does.
+			var deep: float = Probe.depth(body.skeleton, corners, -INF)[0]
+			if absf(deep + low) > 0.0001:
+				return "%s at %.2f is %.5f m deep by its corners and %.5f m by all it has" % [phase, progress, deep, -low]
 			if low < -CONTACT:
 				return "%s at %.2f sinks %.3f m" % [phase, progress, -low]
 	return ""
@@ -95,9 +100,17 @@ func _soles_stay_put(body: Node3D, row: Dictionary) -> String:
 		return ""
 	var walk: Dictionary = body.meta.entry(row.move)
 	var limbs: Array = (walk.get("locomotion", {}).get("per_limb_peak_cm", {}) as Dictionary).keys()
+	# One that walks by the rule for many legs has no steps in its clip: all its legs are judged.
+	if row.get("gait", false):
+		var bones: Skeleton3D = body.skeleton
+		limbs = row.planted.map(func(femur: String) -> String:
+			return bones.get_bone_name(bones.get_bone_children(bones.find_bone(femur))[0]))
 	var cycle: float = float(walk.duration_sec) / float(row.stride_cycles)
 	var pace: float = float(row.move_stride_m) / cycle
 	var state := {}
+	if row.get("gait", false):
+		body._seek(row.idle, 0.0)
+		state.soles = Probe.standing_soles(body.skeleton, limbs)
 	# A foot already down as the walk begins has no touchdown to measure from.
 	var waiting := limbs.duplicate()
 	for frame in ceili(2.5 * cycle / FRAME):

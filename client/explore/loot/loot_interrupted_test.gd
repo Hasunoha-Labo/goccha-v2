@@ -58,12 +58,14 @@ func _from_afar_and_saved_on_the_way() -> String:
 		if not drive.view.orders.active() or port.query_loot(body).reason != "out_of_reach":
 			return "%d ticks on the way: order %s, the body says %s" % [on_the_way, drive.view.orders.active(), port.query_loot(body)]
 		var stood: Vector2i = port.snapshot.player.position
+		# The save ends the walk, and the traveller comes to rest after it.
+		var rests: float = port.coast() * GocchaExplore.UNITS_PER_TILE + 1.0
 		failure = await _saved_on_the_way(90)
 		if failure != "":
 			return "saved %d ticks on the way: %s" % [on_the_way, failure]
 		port = drive.view.port
 		if _loot().visible or drive.view.orders.active() or port.snapshot.player.destination != null \
-				or port.query_loot(body).reason != "out_of_reach" or port.snapshot.player.position != stood:
+				or port.query_loot(body).reason != "out_of_reach" or Vector2(port.snapshot.player.position - stood).length() > rests:
 			return "saved %d ticks on, the walk went on to the body: window %s, order %s, toward %s, the body says %s" % [
 					on_the_way, _loot().visible, drive.view.orders.active(), port.snapshot.player.destination,
 					port.query_loot(body).reason]

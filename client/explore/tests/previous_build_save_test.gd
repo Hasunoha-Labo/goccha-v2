@@ -1,7 +1,7 @@
 extends SceneTree
 ## #211, #120: records earlier builds wrote with their own F5 (seed 7, a radius of 64 m): main at
 ## e1403ef8, whose items were TSV, and main at d76b67e1, the last with one kind of enemy, saved
-## in the middle of a beetle's windup. F9 says each is of an earlier build and leaves the scene
+## in the middle of a beetle's windup. F9 says each is of another build and leaves the scene
 ## alone, and F5 leaves it where it is and records the journey in a slot of its own.
 
 const Driver := preload("res://explore/tests/driver.gd")
@@ -54,7 +54,7 @@ func _protected(scene: Node, slot: Node, build: String) -> String:
 	drive.tap(KEY_F9)
 	if current_scene != scene or scene.port.snapshot != before:
 		return "F9 disturbed the scene"
-	if not slot.notice.text.contains("前の版のゲームの記録なので読み込めません（記録は形式 %d、" % FORMAT):
+	if not slot.notice.text.contains("ゲームの決まりが違う版の記録なので読み込めません"):
 		return "F9 said: " + slot.notice.text
 	var kept: String = slot.path
 	if FileAccess.get_file_as_bytes(kept) != record:

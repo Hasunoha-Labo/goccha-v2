@@ -1,14 +1,17 @@
 //! Static description of an area. Fixtures and future generators both
 //! produce an [`Area`]; the rules in this module tree only read it.
 
+mod buildings;
 pub(super) mod record;
-use super::dungeon::{Basement, Basements};
-use super::surface::SiteRole;
+use super::dungeon::{Basements, Storey};
+use super::noticing;
+use super::surface::{OldGround, SiteRole};
 /// What a tile allows is shared with the maps drawn on the land.
 pub use goccha_map::{
     Cell, Corners, Feature, Ground, MAX_HEIGHT_STEPS, Pos, SLOPE_LIMIT_STEPS, Tile, UNITS_PER_TILE,
 };
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// Real size of a tile edge.
 pub const MILLIMETRES_PER_TILE: i32 = 1000;
@@ -30,6 +33,8 @@ pub enum EntityKind {
     Landmark,
     DungeonEntrance,
     Site,
+    /// A way off a floor below, at the cell one stands on to use it.
+    Stair,
 }
 
 /// A named place with an identity. It is noticed when its cell is seen.
@@ -59,13 +64,15 @@ impl Terrain {
     /// In [`Self::ground`], a tile the observer has never seen.
     pub const UNKNOWN: u8 = Self::GROUNDS.len() as u8;
     /// Indexed by the discriminants of [`Ground`].
-    pub const GROUNDS: [Ground; 6] = [
+    pub const GROUNDS: [Ground; 8] = [
         Ground::Grass,
         Ground::Road,
         Ground::Dirt,
         Ground::Water,
         Ground::Rock,
         Ground::Stone,
+        Ground::Cartway,
+        Ground::Footway,
     ];
 
     /// Leaves out what `known` does not cover: the ground and trees of other
@@ -92,6 +99,15 @@ impl Terrain {
     }
 }
 
+/// A cell with something on it that is noticed by its size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct Standing {
+    pub index: usize,
+    pub longest: i32,
+    /// Seen over whatever stands between. A comparison of real heights may replace this later.
+    pub tall: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Area {
     width: i32,
@@ -102,11 +118,13 @@ pub struct Area {
     places: Vec<Place>,
     by_cell: BTreeMap<usize, Vec<usize>>,
     start: Cell,
-    tall: Vec<usize>,
+    standing: Vec<Standing>,
     roles: BTreeMap<EntityId, SiteRole>,
     pub(super) facing: (i32, i32),
     /// Floors below entrances, generated once with the world.
     basements: Basements,
+    /// What the ground keeps of those before, worked out once with the world.
+    old: Arc<OldGround>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,6 +147,48 @@ pub enum AreaError {
 pub const MAX_AREA_SIDE: i32 = 1 << 15;
 
 impl Area {
+    /// A number for all of it, to tell two apart without keeping them.
+    #[cfg(test)]
+    pub(super) fn mark(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        struct Quick(u64);
+        impl Hasher for Quick {
+            fn write(&mut self, bytes: &[u8]) {
+                for part in bytes.chunks(8) {
+                    let mut eight = [0; 8];
+                    eight[..part.len()].copy_from_slice(part);
+                    self.write_u64(u64::from_le_bytes(eight));
+                }
+            }
+            fn write_u64(&mut self, value: u64) {
+                self.0 = (self.0.rotate_left(5) ^ value).wrapping_mul(0x517c_c1b7_2722_0a95);
+            }
+            fn finish(&self) -> u64 {
+                self.0
+            }
+        }
+        // Every field by name, so that a new one is not forgotten.
+        let Self {
+            width,
+            height,
+            tiles,
+            heights,
+            places,
+            by_cell,
+            start,
+            standing,
+            roles,
+            facing,
+            basements,
+            old,
+        } = self;
+        let mut mark = Quick(0);
+        (width, height, tiles, heights).hash(&mut mark);
+        (by_cell, start, standing, facing).hash(&mut mark);
+        format!("{places:?}{roles:?}{basements:?}{old:?}").hash(&mut mark);
+        mark.finish()
+    }
+
     pub fn new(
         width: i32,
         height: i32,
@@ -156,9 +216,6 @@ impl Area {
         if places.windows(2).any(|w| w[0].id == w[1].id) {
             return Err(AreaError::DuplicatePlace);
         }
-        let tall = (0..tiles.len())
-            .filter(|&i| tiles[i].feature.is_some_and(Feature::tall))
-            .collect();
         let mut area = Self {
             width,
             height,
@@ -167,34 +224,116 @@ impl Area {
             places,
             by_cell: BTreeMap::new(),
             start,
-            tall,
+            standing: Vec::new(),
             roles: BTreeMap::new(),
             facing: (0, -1),
             basements: Basements::default(),
+            old: Arc::default(),
         };
         if !area.walkable(start) {
             return Err(AreaError::StartNotWalkable);
         }
-        for (id, place) in area.places.iter().enumerate() {
-            let i = area
+        area.index_places()?;
+        Ok(area)
+    }
+
+    fn index_places(&mut self) -> Result<(), AreaError> {
+        self.by_cell.clear();
+        for (nth, place) in self.places.iter().enumerate() {
+            let i = self
                 .index(place.position.cell())
                 .ok_or(AreaError::PlaceOutside)?;
-            area.by_cell.entry(i).or_default().push(id);
+            self.by_cell.entry(i).or_default().push(nth);
         }
-        Ok(area)
+        self.index_standing();
+        Ok(())
+    }
+
+    /// `places` in the order of their IDs, each inside.
+    pub(super) fn with_places(mut self, places: Vec<Place>) -> Self {
+        self.places = places;
+        self.index_places().expect("places of its own cells");
+        self
     }
 
     pub(super) fn with_roles(mut self, roles: BTreeMap<EntityId, SiteRole>) -> Self {
         self.roles = roles;
+        self.index_standing();
         self
+    }
+
+    /// Puts another way to the floors below on the ground at `cell`, unless it is there.
+    pub(super) fn open_way(&mut self, cell: Cell, role: SiteRole) {
+        let i = self.index(cell).expect("a way comes up inside");
+        if self.places_at(i).any(|p| self.role(p.id) == Some(role)) {
+            return;
+        }
+        // By the cell alone, as every place of a generated land has its own. Only a land made by
+        // hand numbers its places in another way, and may have given this one away.
+        let own = EntityId(i as u32 + 1);
+        let next = EntityId(self.places.last().map_or(0, |p| p.id.0) + 1);
+        let taken = self.places.binary_search_by_key(&own, |p| p.id);
+        let (id, nth) = match taken {
+            Ok(_) => (next, self.places.len()),
+            Err(nth) => (own, nth),
+        };
+        self.places.insert(
+            nth,
+            Place {
+                id,
+                kind: EntityKind::DungeonEntrance,
+                position: cell.center(),
+            },
+        );
+        self.index_places().expect("places of its own cells");
+        self.roles.insert(id, role);
+        self.tiles[i].feature = Some(Feature::Shaft);
+        self.index_standing_at(i);
+    }
+
+    /// Puts an entrance of `role` on the ground at each of these free cells of a generated land,
+    /// where a place goes by its cell.
+    pub(super) fn open_entrances(&mut self, cells: Vec<Cell>, role: SiteRole) {
+        for cell in cells {
+            let i = self.index(cell).expect("a cell of the land");
+            let id = EntityId(i as u32 + 1);
+            self.places.push(Place {
+                id,
+                kind: EntityKind::DungeonEntrance,
+                position: cell.center(),
+            });
+            self.roles.insert(id, role);
+            self.tiles[i].feature = Some(Feature::CaveMouth);
+        }
+        self.places.sort_by_key(|p| p.id);
+        self.index_places().expect("places of its own cells");
     }
 
     pub(super) fn set_basements(&mut self, basements: Basements) {
         self.basements = basements;
     }
 
-    pub(super) fn basement(&self, id: EntityId) -> Option<&Basement> {
-        self.basements.get(&id)
+    pub(super) fn add_basement(&mut self, id: EntityId, floors: Vec<Storey>) {
+        Arc::make_mut(&mut self.basements).insert(id, floors);
+    }
+
+    /// Reads what lies in the ground off the finished land and its sites.
+    pub(super) fn trace(&mut self) {
+        self.old = Arc::new(OldGround::of(self));
+    }
+
+    pub(super) fn old(&self) -> &OldGround {
+        &self.old
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_old(&mut self, old: OldGround) {
+        self.old = Arc::new(old);
+    }
+
+    /// The floors below the entrance `id`, from the first one down.
+    pub(super) fn basements(&self, id: EntityId) -> &[Storey] {
+        self.basements.get(&id).map_or(&[], Vec::as_slice)
     }
 
     pub fn role(&self, id: EntityId) -> Option<SiteRole> {
@@ -327,22 +466,50 @@ impl Area {
             .map(|&id| &self.places[id])
     }
 
-    /// Tall features are stored in row order. Restrict each slice before
-    /// testing distance, even when a whole distant forest shares this row.
-    pub(crate) fn tall_near(&self, eye: Cell, r: i32) -> impl Iterator<Item = usize> + '_ {
-        let rows = (eye.y - r).max(0)..=(eye.y + r).min(self.height - 1);
-        rows.flat_map(move |y| {
-            let left = (y * self.width + (eye.x - r).max(0)) as usize;
-            let right = (y * self.width + (eye.x + r).min(self.width - 1)) as usize;
-            let start = self.tall.partition_point(|&i| i < left);
-            let end = self.tall.partition_point(|&i| i <= right);
-            self.tall[start..end].iter().copied()
+    /// What stands within `r` of `eye` on either axis, in row order.
+    pub(super) fn standing_near(&self, eye: Cell, r: i32) -> impl Iterator<Item = &Standing> {
+        // A look for each row's own ends would cost more than all that stands further along the rows.
+        let row = |y: i32| (y.clamp(0, self.height) * self.width) as usize;
+        let start = self.standing.partition_point(|s| s.index < row(eye.y - r));
+        let end = (self.standing).partition_point(|s| s.index < row(eye.y + r + 1));
+        self.standing[start..end].iter().filter(move |s| {
+            let x = (s.index % self.width as usize) as i32;
+            (x - eye.x).abs() <= r
         })
+    }
+
+    fn standing(&self, index: usize) -> Option<Standing> {
+        let feature = self.tiles[index].feature;
+        let places = self.places_at(index);
+        let sites = places.filter_map(|p| noticing::site(self.role(p.id)?));
+        let own = feature.and_then(noticing::feature);
+        Some(Standing {
+            index,
+            longest: own.into_iter().chain(sites).max()?,
+            tall: feature.is_some_and(Feature::tall),
+        })
+    }
+
+    fn index_standing(&mut self) {
+        let features = (0..self.tiles.len()).filter(|&i| self.tiles[i].feature.is_some());
+        let mut cells: Vec<_> = features.chain(self.by_cell.keys().copied()).collect();
+        cells.sort_unstable();
+        cells.dedup();
+        self.standing = cells.into_iter().filter_map(|i| self.standing(i)).collect();
+    }
+
+    /// After a change of one cell.
+    fn index_standing_at(&mut self, i: usize) {
+        let from = self.standing.partition_point(|s| s.index < i);
+        let to = self.standing.partition_point(|s| s.index <= i);
+        let now = self.standing(i);
+        self.standing.splice(from..to, now);
     }
 
     #[cfg(test)]
     pub(crate) fn set_tile(&mut self, cell: Cell, tile: Tile) {
         let i = self.index(cell).expect("cell inside the area");
         self.tiles[i] = tile;
+        self.index_standing_at(i);
     }
 }

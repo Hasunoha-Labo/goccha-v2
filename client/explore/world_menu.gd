@@ -16,18 +16,29 @@ const PickupHud := preload("res://explore/pickup_hud.gd")
 const Orders := preload("res://explore/world_orders.gd")
 const Pointer := preload("res://explore/world_pointer.gd")
 const UiStyle := preload("res://explore/ui/ui_style.gd")
+const KeyNames := preload("res://explore/ui/key_names.gd")
 
 ## The bridge names a creature by its kind alone.
 const CREATURES := {"iron_beetle": "鉄甲虫", "cave_bat": "洞窟コウモリ"}
 ## v1 data/tiles names where v1 has the same ground.
-const GROUNDS := {"grass": "草地", "road": "街道", "dirt": "土", "stone": "石床", "water": "水辺", "rock": "岩場"}
-const FEATURES := {"tree": "木", "house": "家", "fence": "柵", "stones": "飛び石", "landmark": "灯の塔"}
-const MODIFIERS := [KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META]
+const GROUNDS := {"grass": "草地", "road": "街道", "dirt": "土", "stone": "石床", "water": "水辺", "rock": "岩場",
+	"cartway": "車道", "footway": "歩道"}
+const FEATURES := {"tree": "木", "house": "家", "fence": "柵", "stones": "飛び石", "landmark": "灯の塔",
+	"pillar": "柱", "opening": "階段"}
+## Each kind of way WorldPort.way_kind tells: its name, what taking it is called, and which of the keys for stairs
+## the hint shows.
+const WAYS := {
+	"enter": ["迷宮の入口", "迷宮へ下りる", 1],
+	"cave_mouth": ["岩穴", "岩穴へ下りる", 1],
+	"shaft": ["裏の縦穴", "はしごを下りる", 1],
+	"down": ["下の階への階段", "下の階へ下りる", 1],
+	"up": ["上の階への階段", "上の階へ上る", 0],
+	"back": ["地上への階段", "地上へ戻る", 0],
+	"ladder": ["地上へのはしご", "地上へ戻る", 0],
+}
 
 ## An entry was chosen: `verb` is one of Orders' or the three below.
 signal chosen(verb: String, target: Dictionary)
-## The menu or its card took a key, which reaches nothing else.
-signal keyed
 const OPEN_BAG := "open_bag"
 const STAND := "stand"
 ## Opens the window over everything within reach on the ground.
@@ -58,7 +69,6 @@ func _init(port: RefCounted, orders: Orders, picture: Callable) -> void:
 	card.name = "TargetCard"
 	add_child(card)
 	add_child(menu)
-	menu.keyed.connect(keyed.emit)
 
 
 ## Opens on what `WorldPointer.at` found; nothing opens where nothing can be done.
@@ -104,17 +114,28 @@ func refresh() -> void:
 			close()
 
 
+## What shows things or aims while it is held leaves the menu open. Any other key closes it and goes on.
+var passing: Array = [&"show_takeable", &"explore_aim"]
+
+
+func keeps_keys() -> bool:
+	return shows()
+
+
+func use(given: Array) -> bool:
+	if not shows() or not given.is_empty() and given.all(func(action: StringName) -> bool: return action in passing):
+		return false
+	if menu.use(given):
+		return true
+	var reading := not menu.visible
+	close()
+	return reading and &"ui_cancel" in given
+
+
 func _input(event: InputEvent) -> void:
 	if not menu.visible and _read.is_empty():
 		return
-	if event is InputEventKey:
-		if event.pressed and not event.echo and event.physical_keycode not in MODIFIERS:
-			var reading := not menu.visible
-			close()
-			if reading and event.physical_keycode == KEY_ESCAPE:
-				get_viewport().set_input_as_handled()
-				keyed.emit()
-	elif event is InputEventMouseButton and event.pressed:
+	if event is InputEventMouseButton and event.pressed:
 		if not menu.visible or (event.button_index != MOUSE_BUTTON_LEFT and not menu.holds(event.position)):
 			close()
 
@@ -133,7 +154,7 @@ func _title(found: Dictionary) -> String:
 		Pointer.ITEM, Pointer.PERSON:
 			return found.name
 		Pointer.CHEST:
-			return "宝箱"
+			return "宝箱" if _port.chest(found.id).get("blocks", true) else "棚墓"
 		Pointer.SACK:
 			return "荷物袋"
 		Pointer.CART:
@@ -141,9 +162,11 @@ func _title(found: Dictionary) -> String:
 		Pointer.SELF:
 			return "自分"
 		Pointer.STAIRS:
-			return "迷宮の入口" if found.down else "地上への階段"
+			return WAYS[found.way][0]
 	var known: Dictionary = found.known
-	return FEATURES.get(known.feature, GROUNDS.get(known.ground, "地面"))
+	var ground: String = GROUNDS.get(known.ground, "地面")
+	# Below ground it is laid; above, the land's own rock lies bare.
+	return FEATURES.get(known.feature, "岩肌" if known.ground == "stone" and not _port.is_below() else ground)
 
 
 func _icon(found: Dictionary) -> Texture2D:
@@ -213,7 +236,9 @@ func _chest_entries(found: Dictionary) -> Array:
 		return []
 	var inside: Dictionary = _port.query_loot(found.id) if row.opened and row.visible else {"reason": "out_of_reach"}
 	if row.opened and inside.reason == "":
-		return [{"kind": "note", "label": "空っぽだ", "color": UiStyle.STONE_LIGHT}] if inside.items.is_empty() \
+		# The bones stay where they lie.
+		var nothing := "空っぽだ" if row.blocks else "骨しか残っていない"
+		return [{"kind": "note", "label": nothing, "color": UiStyle.STONE_LIGHT}] if inside.items.is_empty() \
 				else [_entry("中を見る", Orders.LOOT, found, UiStyle.SPRING)]
 	var far: bool = row.opened or not row.visible or _port.query_open_chest(found.id) != ""
 	var verb := "中を見る" if row.opened else "開ける"
@@ -248,16 +273,22 @@ func _person_entries(found: Dictionary) -> Array:
 	var entries := []
 	if reason in ["", "out_of_reach"]:
 		entries.append(_entry("取引する" if reason == "" else "近づいて取引する", Orders.TRADE, found, UiStyle.GOLD_LIGHT))
-	if reason != "":
+	var near := reason == ""
+	if not _port.talk(found.id).is_empty():
+		var heard: String = _port.query_talk(found.id).reason
+		near = near or heard == ""
+		if heard in ["", "out_of_reach"]:
+			entries.append(_entry("話す" if heard == "" else "近づいて話す", Orders.TALK, found, UiStyle.SPRING))
+	if not near:
 		entries.append(_entry("近づく", Orders.APPROACH, found))
 	return entries
 
 
 func _stairs_entries(found: Dictionary) -> Array:
 	var here := _orders.at_stairs(found)
-	var verb := "迷宮へ下りる" if found.down else "地上へ戻る"
+	var verb: String = WAYS[found.way][1]
 	var entries := [_entry(verb if here else "近づいて" + verb, Orders.STAIRS, found, UiStyle.GOLD_LIGHT)]
-	entries[0].hint = (">" if found.down else "<") if here else ""
+	entries[0].hint = KeyNames.of("use_stairs", WAYS[found.way][2]) if here else ""
 	if not here:
 		entries.append(_entry("近づく", Orders.MOVE, found))
 	return entries
@@ -269,7 +300,7 @@ func _self_entries(found: Dictionary) -> Array:
 		entries.append(_entry("その場で停止", STAND, found))
 	if not _port.objects.bag.items.is_empty():
 		entries.append(_entry("鞄を開く", OPEN_BAG, found))
-		entries[-1].hint = "Tab"
+		entries[-1].hint = &"bag"
 	return entries
 
 
@@ -287,8 +318,8 @@ func _pile_entries(found: Dictionary) -> Array:
 	for item: Dictionary in [_item(found.id)] + pile:
 		var each := found.duplicate()
 		each.id = item.observed_id
-		each.name = item.name
-		entries.append({"kind": "submenu", "label": item.name, "icon": _icon(each), "color": _ink(each, UiStyle.PARCHMENT), "entries": _item_entries(each)})
+		each.name = Pointer.called(Pointer.ITEM, item)
+		entries.append({"kind": "submenu", "label": each.name, "icon": _icon(each), "color": _ink(each, UiStyle.PARCHMENT), "entries": _item_entries(each)})
 	return entries + around
 
 
@@ -329,6 +360,6 @@ func _reach(id: int) -> String:
 ## now. Its weight shows in the window over the ground and in the bag.
 func _item_rows(found: Dictionary) -> Array:
 	var reason := _reach(found.id)
-	return [[_item(found.id).name, _ink(found, UiStyle.PARCHMENT), 13, true],
+	return [[Pointer.called(Pointer.ITEM, _item(found.id)), _ink(found, UiStyle.PARCHMENT), 13, true],
 		["手が届く" if reason == "" else PickupHud.REASONS.get(reason, "今は拾えない"), UiStyle.STONE_LIGHT, 12, false],
 		["性能は、鞄に入れると分かる。", UiStyle.PARCHMENT_DIM, 12, false]]

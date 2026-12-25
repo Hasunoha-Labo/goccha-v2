@@ -28,10 +28,18 @@ func _measure() -> String:
 				var chunk := Kit.chunk(data, bounds)
 				if n > 0:
 					times.append(Time.get_ticks_usec() - start)
-				var count := chunk.get_child_count()
+				var near := 0
+				var far := 0
+				for child in chunk.get_children():
+					if child.has_meta("far_lod"):
+						far += 1
+					else:
+						near += 1
 				chunk.free()
-				if count == 0 or count > 11:
-					return "unexpected batch count %d" % count
+				var squares := ceili(side / float(Kit.BATCH)) ** 2
+				# The ground, three meshes of grass, and three of rock and four of trees (plus far LOD) in each square.
+				if near == 0 or near > 4 + 7 * squares or far > 4 * squares:
+					return "unexpected batch count near=%d far=%d" % [near, far]
 			times.sort()
 			print("chunk %d forest=%s median %.3f ms" % [side, forest, times[2] / 1000.0])
 	return ""

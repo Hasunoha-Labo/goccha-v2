@@ -14,13 +14,19 @@ const BAIT := 3.0
 const ROUND := 0.8
 ## How far a sidestep carries: past the horn's line, not out of reach.
 const ASIDE := 0.42
+## How far one steps aside to turn side-on, before the step back.
+const TURN := 0.04
 const WALK_MPS := 2.4
 const FRAMES := 1200
+## For how long something in between may hide the opponent, in seconds.
+const HIDDEN := 1.0
 
 var drive: Driver
 var view: Node3D
 var port: RefCounted
 var foe_id := 0
+var _last := {}
+var _last_tick := 0
 ## What each step runs a frame for, in seconds, and what is called after it (and awaited).
 var seconds := 1.0 / 60.0
 var each := Callable()
@@ -45,8 +51,13 @@ func me() -> Dictionary:
 	return row(0)
 
 
+## As last seen: a gatepost hides it for a moment on the way to it.
 func foe() -> Dictionary:
-	return row(foe_id)
+	var now := row(foe_id)
+	if not now.is_empty() or port.snapshot.tick - _last_tick > HIDDEN * port.ticks_per_second():
+		_last = now
+		_last_tick = port.snapshot.tick
+	return _last
 
 
 ## From the opponent to the fighter, in metres.
@@ -75,6 +86,7 @@ func cues(id: int) -> Array:
 ## Picks the nearest opponent in sight.
 func find() -> String:
 	foe_id = 0
+	_last = {}
 	var nearest := INF
 	for found: Dictionary in port.objects.combatants:
 		var away := Vector2(found.position - me().position).length()
@@ -105,9 +117,17 @@ func _walk_until(done: Callable, way := Callable()) -> String:
 	return "%s: nothing came of it in %d frames, %.2f m apart, opponent %s" % [beat, FRAMES, apart().length(), foe().phase]
 
 
-## Walks straight up to `metres` from the opponent and stands facing it.
+## How many ticks one who stands takes to go `metres`.
+func _ticks_to_go(metres: float) -> int:
+	var gains: float = port.acceleration()
+	var rushed := WALK_MPS * WALK_MPS / (2.0 * gains)
+	var takes := sqrt(2.0 * metres / gains) if metres < rushed else WALK_MPS / gains + (metres - rushed) / WALK_MPS
+	return ceili(takes * port.ticks_per_second())
+
+
+## Walks straight up to `metres` from the opponent and comes to a stand facing it.
 func approach(metres: float) -> String:
-	return await _walk_until(func() -> bool: return apart().length() <= metres,
+	return await _walk_until(func() -> bool: return apart().length() <= metres + port.coast(),
 			func() -> Vector2: return -apart().normalized())
 
 
@@ -157,9 +177,11 @@ func stand_side_on() -> String:
 		return failure
 	var across := apart().normalized().orthogonal()
 	var from := apart()
-	failure = await _walk_until(func() -> bool: return (apart() - from).dot(across) >= 0.1, func() -> Vector2: return across)
+	failure = await _walk_until(func() -> bool: return (apart() - from).dot(across) >= TURN, func() -> Vector2: return across)
 	if failure == "":
-		failure = await _walk_until(func() -> bool: return (apart() - from).dot(across) <= 0.02, func() -> Vector2: return -across)
+		failure = await _walk_until(func() -> bool: return port.coast() == 0.0)
+	if failure == "":
+		failure = await _walk_until(func() -> bool: return (apart() - from).dot(across) <= port.coast(), func() -> Vector2: return -across)
 	return failure if failure != "" else await _walk_until(_struck(since))
 
 
@@ -170,10 +192,9 @@ func step_out() -> String:
 	var failure := await _walk_until(_in_windup(since))
 	if failure != "":
 		return failure
-	var stride: float = WALK_MPS / port.ticks_per_second()
 	failure = await _walk_until(func() -> bool:
 		var left: int = foe().phase_end_tick - port.snapshot.tick
-		return left <= ceili((reach() - apart().length()) / stride) + 2)
+		return left <= _ticks_to_go(maxf(reach() - apart().length(), 0.0)) + 3)
 	if failure != "":
 		return failure
 	var away := apart().normalized()
@@ -188,7 +209,7 @@ func sidestep() -> String:
 	if failure == "":
 		failure = await _walk_until(_in_windup(since))
 	if failure == "":
-		var ticks := ceili(ASIDE * port.ticks_per_second() / WALK_MPS) + 1
+		var ticks := _ticks_to_go(ASIDE) + 1
 		failure = await _walk_until(func() -> bool: return foe().phase_end_tick - port.snapshot.tick <= ticks)
 	if failure != "":
 		return failure
@@ -265,18 +286,21 @@ func descend() -> String:
 	if not marker.is_finite():
 		return "no guide to the entrance"
 	var failure := drive.walk_to(Vector2(drive.here().x, marker.z + 4.0), nothing)
-	for entity: Dictionary in port.snapshot.entities:
-		if failure == "" and entity.visible and entity.kind == "dungeon_entrance":
-			failure = drive.walk_to(Vector2(entity.position) / UNIT, nothing)
-			break
+	var gate := Driver.nearest_gate(port)
+	if failure == "" and not gate.is_empty():
+		failure = drive.walk_to(Vector2(gate.position) / UNIT, nothing)
 	if failure != "" or not port.stairs.available:
 		return "could not reach the entrance " + failure
+	take_stairs_down()
+	drive.tap(KEY_C)
+	await step()
+	return "" if port.stairs.return_at != null else "the stairs did not lead down"
+
+
+func take_stairs_down() -> void:
 	for pressed in [true, false]:
 		var key := InputEventKey.new()
 		key.physical_keycode = KEY_PERIOD
 		key.shift_pressed = true
 		key.pressed = pressed
 		drive.tree.root.push_input(key)
-	drive.tap(KEY_C)
-	await step()
-	return "" if port.stairs.return_at != null else "the stairs did not lead down"

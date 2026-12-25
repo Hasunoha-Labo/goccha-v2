@@ -8,6 +8,7 @@ const ScriptedWorld := preload("res://explore/tests/scripted_world.gd")
 const CaseRunner := preload("res://explore/tests/case_runner.gd")
 const RenderChecks := preload("res://explore/tests/render_checks.gd")
 const DrawnObjects := preload("res://explore/tests/drawn_objects.gd")
+const PersonView := preload("res://explore/person_view.gd")
 const Inventory := preload("res://explore/inventory/inventory.gd")
 const EncumbranceView := preload("res://explore/ui/encumbrance_view.gd")
 const Card := preload("res://explore/inventory/item_card.gd")
@@ -218,7 +219,7 @@ func _memory(drive: Driver, world: Sightings) -> String:
 	var view := drive.view
 	var revision: int = view.port.snapshot.land_revision
 	var person: Node3D = view.objects._markers[17]
-	if person.get_meta("kind") != "resident" or person.get_child_count() != 19 \
+	if person.get_meta("kind") != "resident" or not person is PersonView \
 			or view.objects.get_child_count() != 4:
 		return "visible residents and loose items not drawn"
 	world.observations.residents[0].position.x += UNIT / 4
@@ -334,7 +335,7 @@ func _check_prompt(view: Node3D, name: String) -> String:
 	if failure != "":
 		return failure
 	var hud: Label = view.pickup
-	if not hud.is_visible_in_tree() or hud.text != "Tab  鞄を開く" or hud._choices.get(hud.target) != name:
+	if not hud.is_visible_in_tree() or hud.text != "Tab 鞄　M 地図" or hud._choices.get(hud.target) != name:
 		return "%s shown %s, G takes %s of %s" % [hud.text, hud.is_visible_in_tree(), hud.target, hud._choices]
 	# RenderChecks measures the control. Include the painted background as well.
 	var panel: StyleBoxFlat = hud.get_theme_stylebox("normal")
@@ -345,9 +346,9 @@ func _check_prompt(view: Node3D, name: String) -> String:
 	var panel_box: Rect2 = view.status_panel.get_global_rect()
 	if view.status_panel.visible and box.intersects(panel_box.grow(4)):
 		return "pickup panel %s touches the status panel %s" % [box, panel_box]
-	# v1's compass, clock and place name, which are not drawn yet.
+	# Where the clock and the compass are.
 	var screen := root.get_visible_rect().size
-	if box.intersects(Rect2(screen.x - 180, 0, 180, 222)):
+	if box.intersects(Rect2(screen.x - 200, 0, 200, 226)):
 		return "pickup panel %s stands where the clock goes" % box
 	for other in hud.get_parent().get_children():
 		if other is Label and other != hud and other.is_visible_in_tree() and other.text != "":

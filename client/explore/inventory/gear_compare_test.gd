@@ -7,10 +7,10 @@ const Card := preload("item_card.gd")
 const Durability := preload("durability_gauge.gd")
 const Items := preload("item_text.gd")
 const Runner := preload("res://explore/tests/case_runner.gd")
-const SWORD := {"attack": 12, "reach": 1536, "windup_ticks": 10, "recovery_ticks": 16}
+const SWORD := {"force": 30, "hardness": 60, "reach": 1536, "windup_ticks": 10, "recovery_ticks": 16}
 ## What the world gives for a broken weapon: the bare hand's blow.
-const BARE := {"attack": 0, "reach": 1440, "windup_ticks": 16, "recovery_ticks": 28}
-const SPEAR := {"attack": 10, "reach": 2304, "windup_ticks": 20, "recovery_ticks": 24}
+const BARE := {"force": 18, "hardness": 40, "reach": 1440, "windup_ticks": 16, "recovery_ticks": 28}
+const SPEAR := {"force": 28, "hardness": 60, "reach": 2304, "windup_ticks": 20, "recovery_ticks": 24}
 
 
 func _initialize() -> void:
@@ -52,21 +52,21 @@ func _says(lines: Array, words: String) -> bool:
 	return lines.any(func(line: Array) -> bool: return line[0] is String and line[0].contains(words))
 
 
-## Shorter times and less weight are better; more attack, reach and protection are.
+## Shorter times and less weight are better; more of the rest is.
 func _directions() -> String:
 	var sword := _piece(1, "鉄製の剣", SWORD, true)
 	var spear := _piece(2, "鉄製の槍", SPEAR, false, "hand", 4200)
 	var lines: Variant = _lines([sword, spear], 2)
 	if lines == null or not _says(lines, "比較（装備中の鉄製の剣）") or _says(lines, "現在の装備"):
 		return "no comparison: %s" % [lines]
-	if _chips(lines) != [["攻撃 -2", false], ["間合い +0.75 m", true], ["予備 +0.16 秒", false], ["硬直 +0.13 秒", false], ["重さ +0.6s", false]]:
+	if _chips(lines) != [["勢い -2", false], ["間合い +0.75 m", true], ["予備 +0.16 秒", false], ["硬直 +0.13 秒", false], ["重さ +0.6s", false]]:
 		return "spear for sword: %s" % [_chips(lines)]
 	lines = _lines([_piece(1, "鉄製の剣", SWORD, false), _piece(2, "鉄製の槍", SPEAR, true, "hand", 4200)], 1)
-	if _chips(lines) != [["攻撃 +2", true], ["間合い -0.75 m", false], ["予備 -0.16 秒", true], ["硬直 -0.13 秒", true], ["重さ -0.6s", true]]:
+	if _chips(lines) != [["勢い +2", true], ["間合い -0.75 m", false], ["予備 -0.16 秒", true], ["硬直 -0.13 秒", true], ["重さ -0.6s", true]]:
 		return "sword for spear: %s" % [_chips(lines)]
-	lines = _lines([_piece(3, "鉄製の胸当て", {"protection": 6}, true, "body", 3000),
-			_piece(4, "鉄製の鱗鎧", {"protection": 12}, false, "body", 6200)], 4)
-	if _chips(lines) != [["防御 +6", true], ["重さ +3.2s", false]]:
+	lines = _lines([_piece(3, "鉄製の胸当て", {"thickness": 75, "hardness": 60}, true, "body", 3000),
+			_piece(4, "鉄製の鱗鎧", {"thickness": 219, "hardness": 60}, false, "body", 6200)], 4)
+	if _chips(lines) != [["厚さ +1.44 mm", true], ["重さ +3.2s", false]]:
 		return "scale for breastplate: %s" % [_chips(lines)]
 	return ""
 
@@ -81,8 +81,9 @@ func _same() -> String:
 ## The descriptions' own rounding (equipment.rs readable_units_round_once_at_output).
 func _units() -> String:
 	var told := [Items.metres(1536), Items.metres(2304), Items.metres(1024), Items.metres(10240),
-			Items.seconds(10), Items.seconds(20), Items.seconds(64), Items.seconds(1)]
-	if told != ["1.5 m", "2.25 m", "1 m", "10 m", "0.16 秒", "0.31 秒", "1 秒", "0.02 秒"]:
+			Items.seconds(10), Items.seconds(20), Items.seconds(64), Items.seconds(1),
+			Items.millimetres(219), Items.millimetres(140), Items.millimetres(100), Items.millimetres(5)]
+	if told != ["1.5 m", "2.25 m", "1 m", "10 m", "0.16 秒", "0.31 秒", "1 秒", "0.02 秒", "2.19 mm", "1.4 mm", "1 mm", "0.05 mm"]:
 		return "units read %s" % [told]
 	return ""
 
@@ -96,7 +97,7 @@ func _unknown() -> String:
 	var cases := {
 		"an unidentified spear": [[sword, hidden], true],
 		"an empty hand": [[spear], false],
-		"only armour worn": [[_piece(3, "鉄製の鱗鎧", {"protection": 12}, true, "body"), spear], false],
+		"only armour worn": [[_piece(3, "鉄製の鱗鎧", {"thickness": 219, "hardness": 60}, true, "body"), spear], false],
 		"the worn piece itself": [[_piece(2, "鉄製の槍", SPEAR, true)], false],
 		"a supply": [[sword, _piece(2, "砥石", null, false, "")], false],
 	}
@@ -142,7 +143,7 @@ func _worn_down() -> String:
 		return "a broken sword: %s" % [broken]
 	var beside: Array = _lines([sword, spear], 2)
 	if gauges.call(beside) != [spear.durability] or not _says(beside, "比較（装備中の鉄製の剣・破損）") or _chips(beside) != [
-			["攻撃 +10", true], ["間合い +0.84 m", true], ["予備 +0.06 秒", false], ["硬直 -0.06 秒", true], ["重さ +0.6s", false]]:
+			["勢い +10", true], ["硬さ +20", true], ["間合い +0.84 m", true], ["予備 +0.06 秒", false], ["硬直 -0.06 秒", true], ["重さ +0.6s", false]]:
 		return "a spear for a broken sword: %s" % [beside]
 	var dim := func(lines: Array) -> bool:
 		return lines.any(func(line: Array) -> bool: return line[0] is String and line[0] == "説明" and line[1] == Card.UiStyle.STONE)
@@ -156,12 +157,12 @@ func _worn_down() -> String:
 	var whole := sword.merged({"gear_stats": SWORD, "durability": {"points": 40, "max": 40, "condition": "good"}}, true)
 	var snapped := spear.merged({"gear_stats": BARE, "durability": {"points": 0, "max": 45, "condition": "broken"}}, true)
 	var lost: Array = _lines([whole, snapped], 2)
-	if not dim.call(lost) or not _says(lost, "比較（装備中の鉄製の剣）") or _chips(lost)[0] != ["攻撃 -12", false]:
+	if not dim.call(lost) or not _says(lost, "比較（装備中の鉄製の剣）") or _chips(lost)[0] != ["勢い -12", false]:
 		return "a broken spear for a sword: %s" % [lost]
-	var vest := _piece(3, "鉄製の胸当て", {"protection": 0}, true, "body", 2400)
+	var vest := _piece(3, "鉄製の胸当て", {"thickness": 0, "hardness": 0}, true, "body", 2400)
 	vest.durability = {"points": 0, "max": 35, "condition": "broken"}
-	var mail: Array = _lines([vest, _piece(4, "鉄製の鱗鎧", {"protection": 12}, false, "body", 6200)], 4)
-	if _chips(mail)[0] != ["防御 +12", true]:
+	var mail: Array = _lines([vest, _piece(4, "鉄製の鱗鎧", {"thickness": 219, "hardness": 60}, false, "body", 6200)], 4)
+	if _chips(mail).slice(0, 2) != [["厚さ +2.19 mm", true], ["硬さ +60", true]]:
 		return "scale for a broken vest: %s" % [mail]
 	sword.gear_stats = SWORD
 	sword.durability = {"points": 12, "max": 40, "condition": "worn"}

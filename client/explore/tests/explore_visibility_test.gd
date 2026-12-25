@@ -5,6 +5,9 @@ const RenderChecks := preload("res://explore/tests/render_checks.gd")
 const Driver := preload("res://explore/tests/driver.gd")
 const CaseRunner := preload("res://explore/tests/case_runner.gd")
 const Inventory := preload("res://explore/inventory/inventory.gd")
+const CompassClock := preload("res://explore/ui/compass_clock.gd")
+## How far the N may be from the drawn north [radians].
+const NEAR := 0.02
 
 var drive: Driver
 
@@ -23,18 +26,27 @@ func _run() -> void:
 
 
 ## Turn 0.15 degrees per frame all the way round, the tower passing behind the eye and through
-## the near plane twice. Turning the camera alone changes nothing on the HUD, and no text points
-## at or names a place: the land itself shows where things stand. Pausing adds only its own line.
+## the near plane twice. Turning the camera alone moves and changes nothing on the HUD, the clock's
+## time included, but the compass, whose letters keep to the drawn north. No text points at or names
+## a place: the land itself shows where things stand. Pausing adds only its own line.
 func _orbit_changes_no_hud() -> String:
 	var camera: Camera3D = drive.view.camera
 	var status: Label = drive.view.get_node("Hud").find_child("Status", true, false)
 	var target := Vector3(37, 9, 6)
 	var last_z := camera.to_local(target).z
 	var crossings := Vector2i.ZERO
+	var compass: CompassClock = drive.view.compass
+	var north := _letter_n()
+	var turned := 0.0
+	var drawn: Array[int] = [0]
+	var count := func() -> void: drawn[0] += 1
+	compass._ways.draw.connect(count)
 	var first := _hud_state()
 	var stray := _stray_text()
 	if stray != "" or not status.text.is_empty():
 		return "text on the HUD at the start: %s%s" % [stray, status.text]
+	if not compass.time.is_visible_in_tree() or compass.time.text.is_empty():
+		return "the clock does not show the time at the start"
 	for frame in 2400:
 		drive.drag(MOUSE_BUTTON_RIGHT, Vector2(0.5, 0))
 		drive.frame(0.0)
@@ -47,6 +59,19 @@ func _orbit_changes_no_hud() -> String:
 		var state := _hud_state()
 		if state != first:
 			return "frame %d: turning the camera changed the HUD from %s to %s" % [frame, first, state]
+		var now := _letter_n()
+		turned += angle_difference(north, now)
+		north = now
+		if absf(angle_difference(_drawn_north(camera), now)) > NEAR:
+			return "frame %d: the N stands at %.3f, north is drawn at %.3f" % [frame, now, _drawn_north(camera)]
+		if frame % 600 == 0:
+			drawn[0] = 0
+			await process_frame
+			if drawn[0] == 0:
+				return "frame %d: the camera turned, but the letters are not drawn anew" % frame
+	compass._ways.draw.disconnect(count)
+	if absf(absf(turned) - TAU) > NEAR:
+		return "in one round of the camera the letters turned by %.3f" % turned
 	if crossings != Vector2i(2, 2):
 		return "the tower crossed behind the eye and the near plane %s times, expected twice each" % crossings
 	drive.tap(KEY_SPACE)
@@ -60,8 +85,23 @@ func _orbit_changes_no_hud() -> String:
 		return "Space did not pause and resume"
 	if lines.size() != 1 or lines[0].is_empty() or stray != "":
 		return "paused HUD shows %s %s" % [lines, stray]
-	print("  orbit: crossings %s, HUD unchanged; paused shows one line" % crossings)
+	print("  orbit: crossings %s, only the compass turned, by %.2f; paused shows one line" % [crossings, turned])
 	return ""
+
+
+## How the N stands from the middle of the compass, clockwise from the top.
+func _letter_n() -> float:
+	var out: Vector2 = drive.view.compass.toward(0.0, CompassClock.LETTERS) - CompassClock.COMPASS_MIDDLE
+	return Vector2.UP.angle_to(out)
+
+
+## A step north from the middle of the view, as the camera draws it.
+static func _drawn_north(camera: Camera3D) -> float:
+	var from: Vector3 = camera.global_position - camera.global_basis.z * camera.distance
+	var step := camera.unproject_position(from + Vector3(0, 0, -0.05)) - camera.unproject_position(from + Vector3(0, 0, 0.05))
+	# Level ground is drawn this much shorter along the picture's height than across it.
+	step.y /= camera.global_basis.z.y
+	return Vector2.UP.angle_to(step)
 
 
 ## Every visible control on the HUD with where it is drawn and the text it shows.
@@ -73,17 +113,18 @@ func _hud_state() -> Dictionary:
 	return state
 
 
-## Visible HUD text that is neither the status line nor the pickup prompt or the bag, which
-## answer the player's own reach and items. Empty when there is none.
+## Visible HUD text that is neither the clock's time and date, the status line nor the pickup prompt
+## or the bag, which answer the player's own reach and items. Empty when there is none.
 func _stray_text() -> String:
 	var hud := drive.view.get_node("Hud")
+	var compass: CompassClock = drive.view.compass
 	var bag: Node = null
 	for child: Node in hud.find_children("*", "Control", true, false):
 		if child.get_script() == Inventory:
 			bag = child
 	for item: Label in hud.find_children("*", "Label", true, false):
 		if not item.is_visible_in_tree() or item.text.is_empty() or item.name == "Status" \
-				or item == drive.view.pickup or (bag != null and bag.is_ancestor_of(item)):
+				or item in [compass.time, compass.date, drive.view.pickup] or (bag != null and bag.is_ancestor_of(item)):
 			continue
 		return "%s: %s" % [item.name, item.text]
 	return ""

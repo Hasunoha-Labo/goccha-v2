@@ -2,6 +2,7 @@ extends SceneTree
 ## The shop's window against a stand-in shopkeeper, played with raw mouse and key events. The sums
 ## the stand-in names do not add up on purpose: the window repeats what the world says and works
 ## nothing out. The bag's side of it needs the folio and is in shop_trade_test.gd.
+const PressOrder := preload("res://explore/ui/press_order.gd")
 const ShopPanel := preload("shop_panel.gd")
 const Visit := preload("visit.gd")
 const BagTest := preload("res://explore/inventory/bag_rows_test.gd")
@@ -41,6 +42,9 @@ class Keeper extends RefCounted:
 	## The bag after the next piece sold, where a test has one.
 	var left := {}
 
+	func kept_trade(id: Variant) -> Dictionary:
+		return query_trade(id)
+
 	func query_trade(_id: Variant) -> Dictionary:
 		return trade.duplicate(true)
 
@@ -75,6 +79,7 @@ func _initialize() -> void:
 func _run() -> void:
 	root.size = Vector2i(1360, 820)
 	root.add_child(below)
+	root.add_child(PressOrder.new(func() -> Array: return [ui.menu, ui], [] as Array[Callable]))
 	await Runner.run(self, [_shows, _a_press_only_picks, _a_double_click_buys, _the_rest_of_a_stack, _the_menu, _every_refusal_has_words, _a_broken_piece,
 			_why_not, _unidentified, _barter, _barter_never_buys, _barter_ends, _an_empty_shelf_stays, _the_world_ends_it,
 			_broken, _keys, _resting],
@@ -297,17 +302,17 @@ func _a_broken_piece() -> String:
 	await _open()
 	var worn := BagTest.good_row(41)
 	worn.merge({"name": "鉄製の剣", "slot": "hand", "equipped": true, "identified": true, "x": -1, "y": -1,
-			"gear_stats": {"attack": 12, "reach": 1536, "windup_ticks": 10, "recovery_ticks": 16}}, true)
+			"gear_stats": {"force": 30, "hardness": 60, "reach": 1536, "windup_ticks": 10, "recovery_ticks": 16}}, true)
 	world.objects.bag = BagTest.good_bag([worn])
-	world.trade.shop[0].merge({"identified": true, "description": "攻撃 +15", "durability": {"points": 0, "max": 40, "condition": "broken"},
-			"gear_stats": {"attack": 0, "reach": 1440, "windup_ticks": 16, "recovery_ticks": 28}}, true)
+	world.trade.shop[0].merge({"identified": true, "description": "勢い 33", "durability": {"points": 0, "max": 40, "condition": "broken"},
+			"gear_stats": {"force": 18, "hardness": 40, "reach": 1440, "windup_ticks": 16, "recovery_ticks": 28}}, true)
 	_tick()
 	_move(_at(SWORD))
 	ui._process(0.0)
 	OS.delay_msec(Card.ITEM_DELAY_MS + 10)
 	ui._process(0.0)
 	var card := "\n".join(_texts(ui.card))
-	for part: String in ["攻撃 +15", "攻撃 -12"]:
+	for part: String in ["勢い 33", "勢い -12"]:
 		if not card.contains(part):
 			return "no %s in %s" % [part, card]
 	return ""
@@ -322,7 +327,7 @@ func _unidentified() -> String:
 	OS.delay_msec(Card.ITEM_DELAY_MS + 10)
 	ui._process(0.0)
 	var card := "\n".join(_texts(ui.card))
-	if not card.contains("未鑑定") or card.contains("攻撃") or card.contains("60"):
+	if not card.contains("未鑑定") or card.contains("勢い") or card.contains("60"):
 		return "the card tells %s" % card
 	ui._offer_sale(ARMOR)
 	ui._start_barter()
@@ -331,7 +336,7 @@ func _unidentified() -> String:
 		return "chosen: %s, %s" % [_texts(_hit(UNKNOWN)), _counter()]
 	# A row that tells more of it than its owner knows is not read at all.
 	await _open()
-	world.trade.shop[2].gear_stats = {"attack": 1, "reach": 1, "windup_ticks": 1, "recovery_ticks": 1}
+	world.trade.shop[2].gear_stats = {"force": 1, "hardness": 1, "reach": 1, "windup_ticks": 1, "recovery_ticks": 1}
 	_tick()
 	return "" if _hit(UNKNOWN) == null and not ui.stall.ok() else "a leaking row is shown"
 

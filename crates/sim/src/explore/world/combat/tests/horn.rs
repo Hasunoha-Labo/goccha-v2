@@ -5,7 +5,7 @@ const REACH: i32 = 980;
 
 /// Bait a charge from the middle distance and stand still.
 pub(super) fn baited() -> World {
-    let mut w = start();
+    let mut w = start().at_once();
     let view = w.combatants();
     let forward = direction(view[0].position, view[1].position);
     w.apply(Command::SetMove(forward)).unwrap();
@@ -14,7 +14,7 @@ pub(super) fn baited() -> World {
     }
     w.apply(Command::Stop).unwrap();
     assert!((0..100).any(|_| cue(&tick(&mut w), view[1].observed_id, Cue::Windup)));
-    let beetle = w.individuals.fighters()[1];
+    let beetle = w.individuals.creatures()[0];
     assert!(w.individuals.fighter(beetle).unwrap().ramming);
     w
 }
@@ -77,7 +77,7 @@ fn play(w: &World, inward: u64, aside: u64) -> bool {
 /// horn stops 0.25 m short of that body.
 #[test]
 fn a_short_sidestep_inside_reach_avoids_the_horn() {
-    let mut w = start();
+    let mut w = start().at_once();
     approach(&mut w);
     assert!(play(&w, 0, 0), "standing still");
     assert!(play(&w, 3, 5), "a sway the horn still covers");
@@ -97,11 +97,43 @@ fn a_short_sidestep_avoids_a_charge_that_ends_in_reach() {
 /// a charge runs into ends against its wider head.
 #[test]
 fn a_short_sidestep_from_right_before_it_avoids_the_horn_but_not_a_charge() {
-    let mut w = start();
+    let mut w = start().at_once();
     approach(&mut w);
     assert!(play(&w, 12, 5), "a sway");
     assert!(!play(&w, 12, 8), "a sidestep");
     assert!(play(&baited(), 10, 8), "charging");
+}
+
+/// A charge is quicker than a walk, and still sets out and stops within a tick: only the
+/// traveller takes time over it.
+#[test]
+fn a_charge_ends_where_its_blow_falls() {
+    let mut w = baited();
+    let (me, it) = (w.control.0, w.individuals.creatures()[0]);
+    let (from, aim) = (w.position(it), w.combatants()[1].facing);
+    // Out of its way, so that nothing but its own end stops it.
+    w.individuals.move_character(me, |p, _, _| {
+        p.x += aim.y();
+        p.y -= aim.x();
+    });
+    let mut steps = Vec::new();
+    for _ in 0..60 {
+        let before = w.position(it);
+        tick(&mut w);
+        let now = w.position(it);
+        steps.push(f64::from(now.x - before.x).hypot(f64::from(now.y - before.y)));
+    }
+    println!("{steps:?}");
+    let quickest = steps.iter().copied().fold(0.0, f64::max);
+    assert!(quickest > 80.0 && !within(from, w.position(it), 300));
+    let running = |s: &&f64| **s > 0.0;
+    let whole = steps.iter().skip_while(|s| !running(s)).take_while(running);
+    assert!(whole.clone().all(|s| quickest - s < 2.0), "{steps:?}");
+    assert_eq!(
+        whole.count(),
+        steps.iter().filter(running).count(),
+        "{steps:?}"
+    );
 }
 
 /// A longer step that stays inside the radius avoids it too.
@@ -117,7 +149,7 @@ fn a_wide_sidestep_clears_its_head_inside_reach() {
 fn struck(w: &World, aim: (i64, i64), at: (i32, i32), by_player: bool) -> bool {
     let mut w = w.clone();
     let foe = enemy(&w).0.get();
-    let (traveller, creature) = (w.control.0, w.individuals.fighters()[1]);
+    let (traveller, creature) = (w.control.0, w.individuals.creatures()[0]);
     let (id, target, who) = if by_player {
         (traveller, creature, 0)
     } else {
@@ -132,9 +164,9 @@ fn struck(w: &World, aim: (i64, i64), at: (i32, i32), by_player: bool) -> bool {
     let (swing, tick) = (w.swing(id), w.tick);
     let aim = MoveIntent::new(aim.0, aim.1);
     let f = w.individuals.fighter_mut(id);
-    f.wind_up(target, aim, tick, false, swing);
+    f.wind_up(target, aim, 0, tick, false, swing);
     let mut events = Vec::new();
-    w.strike(id, target, &mut events);
+    lone_blow(&mut w, id, target, &mut events);
     let hit = cue(&events, who, Cue::Hit);
     assert_ne!(hit, cue(&events, who, Cue::Miss), "{events:?}");
     hit
@@ -251,4 +283,114 @@ fn the_travellers_weapon_keeps_its_radius() {
         assert!(struck(&w, (1000, 0), at, true), "{at:?}");
     }
     assert!(!struck(&w, (1000, 0), (1441, 0), true));
+}
+
+/// A traveller who walks straight up and lets go at a middle distance baits a charge, though it
+/// still runs on: from as near and as far as one who stops at once. It can step out of the way
+/// 0.25 s after the warning begins, to either side.
+#[test]
+fn letting_go_at_the_middle_distance_baits_a_charge() {
+    // The last tick of the warning after which a step aside still avoids the charge.
+    let latest = |w: &World, side: i32| {
+        let aim = w.combatants()[1].facing;
+        let aside = MoveIntent::new((-aim.y() * side).into(), (aim.x() * side).into());
+        (0..48).rev().find(|&wait| {
+            let mut w = w.clone();
+            let mut hurt = false;
+            for i in 0..60 {
+                if i == wait {
+                    w.apply(Command::SetMove(aside)).unwrap();
+                }
+                hurt |= cue(&tick(&mut w), 0, Cue::Hurt);
+            }
+            !hurt
+        })
+    };
+    let baited = |mut w: World, far: i32| {
+        let it = w.individuals.creatures()[0];
+        let place = |w: &World| (w.observe().player.position, w.position(it));
+        while !within(place(&w).0, place(&w).1, far) {
+            let (me, foe) = place(&w);
+            w.apply(Command::SetMove(direction(me, foe))).unwrap();
+            tick(&mut w);
+        }
+        w.apply(Command::Stop).unwrap();
+        for _ in 0..200 {
+            tick(&mut w);
+            let f = w.individuals.fighter(it).unwrap();
+            if f.phase == Phase::Windup {
+                return f.ramming.then_some(w);
+            }
+        }
+        None
+    };
+    let (mut slow, mut quick) = (0, 0);
+    let (mut slow_wait, mut quick_wait) = (48, 48);
+    for far in (2150..=3350).step_by(100) {
+        for side in [-1, 1] {
+            if let Some(w) = baited(start(), far) {
+                slow += 1;
+                slow_wait = slow_wait.min(latest(&w, side).unwrap_or(0));
+            }
+            if let Some(w) = baited(start().at_once(), far) {
+                quick += 1;
+                quick_wait = quick_wait.min(latest(&w, side).unwrap_or(0));
+            }
+        }
+    }
+    println!("{slow} of 26, avoided from tick {slow_wait}; at once {quick}, from {quick_wait}");
+    assert!(quick > 20 && slow + 2 >= quick, "{slow} {quick}");
+    assert!(slow_wait >= 16, "{slow_wait}");
+}
+
+/// A pillar shields from a blow whoever stands round its corner, as rock does: neither the
+/// creature nor the traveller strikes through it, though each is in reach of the other.
+#[test]
+fn a_pillar_shields_from_blows_as_rock_does() {
+    use super::drops::{GRASS, arena, body_handle, place};
+    use crate::explore::{Cell, Feature, Ground};
+    let shield = Cell::new(21, 20);
+    let corner = (shield.x * UNITS_PER_TILE, shield.y * UNITS_PER_TILE);
+    let at = |(x, y): (i32, i32)| Pos {
+        x: corner.0 + x,
+        y: corner.1 + y,
+    };
+    for (tile, open) in [
+        (GRASS, true),
+        ((Ground::Rock, None), false),
+        ((Ground::Stone, Some(Feature::Pillar)), false),
+    ] {
+        let mut w = arena(|cell| if cell == shield { tile } else { GRASS });
+        let (traveller, creature) = (w.control.0, w.individuals.creatures()[0]);
+        // Both clear of the shield's sides, and the line between them inside its corner.
+        let (from, to) = (at((-330, 345)), at((345, -330)));
+        for spot in [from, to] {
+            assert!(motion::sweep_clear(
+                |cell| w.area.walkable(cell),
+                BODY_RADIUS_UNITS,
+                spot,
+                spot
+            ));
+        }
+        place(&mut w, creature, to, (-707, 707));
+        place(&mut w, traveller, from, (707, -707));
+        assert_eq!(body_handle(&w, creature).is_some(), open, "{tile:?}");
+        for by_player in [false, true] {
+            let (id, target) = if by_player {
+                (traveller, creature)
+            } else {
+                (creature, traveller)
+            };
+            let (mut w, swing) = (w.clone(), w.swing(id));
+            assert!(within(from, to, swing.reach), "{swing:?}");
+            let aim = direction(w.position(id), w.position(target));
+            let tick = w.tick;
+            let f = w.individuals.fighter_mut(id);
+            f.wind_up(target, aim, 0, tick, false, swing);
+            let hp = w.individuals.fighter(target).unwrap().hp;
+            lone_blow(&mut w, id, target, &mut Vec::new());
+            let hurt = w.individuals.fighter(target).unwrap().hp < hp;
+            assert_eq!(hurt, open, "{tile:?}, by the traveller: {by_player}");
+        }
+    }
 }

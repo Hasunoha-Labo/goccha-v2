@@ -5,11 +5,18 @@ mod shipped;
 use goccha_sim::explore::*;
 use shipped::CONTENT;
 
+fn definitions() -> Definitions<'static> {
+    Definitions {
+        content: Some(&CONTENT),
+        ..Definitions::default()
+    }
+}
+
 fn start() -> World {
     let mut w = World::seeded(
         7,
         &RegionInput::from_seed(7, SurfaceTuning::for_radius(64)),
-        Some(CONTENT.shopkeeper()),
+        Some(&CONTENT),
     )
     .unwrap();
     for _ in 0..5 {
@@ -25,9 +32,8 @@ fn start() -> World {
 fn after_exit(test: &str, prepare: fn() -> World) -> Option<tempfile::TempDir> {
     const SLOT: &str = "GOCCHA_JOURNEY_TEST_DIR";
     if let Some(dir) = std::env::var_os(SLOT) {
-        prepare()
-            .save(std::path::Path::new(&dir).join("journey"))
-            .unwrap();
+        let slot = std::path::Path::new(&dir).join("journey");
+        prepare().save_with(slot, definitions()).unwrap();
         return None;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -45,7 +51,7 @@ fn continue_after_writer_exits() {
     let Some(dir) = after_exit("continue_after_writer_exits", start) else {
         return;
     };
-    let mut resumed = World::resume(dir.path().join("journey")).unwrap();
+    let mut resumed = World::resume_with(dir.path().join("journey"), definitions()).unwrap();
     let mut uninterrupted = start();
     assert_eq!(resumed.objects().bag.items.len(), 1);
     for _ in 0..64 {
@@ -70,7 +76,7 @@ fn walk(w: &mut World, to: Pos) {
 
 fn underground() -> World {
     let input = RegionInput::from_seed(7, SurfaceTuning::STANDARD);
-    let mut w = World::seeded(7, &input, Some(CONTENT.shopkeeper())).unwrap();
+    let mut w = World::seeded(7, &input, Some(&CONTENT)).unwrap();
     w.apply(Command::PickUp(w.objects().items[0].observed_id))
         .unwrap();
     let light = w
@@ -86,16 +92,28 @@ fn underground() -> World {
             .observe()
             .entities
             .into_iter()
-            .find(|e| e.kind == EntityKind::DungeonEntrance && e.visible)
+            .filter(|e| e.kind == EntityKind::DungeonEntrance && e.visible)
+            .min_by_key(|e| e.cell.distance_squared(light.cell))
         {
             walk(&mut w, gate.position);
             break;
         }
     }
     w.apply(Command::UseStairs).unwrap();
-    // Explore from the landing using only observed walkable destinations.
+    // Explore floor after floor from the landing using only observed walkable destinations.
     let mut visited = std::collections::BTreeSet::new();
-    while w.objects().items.is_empty() {
+    // The ring lies beside other goods.
+    let ring = |w: &World| {
+        let mut items = w.objects().items.into_iter();
+        items.find(|i| i.visible && i.name == "銀の指輪")
+    };
+    while ring(&w).is_none() {
+        if let Some(down) = w.stairs().iter().find(|s| s.leads == Leads::Down) {
+            walk(&mut w, down.at);
+            w.apply(Command::UseStairs).unwrap();
+            visited.clear();
+            continue;
+        }
         let here = w.observe().player.cell;
         visited.insert(here);
         let next = w
@@ -106,8 +124,7 @@ fn underground() -> World {
             .unwrap();
         walk(&mut w, next.cell.center());
     }
-    let ring = w.objects().items.remove(0);
-    assert_eq!(ring.name, "銀の指輪");
+    let ring = ring(&w).unwrap();
     walk(&mut w, ring.position);
     w.apply(Command::PickUp(ring.observed_id)).unwrap();
     w.apply(Command::MoveTo(w.return_stair().unwrap())).unwrap();
@@ -122,6 +139,7 @@ fn compare(a: &World, b: &World) {
     assert_eq!(a.land_since(0), b.land_since(0));
     assert_eq!(a.area_size(), b.area_size());
     assert_eq!(a.return_stair(), b.return_stair());
+    assert_eq!(a.stairs(), b.stairs());
     assert_eq!(a.place_below(), b.place_below());
     assert_eq!(a.query(Query::UseStairs), b.query(Query::UseStairs));
 }
@@ -136,7 +154,7 @@ fn resume_below_return_and_revisit_after_writer_exits() {
     };
     let slot = dir.path().join("journey");
     let mut a = underground();
-    let mut b = World::resume(&slot).unwrap();
+    let mut b = World::resume_with(&slot, definitions()).unwrap();
     compare(&a, &b);
     let near_ring = a.observe().player.position;
     let bag = a.objects().bag;
@@ -158,19 +176,20 @@ fn resume_below_return_and_revisit_after_writer_exits() {
     let below = a.land_since(0);
     for w in [&mut a, &mut b] {
         w.apply(Command::UseStairs).unwrap();
-        assert!(w.return_stair().is_none());
+        assert_ne!(w.land_since(0), below);
         assert_eq!(w.objects().bag, bag);
     }
     compare(&a, &b);
-    b.save(&slot).unwrap();
-    b = World::resume(&slot).unwrap();
+    b.save_with(&slot, definitions()).unwrap();
+    b = World::resume_with(&slot, definitions()).unwrap();
     compare(&a, &b);
     for w in [&mut a, &mut b] {
         w.apply(Command::UseStairs).unwrap();
         assert_eq!(w.land_since(0), below);
         assert_eq!(w.objects().bag, bag);
         walk(w, near_ring);
-        assert!(w.objects().items.is_empty());
+        let left = w.objects().items;
+        assert!(!left.is_empty() && left.iter().all(|i| i.name != "銀の指輪"));
     }
     compare(&a, &b);
 }

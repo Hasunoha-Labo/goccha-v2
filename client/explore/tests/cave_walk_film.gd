@@ -1,7 +1,7 @@
 extends SceneTree
-## Offscreen film of the walk the owner judged the cave walls on (#118): from the camp to the
-## first entrance with nothing drawn on the way, one turn of the camera while standing, then the
-## same five legs into land not yet seen. Nothing in it asks for a wall to be lowered, so the
+## Offscreen film of a walk between the walls of a place below: from the camp to the first
+## entrance with nothing drawn on the way, then over the first floor of the crypt there to its
+## stairs down, land not yet seen, with one turn of the camera while standing. Nothing in it asks for a wall to be lowered, so the
 ## same script films, and measures, builds with and without them.
 ## Through tools/offscreen/run.sh. To film, before `--`: --write-movie /out/walk.avi --fixed-fps 30.
 ## To measure, before `--`: --fixed-fps 30, and after it: --cost. Every fifth frame of the walk
@@ -10,11 +10,13 @@ extends SceneTree
 ## and `tick_ms`, the view's own work, over every frame.
 ## `--place <kind>` below ground dresses the walls as another kind of place would.
 
+const Driver := preload("res://explore/tests/driver.gd")
+const CryptByStart := preload("res://explore/tests/crypt_by_start.gd")
 const SCENE := "res://explore/explore.tscn"
 const UNIT := GocchaExplore.UNITS_PER_TILE
 const DT := 1.0 / 30.0
-## Where the approved walk went. Fixed, so that builds that see further walk the same way.
-const LEGS: Array[Vector2] = [Vector2(13.5, 18.5), Vector2(11.5, 12.5), Vector2(4.5, 16.5), Vector2(6.5, 9.5), Vector2(4.5, 2.5)]
+## Fixed, so that builds that see further walk the same way.
+const LEGS: Array = CryptByStart.DOWN[0]
 ## Kernel clock ticks to milliseconds, for /proc/self/stat.
 const JIFFY_MS := 10.0
 const RENDERED_EVERY := 5
@@ -80,10 +82,10 @@ func _descend() -> void:
 	await _travel(Vector2(_here().x, port.landmark_point().z + 4.0), 400)
 	var gate := Vector2.INF
 	for i in 60:
-		for entity: Dictionary in port.snapshot.entities:
-			if entity.visible and entity.kind == "dungeon_entrance":
-				gate = Vector2(entity.position) / UNIT
-				_mark("entrance %s" % [entity.get("entrance_kind", "?")])
+		var entity := Driver.nearest_gate(port)
+		if not entity.is_empty():
+			gate = Vector2(entity.position) / UNIT
+			_mark("entrance %s" % [entity.get("entrance_kind", "?")])
 		if gate.is_finite():
 			break
 		await _wait(1)
@@ -111,7 +113,7 @@ func _walk() -> void:
 	await _wait(30)
 	for leg in LEGS.size():
 		_mark("leg %d to %s" % [leg, LEGS[leg]])
-		await _travel(LEGS[leg], 220)
+		await _travel(LEGS[leg], 400)
 		await _wait(10)
 		if leg == 1:
 			_mark("standing, camera turning")

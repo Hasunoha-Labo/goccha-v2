@@ -56,7 +56,7 @@ func _fall(path: String) -> String:
 	OS.delay_msec(Card.ITEM_DELAY_MS + 10)
 	folio.card.layout(folio.size, at)
 	var told := "\n".join(folio.card.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text))
-	if not folio.card.visible or not told.contains("攻撃 +10") or not told.contains("比較（装備中の%s）" % SWORD):
+	if not folio.card.visible or not told.contains("勢い 28") or not told.contains("比較（装備中の%s）" % SWORD):
 		return "a fallen traveller cannot read the spear's card: " + told
 
 	drive.click(MOUSE_BUTTON_LEFT, folio.find_child("GearTag", true, false).get_global_rect().get_center())
@@ -78,7 +78,7 @@ func _fall(path: String) -> String:
 		BagContract.IDENTIFY_SCROLL: menu.bind(UNKNOWN, "巻物で鑑定"),
 		BagContract.IDENTIFY: menu.bind(UNKNOWN, "自分で鑑定"),
 		BagContract.ROTATE: func() -> String:
-			_motion(_piece(drive, SPEAR).get_center())
+			_motion(_piece(drive, UNKNOWN).get_center())
 			drive.tap(KEY_T)
 			return "",
 		BagContract.PACK: button.bind("自動整理"),

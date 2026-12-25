@@ -8,3 +8,5 @@ __pycache__/
 .ruff_cache/
 .venv/
 .uv-cache/
+# What client/explore/tests/folk_sheet.gd is given to compare.
+/client/explore/tests/folk_local/

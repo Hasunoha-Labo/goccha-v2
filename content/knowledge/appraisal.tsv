@@ -1,6 +1,6 @@
-appraisal	1	1
-# intellect, dexterity, perception, magic level
-actor	11	10	10	1
+appraisal	2	1
+# magic level everybody begins with
+novice	1
 # base %, per intellect, perception threshold, per excess perception, per magic level above 1, min %, max %
 chance	40	4	10	1	4	5	95
 # base difficulty, additional difficulty for broken gear, retry ticks

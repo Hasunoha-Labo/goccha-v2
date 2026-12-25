@@ -47,7 +47,7 @@ func _through_the_window() -> String:
 	await _settle()
 	var card := _card_text()
 	print("card of the unknown armour: ", card.replace("\n", " / "))
-	if card == "" or ["防御", "耐久", "攻撃", "比較"].any(func(word: String) -> bool: return card.contains(word)):
+	if card == "" or ["厚さ", "硬さ", "耐久", "勢い", "比較"].any(func(word: String) -> bool: return card.contains(word)):
 		return "the card tells too much or nothing: %s" % card
 	_motion(drive.view.status_panel.hp_bar.get_global_rect().get_center())
 	await _settle()

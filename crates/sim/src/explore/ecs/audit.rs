@@ -3,7 +3,7 @@
 //! [`crate::explore::Audit`] is the public side.
 use super::place::{Holds, Misplaced};
 use super::*;
-use goccha_items::GearKey;
+use goccha_items::{GearKey, Wear};
 use std::collections::BTreeSet;
 
 #[cfg(test)]
@@ -84,6 +84,8 @@ enum Kind {
     Body,
     Chest,
     Cart,
+    /// One that stays.
+    Thing,
     /// Nowhere, like the rescuer.
     House,
     Rescuer,
@@ -118,6 +120,25 @@ impl Census {
 }
 
 impl Individuals {
+    /// Takes into `census` whoever and whatever is new on the floors of `made`, and what those
+    /// carry. Anything new elsewhere stays unknown to it.
+    pub(in crate::explore) fn admit(&self, census: &mut Census, made: &[Plane]) {
+        let here = |id| match self.place(id) {
+            Ok(Place::Ground(plane, _)) => made.contains(&plane),
+            _ => false,
+        };
+        let there = |id| match self.place(id) {
+            Ok(Place::Carried(owner, _)) => here(owner) && !census.kinds.contains_key(&owner),
+            _ => here(id),
+        };
+        let now = self.census().kinds;
+        let new: Vec<_> = now
+            .into_iter()
+            .filter(|(id, _)| !census.kinds.contains_key(id) && there(*id))
+            .collect();
+        census.kinds.extend(new);
+    }
+
     pub(in crate::explore) fn census(&self) -> Census {
         let kind = |entity| match self.storage.get::<&Item>(entity) {
             Ok(item) => Kind::Item {
@@ -126,6 +147,7 @@ impl Individuals {
             },
             Err(_) if self.storage.get::<&Chest>(entity).is_ok() => Kind::Chest,
             Err(_) if self.storage.get::<&Cart>(entity).is_ok() => Kind::Cart,
+            Err(_) if self.storage.get::<&Placed>(entity).is_ok() => Kind::Thing,
             Err(_) if self.storage.get::<&TradingHouse>(entity).is_ok() => Kind::House,
             Err(_) if self.storage.get::<&Rescuer>(entity).is_ok() => Kind::Rescuer,
             Err(_) => Kind::Body,
@@ -166,6 +188,13 @@ impl Individuals {
         Ok(found)
     }
 
+    pub(in crate::explore) fn gauges(&self) -> BTreeMap<PersistentId, Wear> {
+        let mut items = self.storage.query::<(&PersistentId, &Item)>();
+        let gear = items.iter();
+        gear.filter_map(|(id, item)| Some((*id, item.wear()?)))
+            .collect()
+    }
+
     pub(in crate::explore) fn alive(&self, id: PersistentId) -> bool {
         self.by_id.contains_key(&id)
     }
@@ -187,6 +216,27 @@ impl Individuals {
             let same = |k: &&Known| carried(k).is_some_and(|(_, p)| p == place);
             Some(records.values().filter(same).map(|k| k.target).collect())
         })
+    }
+
+    /// The pieces like the one that `id` names in something `owner` looks into, there and in
+    /// `owner`'s bag, where it joins them before one is used.
+    pub(in crate::explore) fn found_members(
+        &self,
+        owner: PersistentId,
+        id: crate::explore::ObservedId,
+    ) -> Option<Vec<PersistentId>> {
+        let holder = |id| self.place(id).ok()?.holder().map(|(holder, _)| holder);
+        let target = self.read_observer(owner, |seen, _| {
+            let known = seen?.records.get(&id)?;
+            matches!(known.state, Seen::Held(_)).then_some(known.target)
+        })?;
+        let (item, from) = (self.item(target)?, holder(target)?);
+        let near = |&id: &PersistentId| holder(id).is_some_and(|h| h == from || h == owner);
+        let like = self.ordered_ids().filter(near);
+        Some(
+            like.filter(|&id| self.item(id).as_ref() == Some(&item))
+                .collect(),
+        )
     }
 
     /// Runs once a tick: nothing is cloned but the pieces in bags.
@@ -212,6 +262,7 @@ impl Individuals {
         // Judged last, as both follow from who carries what.
         let (mut fighters, mut bags) = (Vec::new(), Vec::new());
         let mut pullers = BTreeSet::new();
+        let mut covered = 0;
         for (id, kind) in self.lasting().zip(census.kinds.values()) {
             let entity = self.by_id[&id];
             let row = self.storage.entity(entity);
@@ -282,6 +333,17 @@ impl Individuals {
                     }
                     true
                 }
+                (Kind::Thing, None) if row.has::<Placed>() => {
+                    let placed = row.get::<&Placed>().expect("just asked");
+                    let Place::Ground(plane, at) = place else {
+                        return Err(Flaw::Unplaced);
+                    };
+                    if !self.covered.holds(id, plane, at.cell(), &placed) {
+                        return Err(Flaw::Unindexed);
+                    }
+                    covered += placed.cells(at.cell()).count();
+                    false
+                }
                 (Kind::Body, None) if !row.has::<Chest>() && !row.has::<Cart>() => {
                     if !matches!(place, Place::Ground(..)) {
                         return Err(Flaw::Unplaced);
@@ -310,7 +372,7 @@ impl Individuals {
             }
         }
         // Everyone is where they belong, so any more are elsewhere or twice.
-        if self.spatial.len() != indexed {
+        if self.spatial.len() != indexed || self.covered.len() != covered {
             return Err(Flaw::Unindexed);
         }
         carried.sort_unstable();
@@ -329,7 +391,7 @@ impl Individuals {
                 return Err(Flaw::Armor);
             }
             let other = |&(owner, piece): &_| owner == id && Some(piece) != state.armor;
-            if fighter.is_creature() && worn.iter().any(other) {
+            if fighter.armored() && worn.iter().any(other) {
                 return Err(Flaw::Armor);
             }
         }

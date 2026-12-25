@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "autocfg"
+version = "1.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -61,6 +67,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fastnoise-lite"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3e5f3c3cc9081e5d0e18bcd50e80cd33cba47fc22f88a9da9c33ecd1c87ea5c0"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -88,9 +103,15 @@ checksum = "f70749695b063ecbf6b62949ccccde2e733ec3ecbbd71d467dca4e5c6c97cca0"
 name = "goccha-bridge"
 version = "0.1.0"
 dependencies = [
+ "goccha-rock",
  "goccha-sim",
+ "goccha-water",
  "godot",
 ]
+
+[[package]]
+name = "goccha-deeds"
+version = "0.1.0"
 
 [[package]]
 name = "goccha-definitions"
@@ -131,10 +152,18 @@ name = "goccha-residents"
 version = "0.1.0"
 
 [[package]]
+name = "goccha-rock"
+version = "0.1.0"
+dependencies = [
+ "fastnoise-lite",
+]
+
+[[package]]
 name = "goccha-sim"
 version = "0.1.0"
 dependencies = [
  "crc32fast",
+ "goccha-deeds",
  "goccha-definitions",
  "goccha-items",
  "goccha-map",
@@ -148,6 +177,10 @@ dependencies = [
 
 [[package]]
 name = "goccha-vitals"
+version = "0.1.0"
+
+[[package]]
+name = "goccha-water"
 version = "0.1.0"
 
 [[package]]
@@ -288,6 +321,15 @@ name = "nanoserde-derive"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a846cbc04412cf509efcd8f3694b114fc700a035fb5a37f21517f9fb019f1ebc"
+
+[[package]]
+name = "num-traits"
+version = "0.2.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
+dependencies = [
+ "autocfg",
+]
 
 [[package]]
 name = "once_cell"

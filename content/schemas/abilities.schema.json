@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Abilities",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/abilities.schema.json"
+      ]
+    },
+    "effects": {
+      "$ref": "#/$defs/Effects"
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Born"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 1,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "effects",
+    "records"
+  ],
+  "$defs": {
+    "Born": {
+      "type": "object",
+      "properties": {
+        "dexterity_points": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 1
+        },
+        "id": {
+          "description": "A record in `content/people/people.json`, or `player` for the traveller.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "intellect_points": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 1
+        },
+        "perception_points": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 1
+        },
+        "strength_points": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 1
+        },
+        "vitality_points": {
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "strength_points",
+        "dexterity_points",
+        "vitality_points",
+        "perception_points",
+        "intellect_points"
+      ]
+    },
+    "Effects": {
+      "description": "The same for everybody. What they do to an appraisal is with its rules.",
+      "type": "object",
+      "properties": {
+        "load_per_strength_g": {
+          "type": "integer",
+          "maximum": 100000,
+          "minimum": 1
+        },
+        "ordinary_load_g": {
+          "type": "integer",
+          "maximum": 1000000,
+          "minimum": 1
+        },
+        "ordinary_points": {
+          "description": "The strength that carries `ordinary_load_g`, and the vitality that recovers as fast as\n`content/vitals/metabolism.tsv` says. Twice the vitality recovers twice as fast.",
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ordinary_points",
+        "ordinary_load_g",
+        "load_per_strength_g"
+      ]
+    }
+  }
+}

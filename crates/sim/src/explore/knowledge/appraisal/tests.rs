@@ -1,34 +1,42 @@
 use super::*;
 use crate::explore::{
     Command, Content, TICK_MICROS,
-    appraisal::KnowledgeSource,
+    ability::{Abilities, Able},
+    appraisal::{KnowledgeSource, OWN_TABLE},
     fixture,
     identity::Control,
     items::shipped::{CONTENT, circulating, unweighed},
     step,
 };
-use std::{fs, path::Path};
+use std::path::Path;
 
-fn data(file: &str) -> String {
-    fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../content")
-            .join(file),
-    )
-    .unwrap()
+/// The table and the traveller are of these tests' own: the shipped ones may be tuned.
+fn rules() -> String {
+    OWN_TABLE.into()
 }
 
-fn rules() -> String {
-    data("knowledge/appraisal.tsv")
+fn born(w: &mut World, change: impl FnOnce(&mut Able)) {
+    let mut born = Able {
+        strength: 10,
+        dexterity: 10,
+        vitality: 10,
+        perception: 10,
+        intellect: 11,
+    };
+    change(&mut born);
+    let effects = *CONTENT.ability_effects();
+    w.individuals
+        .give_abilities(w.control.0, Abilities { born, effects });
 }
 
 fn scene(text: &str, material: &str, broken: bool) -> World {
     let mut w = World::new(fixture::frontier(), 11);
+    born(&mut w, |_| ());
     let at = w.observe().player.position;
     let catalog = crate::explore::catalog(&CONTENT);
     let mut armor = catalog.equipment("scale_armor", material).unwrap();
     if broken {
-        armor.damage(u16::MAX);
+        armor.damage(u32::MAX);
     }
     step::populate(
         &mut w.individuals,
@@ -109,7 +117,10 @@ fn conceals(material: &str) {
     assert_eq!(a.objects().bag.items[0].name, "鉄製の鱗鎧");
     assert_eq!(
         a.objects().bag.items[0].gear_stats,
-        Some(crate::explore::GearStats::Armor { protection: 12 })
+        Some(crate::explore::GearStats::Armor {
+            thickness: 219,
+            hardness: 60,
+        })
     );
     let broken = b.clone();
     assert_eq!(
@@ -215,7 +226,6 @@ fn same_roll_different_stat_skill_perk_difficulty_and_limits() {
     // Seed 11, observer-local item 1 at tick zero rolls 63. Baseline is 64%.
     let text = rules();
     for (from, to, expected) in [
-        ("11\t10\t10\t1", "10\t10\t10\t1", false),
         ("20\t15", "21\t15", false),
         ("5\t95", "5\t63", false),
         ("5\t95", "64\t95", true),
@@ -224,6 +234,19 @@ fn same_roll_different_stat_skill_perk_difficulty_and_limits() {
         let (mut w, id) = held(&text.replace(from, to));
         assert_eq!(w.identify(id).unwrap().identified, expected, "{to}");
     }
+    let (mut duller, id) = held(&text);
+    born(&mut duller, |able| able.intellect -= 1);
+    let seeing = |more: u8| {
+        let mut w = duller.clone();
+        born(&mut w, |able| {
+            able.intellect -= 1;
+            able.perception += more;
+        });
+        w.identify(id).unwrap().identified
+    };
+    // Four points of perception above its threshold make up for one of intellect.
+    assert_eq!([0, 3, 4].map(seeing), [false, false, true]);
+    assert!(!duller.identify(id).unwrap().identified);
     let hard = text.replace("20\t15", "24\t15");
     let (mut novice, id) = held(&hard);
     let mut trained = novice.clone();
@@ -233,17 +256,17 @@ fn same_roll_different_stat_skill_perk_difficulty_and_limits() {
         trained.identify(id).unwrap().source,
         Some(KnowledgeSource::Skill)
     );
-    let (mut mage, id) = held(&hard.replace("10\t10\t1", "10\t10\t2"));
+    let (mut mage, id) = held(&hard.replace("novice\t1", "novice\t2"));
     assert!(mage.identify(id).unwrap().identified);
 }
 
 #[test]
 fn learned_effects_and_knowledge_survive_loss_of_each_temporary_source() {
     let text = rules()
-        .replace("11\t10\t10\t1", "14\t12\t10\t1")
         .replace("5\t95", "100\t100")
         .replace("0\t20\t10", "0\t12\t10");
     let (mut w, id) = held(&text);
+    born(&mut w, |able| (able.intellect, able.dexterity) = (14, 12));
     let actor = w.control.0;
     let target = w.individuals.held_target(actor, id).unwrap();
     w.learn_arcane_appraiser().unwrap();
@@ -273,8 +296,9 @@ fn learned_effects_and_knowledge_survive_loss_of_each_temporary_source() {
 #[test]
 fn invalid_tuning_is_rejected_at_load() {
     for (from, to) in [
-        ("appraisal\t1\t1", "appraisal\t2\t1"),
-        ("1\t1\n#", "1\t0\n#"),
+        ("appraisal\t2\t1", "appraisal\t1\t1"),
+        ("appraisal\t2\t1", "appraisal\t2\t0"),
+        ("novice\t1", "novice\t0"),
         ("5\t95", "96\t95"),
         ("5\t95", "5\t101"),
         ("1920", "0"),
@@ -283,10 +307,9 @@ fn invalid_tuning_is_rejected_at_load() {
         ("appraiser\t2", "appraiser\t3"),
         ("focus", "unknown"),
     ] {
-        assert!(
-            AppraisalRules::parse(&rules().replace(from, to)).is_err(),
-            "{to}"
-        );
+        let text = rules().replace(from, to);
+        assert_ne!(text, rules(), "{from}");
+        assert!(AppraisalRules::parse(&text).is_err(), "{to}");
     }
 }
 
@@ -360,10 +383,11 @@ mod checkpoint {
             &[fixture::resident(1, (4608, 12800), "人")],
         )
         .unwrap();
+        born(&mut w, |_| ());
         let at = w.observe().player.position;
         let catalog = crate::explore::catalog(&CONTENT);
         let mut broken = catalog.equipment("scale_armor", "iron").unwrap();
-        broken.damage(u16::MAX);
+        broken.damage(u32::MAX);
         let fine = catalog.equipment("scale_armor", "adamantite").unwrap();
         step::populate(
             &mut w.individuals,
@@ -615,7 +639,8 @@ mod checkpoint {
         w.save_with(&slot, with(items, Some(&defaults))).unwrap();
         let bytes = std::fs::read(&slot).unwrap();
         let changed = defaults.replace("chance\t40", "chance\t41");
-        let renumbered = changed.replacen("appraisal\t1\t1", "appraisal\t1\t2", 1);
+        let renumbered = changed.replacen("appraisal\t2\t1", "appraisal\t2\t2", 1);
+        assert_ne!(renumbered, changed);
         for text in [None, Some(&*changed), Some(&*renumbered), Some("appraisal")] {
             assert!(matches!(
                 World::resume_with(&slot, with(items, text)),
@@ -645,9 +670,9 @@ mod checkpoint {
         let mut newer = bytes.clone();
         let at = newer
             .windows(12)
-            .position(|w| w == b"appraisal\t1\t")
+            .position(|w| w == b"appraisal\t2\t")
             .unwrap();
-        newer[at + 10] = b'2';
+        newer[at + 10] = b'3';
         let newer = seal(newer);
         std::fs::write(&slot, &newer).unwrap();
         for result in [

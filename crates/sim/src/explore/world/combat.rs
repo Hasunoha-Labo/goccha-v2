@@ -1,5 +1,6 @@
-//! Movement first, then perception, then timed actions in persistent-ID
-//! order. A command locks a target, never a hit or a future position.
+//! Movement first, then perception, then all blows due in the tick together,
+//! and only after them new windups. A command locks a target, never a hit or a
+//! future position.
 use super::rescue::FallCause;
 use super::*;
 use crate::explore::{
@@ -9,23 +10,33 @@ use crate::explore::{
     spatial::{clear_segment, within},
     step::Seen,
 };
-use goccha_items::{Body, Condition, GearStats, Slot};
+use goccha_items::{
+    Condition, Durability, GearStats, Harm, Item, Layer, Scar, Slot, Striker, points,
+};
 use std::sync::Arc;
 
 mod armor_drop;
+mod attention;
 mod blow;
-mod data;
+pub(super) mod data;
+mod drive;
 mod state;
+pub(in crate::explore) use attention::{Attention, Dwells, Seat};
 pub use blow::Tell;
-use blow::{Contact, Shape};
+use blow::{Contact, Due, Shape};
 pub(in crate::explore) use data::Laws;
+pub(super) use drive::Chase;
+use drive::Ram;
+pub(in crate::explore) use drive::{Drive, Hunt, Want};
 pub(in crate::explore) use state::{FighterState, SwingState};
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CombatantKind {
     Player,
+    /// By the id of the record in `content/people/people.json`.
+    Person(Arc<str>),
     /// By the id of its record in `content/enemies/enemies.json`.
     Creature(Arc<str>),
 }
@@ -70,6 +81,7 @@ pub struct CombatantView {
     pub health: Option<(u16, u16)>,
     pub kind: CombatantKind,
     pub position: Pos,
+    /// The way its body points.
     pub facing: MoveIntent,
     pub phase: Phase,
     pub phase_start_tick: u64,
@@ -78,14 +90,17 @@ pub struct CombatantView {
     pub armor: String,
     /// While a creature winds up, the ground its committed blow covers.
     pub tell: Option<Tell>,
+    /// The way that blow goes, with the same tell. The body may still be turning there.
+    pub aim: Option<MoveIntent>,
 }
 
-/// How a creature hunts. The traveller has none of it.
+/// How a person in view holds themselves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Pursuit {
-    sight: i32,
-    speed: i32,
-    ram: Option<Ram>,
+pub struct Pose {
+    pub facing: MoveIntent,
+    pub phase: Phase,
+    pub phase_start_tick: u64,
+    pub phase_end_tick: u64,
 }
 
 /// How large a body is, by what the size is asked for.
@@ -95,33 +110,41 @@ struct Size {
     walk: i32,
     /// What a blow finds of it.
     struck: i32,
-    /// Whether the traveller and it stand in each other's way.
-    stops_traveller: bool,
+    /// The longest side of it as it is drawn, by which it is noticed from afar.
+    longest: i32,
+    /// Whether it and other solid bodies stand in each other's way.
+    solid: bool,
+}
+
+/// How far off somebody may stand to matter to a step, a charge or a way round.
+const NEAR: i32 = 3 * UNITS_PER_TILE;
+
+/// Who stands in someone's way: where each is and how wide.
+#[derive(Default)]
+pub(super) struct Others {
+    /// Those it cannot get past but along them. Who is also in the crowd it goes round, but
+    /// waits behind them where there is no room.
+    pub(super) held: Vec<(Pos, i32)>,
+    /// Those it goes round, and past them closely where there is no room.
+    pub(super) crowd: Vec<(Pos, i32)>,
 }
 
 impl Size {
     const TRAVELLER: Self = Self {
         walk: BODY_RADIUS_UNITS,
         struck: BODY_RADIUS_UNITS,
-        stops_traveller: true,
+        longest: crate::explore::noticing::PERSON,
+        solid: true,
     };
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Ram {
-    near: i32,
-    far: i32,
-    speed_mm_per_second: i64,
-    ticks: u64,
-}
-
-/// The blow a fighter can deliver now: its innate power plus a usable
-/// weapon's attack, and the weapon's reach and timing in place of its own.
+/// The blow a fighter can deliver now: a usable weapon with its own force behind it, or else what
+/// its body strikes with, and the reach and timing of that one.
 /// Fixed when a windup is accepted, so a later change of gear never alters
 /// a blow already telegraphed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::explore) struct Swing {
-    power: u32,
+    striker: Striker,
     reach: i32,
     windup: u64,
     recovery: u64,
@@ -135,7 +158,8 @@ pub(in crate::explore) struct Law {
     revision: u16,
     kind: CombatantKind,
     max_hp: u16,
-    body: Body,
+    /// What a blow on it has to go through under what it wears, from the outside in.
+    layers: Vec<Layer>,
     size: Size,
     /// The blow without a weapon.
     bare: Swing,
@@ -144,19 +168,18 @@ pub(in crate::explore) struct Law {
     contact: Option<Contact>,
     strike: u64,
     hurt: u64,
-    divisor: u32,
-    pursuit: Option<Pursuit>,
     /// Whether it wears a piece for as long as it lives. Never the traveller,
     /// whose gear is chosen in play.
     armored: bool,
+    /// None for a body that points at once where it goes or strikes. How the traveller turns is
+    /// where the rest of their walk is.
+    turning: Option<Turning>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::explore) struct Fighter {
     law: Arc<Law>,
     pub(in crate::explore) origin: crate::explore::spatial::Plane,
-    /// The middle of a creature's territory.
-    home: Option<Pos>,
     hp: u16,
     pub(in crate::explore) armor: Option<PersistentId>,
     phase: Phase,
@@ -175,12 +198,11 @@ fn direction(from: Pos, to: Pos) -> MoveIntent {
 }
 
 impl Fighter {
-    fn new(law: Arc<Law>, origin: crate::explore::spatial::Plane, home: Option<Pos>) -> Self {
+    pub(super) fn new(law: Arc<Law>, origin: crate::explore::spatial::Plane) -> Self {
         Self {
             hp: law.max_hp,
             law,
             origin,
-            home,
             armor: None,
             phase: Phase::Idle,
             start: 0,
@@ -196,12 +218,8 @@ impl Fighter {
     /// Its blow without a weapon, in a weapon's terms.
     pub(in crate::explore) fn bare_hands(&self) -> GearStats {
         let bare = self.law.bare;
-        GearStats::Weapon {
-            attack: 0,
-            reach: bare.reach,
-            windup_ticks: bare.windup as u32,
-            recovery_ticks: bare.recovery as u32,
-        }
+        let (windup, recovery) = (bare.windup as u32, bare.recovery as u32);
+        GearStats::weapon(bare.striker, bare.reach, windup, recovery)
     }
 
     /// The ground this blow of it covers of a body struck as `radius` wide.
@@ -213,8 +231,20 @@ impl Fighter {
         shape.against(radius)
     }
 
+    pub(super) fn charges(&self) -> bool {
+        self.ramming
+    }
+
+    pub(super) fn turning(&self) -> Option<Turning> {
+        self.law.turning
+    }
+
     pub(super) fn walk_radius(&self) -> i32 {
         self.law.size.walk
+    }
+
+    pub(in crate::explore) fn longest(&self) -> i32 {
+        self.law.size.longest
     }
 
     /// A cart is as wide as a traveller and may have to stand where its puller stood, so nobody
@@ -223,34 +253,43 @@ impl Fighter {
         self.alive() && self.law.size.walk >= BODY_RADIUS_UNITS
     }
 
-    /// Whether the two hold each other up: the traveller and a creature that stops them.
-    fn bars(&self, other: &Self) -> bool {
-        self.is_creature() != other.is_creature()
-            && self.law.size.stops_traveller
-            && other.law.size.stops_traveller
-    }
-
     pub(in crate::explore) fn alive(&self) -> bool {
         self.hp > 0
     }
 
+    /// What kind of body it is, whatever it does.
     pub(in crate::explore) fn is_creature(&self) -> bool {
-        self.law.pursuit.is_some()
+        matches!(self.law.kind, CombatantKind::Creature(_))
+    }
+
+    /// Whether it is of a kind that wears a piece for others to find.
+    pub(in crate::explore) fn armored(&self) -> bool {
+        self.law.armored
     }
 
     /// Whether it wears the piece it leaves behind. The traveller's gear is no part of this.
     pub(in crate::explore) fn wears_loot(&self) -> bool {
-        self.law.armored && self.alive()
+        self.armored() && self.alive()
+    }
+
+    /// In a blow of its own, which goes the way it was aimed.
+    pub(super) fn strikes(&self) -> bool {
+        matches!(self.phase, Phase::Windup | Phase::Strike)
+    }
+
+    /// How it holds itself, for a body that points to `facing`.
+    pub(in crate::explore) fn pose(&self, facing: MoveIntent) -> Pose {
+        Pose {
+            facing,
+            phase: self.phase,
+            phase_start_tick: self.start,
+            phase_end_tick: self.end,
+        }
     }
 
     /// The tick at which it fell, while it is down.
     pub(super) fn fell_at(&self) -> Option<u64> {
         (self.hp == 0).then_some(self.start)
-    }
-
-    /// Where a creature was placed and how far from there it goes for someone.
-    pub(super) fn territory(&self) -> Option<(Pos, i32)> {
-        self.home.zip(self.law.pursuit.map(|p| p.sight))
     }
 
     /// Back on its feet and free to act, with this share of its health.
@@ -266,16 +305,21 @@ impl Fighter {
         self.end = end;
     }
 
+    /// Nobody strikes with their back: the blow waits for a body that needs `turned` ticks to
+    /// point along it, if that is longer than its windup.
     fn wind_up(
         &mut self,
         target: PersistentId,
         aim: MoveIntent,
+        turned: u64,
         tick: u64,
         ramming: bool,
         swing: Swing,
     ) {
         self.ramming = ramming;
         self.target = Some(target);
+        let windup = swing.windup.max(turned);
+        let swing = Swing { windup, ..swing };
         self.swing = Some(swing);
         self.aim = aim;
         self.enter(Phase::Windup, tick, tick + swing.windup);
@@ -321,7 +365,7 @@ impl World {
 
     fn visible_id(&self, eye: PersistentId, target: PersistentId) -> Option<ObservedId> {
         self.individuals
-            .read_observer(eye, |s, _| s?.visible_fighter(target))
+            .read_observer(eye, |s, _| s?.visible_body(target))
     }
 
     /// How wide a target is to a blow.
@@ -336,26 +380,54 @@ impl World {
         self.individuals.fighter(id).unwrap().shape(swing, radius)
     }
 
-    /// Where `id`, which is `me`, last saw the living it cannot walk through, and how wide each is.
+    /// The living and solid near `id`, which is `me`, by where it saw them last.
     /// One out of its view never holds it up: the walk would tell
-    /// where it is. The fallen and its own kind are no obstacle.
-    pub(super) fn opponents_in_view(&self, id: PersistentId, me: &Fighter) -> Vec<(Pos, i32)> {
+    /// where it is. The fallen are no obstacle, and nobody is to who strikes.
+    pub(super) fn others_near(&self, id: PersistentId, me: &Fighter, chase: &Chase) -> Others {
+        let mut others = Others::default();
+        if !me.law.size.solid {
+            return others;
+        }
+        let from = self.position(id);
         self.individuals.read_observer(id, |seen, _| {
-            seen.into_iter()
-                .flat_map(|s| s.fighters_in_view())
-                .filter_map(|(target, at)| {
-                    let other = self.individuals.fighter(target)?;
-                    (other.alive() && me.bars(&other)).then(|| (at, other.walk_radius()))
-                })
-                .collect()
-        })
+            for (target, at) in seen.into_iter().flat_map(|s| s.bodies_in_view()) {
+                if (at.x - from.x).abs().max((at.y - from.y).abs()) > NEAR {
+                    continue;
+                }
+                let Some(other) = self.individuals.fighter(target) else {
+                    continue;
+                };
+                if !other.alive() || !other.law.size.solid {
+                    continue;
+                }
+                let body = (at, other.walk_radius());
+                if self.at_odds((id, me), (target, &other)) {
+                    others.held.push(body);
+                } else if !me.strikes() {
+                    others.crowd.push(body);
+                    // Pushing on, all who come for the same one would end in one spot.
+                    if chase.leads((target, at), (id, from)) || self.looks_after(id, target) {
+                        others.held.push(body);
+                    }
+                }
+            }
+        });
+        others
     }
 
-    // A successful stair crossing ends both sides of a committed exchange.
+    /// Whether one of the two is out for the other, wherever they stand, or still in a blow at
+    /// them. They hold their ground; all others give way to each other.
+    fn at_odds(&self, a: (PersistentId, &Fighter), b: (PersistentId, &Fighter)) -> bool {
+        let after = |(id, me): (PersistentId, &Fighter), (other, f): (PersistentId, &Fighter)| {
+            me.target == Some(other) || self.individuals.wants(id, f)
+        };
+        after(a, b) || after(b, a)
+    }
+
+    // A successful stair crossing of `actor` ends both sides of a committed exchange.
     // Never replay its sounds or resolve it on a different floor, even if
-    // the player comes straight back before another tick.
-    pub(super) fn disengage(&mut self) {
-        let actor = self.control.0;
+    // they come straight back before another tick.
+    pub(super) fn disengage(&mut self, actor: PersistentId) {
         for id in self.individuals.fighters() {
             let f = self.individuals.fighter_mut(id);
             if f.hp > 0 && (id == actor || f.target == Some(actor)) {
@@ -370,15 +442,15 @@ impl World {
     /// unarmed blow from the fighter's own definition.
     fn swing(&self, id: PersistentId) -> Swing {
         let f = self.individuals.fighter(id).unwrap();
-        let gear = self.individuals.equipment(id);
-        if gear.weapon.is_empty() {
-            return f.law.bare;
-        }
+        let bare = f.law.bare;
+        let Some(strike) = self.individuals.equipment(id).strike else {
+            return bare;
+        };
         Swing {
-            power: f.law.bare.power + gear.attack,
-            reach: gear.reach,
-            windup: u64::from(gear.windup_ticks),
-            recovery: u64::from(gear.recovery_ticks),
+            striker: strike.wielded(bare.striker.force),
+            reach: strike.reach,
+            windup: u64::from(strike.windup),
+            recovery: u64::from(strike.recovery),
         }
     }
 
@@ -401,28 +473,32 @@ impl World {
                 continue;
             };
             let f = self.individuals.fighter(id).unwrap();
-            let (position, facing) = self.individuals.read_character(id, |p, m, _| (p, m.facing));
+            // Other people are told of by name, as [`ResidentView`](crate::explore::ResidentView).
+            if id != actor && !f.is_creature() {
+                continue;
+            }
+            let (position, facing) = self
+                .individuals
+                .read_character(id, |p, m, _| (p, m.facing()));
             // Only the public type of what is worn, never its material.
             let worn = self.individuals.equipment(id);
+            let tell = f
+                .swing
+                .filter(|_| f.phase == Phase::Windup)
+                .and_then(|swing| f.shape(swing, own_size).tell());
             views.push(CombatantView {
                 observed_id,
                 health: (id == actor).then_some((f.hp, f.law.max_hp)),
                 kind: f.law.kind.clone(),
                 position,
-                facing: if matches!(f.phase, Phase::Windup | Phase::Strike) {
-                    f.aim
-                } else {
-                    facing
-                },
+                facing,
                 phase: f.phase,
                 phase_start_tick: f.start,
                 phase_end_tick: f.end,
                 weapon: worn.weapon,
                 armor: worn.armor,
-                tell: f
-                    .swing
-                    .filter(|_| f.phase == Phase::Windup)
-                    .and_then(|swing| f.shape(swing, own_size).tell()),
+                tell,
+                aim: tell.map(|_| f.aim),
             });
         }
         views.sort_by_key(|v| v.observed_id);
@@ -461,65 +537,39 @@ impl World {
         let target = self.attack_plan(handle)?;
         let aim = direction(self.position(id), self.position(target));
         let swing = self.swing(id);
-        self.individuals
-            .fighter_mut(id)
-            .wind_up(target, aim, self.tick, false, swing);
+        let turning = self.turning(id);
         let motion = self.individuals.character_mut(id).1;
         motion.travel = None;
-        motion.facing = aim;
+        motion.turn_to(aim, turning);
+        let turned = motion.ticks_to_turn(turning);
+        self.individuals
+            .fighter_mut(id)
+            .wind_up(target, aim, turned, self.tick, false, swing);
+        self.plant(id);
         Ok(())
     }
 
-    // Steer only from the last completed observation. A lost trail
-    // immediately stops pursuit. Collision uses the ordinary walking step.
-    pub(super) fn pursue(&mut self) {
-        let actor = self.control.0;
-        let prey = self.struck_radius(actor);
-        for id in self.individuals.fighters() {
-            let f = self.individuals.fighter(id).unwrap();
-            let (Some(ai), Some(home)) = (f.law.pursuit, f.home) else {
-                continue;
-            };
-            if id == actor || f.hp == 0 {
-                continue;
-            }
-            if self.individuals.plane(id) != self.individuals.plane(actor) {
-                let motion = self.individuals.character_mut(id).1;
-                motion.steer(MoveIntent::STOP);
-                motion.velocity = Velocity::default();
-                continue;
-            }
-            let mut movement = MoveIntent::STOP;
-            let mut speed = self.tuning.walk_mm_per_second;
-            // Rush along the original bearing, even if the target sidesteps.
-            // Use the same swept body and terrain as normal movement.
-            let rush = ai
-                .ram
-                .filter(|ram| f.ramming && f.target.is_some() && f.end - self.tick < ram.ticks);
-            if let Some(ram) = rush {
-                movement = f.aim;
-                speed = ram.speed_mm_per_second;
-            } else if f.ready <= self.tick && self.visible_id(id, actor).is_some() && !self.fallen()
-            {
-                let from = self.position(id);
-                let to = self.position(actor);
-                if within(home, to, ai.sight)
-                    && within(from, to, ai.sight)
-                    && !within(from, to, f.shape(self.swing(id), prey).reach)
-                {
-                    let d = direction(from, to);
-                    let scale = |x: i32| i64::from(x * ai.speed / MOVE_FULL);
-                    movement = MoveIntent::new(scale(d.x()), scale(d.y()));
-                }
-            }
-            let motion = self.individuals.character_mut(id).1;
-            motion.steer(movement);
-            self.advance_character(id, None, speed, &mut Vec::new());
+    /// Stands still at once, unless told to go, once everybody has looked in this tick: whoever
+    /// sees them sees them stand.
+    fn plant(&mut self, id: PersistentId) {
+        if self.individuals.character_mut(id).1.plant() {
+            self.refresh_objects();
         }
     }
 
     /// Returns the public handle the cue was reported under, if it was seen.
     fn cue(&self, id: PersistentId, cue: Cue, events: &mut Vec<Event>) -> Option<u32> {
+        self.cue_with(id, cue, None, None, events)
+    }
+
+    fn cue_with(
+        &self,
+        id: PersistentId,
+        cue: Cue,
+        weapon: Option<String>,
+        through: Option<u8>,
+        events: &mut Vec<Event>,
+    ) -> Option<u32> {
         let observed_id = if id == self.control.0 {
             0
         } else {
@@ -529,98 +579,157 @@ impl World {
             tick: self.tick,
             observed_id,
             cue,
+            weapon,
+            through,
         });
         Some(observed_id)
     }
 
+    /// The blows of one tick fall together: whoever was on their feet as it began deals theirs and
+    /// can be struck. Only then does anybody wind up for another.
     pub(super) fn resolve_combat(&mut self, events: &mut Vec<Event>) {
+        self.land_blows(events);
+        self.wind_up(events);
+    }
+
+    fn land_blows(&mut self, events: &mut Vec<Event>) {
+        let mut due = Vec::new();
         for id in self.individuals.fighters() {
             let moving = self
                 .individuals
                 .read_character(id, |_, m, _| m.velocity != Velocity::default());
             let f = self.individuals.fighter_mut(id);
             f.track_motion(self.tick, moving);
-            if f.hp == 0 {
-                continue;
-            }
-            if let Some(target) = f.target {
-                let due = f.end == self.tick;
-                if f.start + 1 == self.tick && id == self.control.0 {
-                    self.cue(id, Cue::Windup, events);
-                }
-                if due {
-                    self.strike(id, target, events);
-                }
-                continue;
-            }
-            let (Some(ai), Some(home)) = (f.law.pursuit, f.home) else {
+            let Some(target) = f.target else {
                 continue;
             };
-            let actor = self.control.0;
-            if id != actor
-                && f.ready <= self.tick
-                && !self.fallen()
-                && self.visible_id(id, actor).is_some()
-                && self.visible_id(actor, id).is_some()
-                && within(home, self.position(actor), ai.sight)
-            {
-                // Read only here: looking through what everyone wears is dear, and nothing
-                // since this turn began has changed it.
-                let swing = self.swing(id);
-                let reach = self.shape(id, swing, actor).reach.min(ai.sight);
-                let from = self.position(id);
-                let to = self.position(actor);
-                // A traveller who holds the middle distance can bait a charge.
-                // Closing in directly instead leads to a short melee exchange.
-                let ram = ai
-                    .ram
-                    .is_some_and(|ram| !within(from, to, ram.near) && within(from, to, ram.far))
-                    && self
-                        .individuals
-                        .read_character(actor, |_, m, _| m.velocity == Velocity::default());
-                if !ram && !within(from, to, reach) {
-                    continue;
-                }
-                let aim = direction(from, to);
-                self.individuals.character_mut(id).1.facing = aim;
-                self.individuals
-                    .fighter_mut(id)
-                    .wind_up(actor, aim, self.tick, ram, swing);
+            let lands = f.end == self.tick;
+            if f.start + 1 == self.tick && id == self.control.0 {
                 self.cue(id, Cue::Windup, events);
             }
+            if lands {
+                due.push(Due {
+                    blow: self.blow(id, target),
+                    id,
+                    target,
+                });
+            }
+        }
+        self.land_together(due, events);
+    }
+
+    /// Blows that fall together, each worked out before any takes effect. Everybody struck is hurt
+    /// once, by all of theirs, and told of the hardest last (ties by attacker kind, then
+    /// persistent ID).
+    fn land_together(&mut self, mut due: Vec<Due>, events: &mut Vec<Event>) {
+        for Due { id, .. } in &due {
+            let f = self.individuals.fighter_mut(*id);
+            let charged = f.charges();
+            f.stand_down();
+            f.enter(Phase::Strike, self.tick, self.tick + f.law.strike);
+            if charged {
+                // Nor does its charge carry it on.
+                self.individuals.character_mut(*id).1.halt();
+            }
+        }
+        // Two who fall side by side choose in this order where their gear comes to lie.
+        due.sort_by_cached_key(|Due { blow, id, target }| {
+            let at = self.position(*target);
+            let kind = self.individuals.fighter(*id).unwrap().law.kind.clone();
+            let place = (self.individuals.plane(*target), at.y, at.x, *target);
+            (place, blow.harm.as_ref().map_or(0, Harm::pain), kind, *id)
+        });
+        let pains: Vec<_> = due.iter().map(|one| self.strike(one, events)).collect();
+        let mut pains = pains.into_iter();
+        for blows in due.chunk_by(|a, b| a.target == b.target) {
+            let scars: Vec<_> = blows.iter().filter_map(|one| one.blow.plate).collect();
+            if !scars.is_empty() {
+                let target = blows[0].target;
+                self.wear(target, Slot::Body, |armor| armor.hits(&scars), events);
+            }
+            let pain = pains.by_ref().take(blows.len()).sum();
+            self.suffer(blows.last().expect("not empty"), pain, events);
         }
     }
 
-    fn strike(&mut self, id: PersistentId, target: PersistentId, events: &mut Vec<Event>) {
-        let f = self.individuals.fighter_mut(id);
-        let swing = f.swing.expect("an accepted windup commits its blow");
-        f.stand_down();
-        f.enter(Phase::Strike, self.tick, self.tick + f.law.strike);
-        let (power, divisor, aim) = (swing.power, f.law.divisor, f.aim);
-        let shape = self.shape(id, swing, target);
-        self.cue(id, Cue::Swing, events);
-        if self.visible_id(id, target).is_none()
-            || self.visible_id(target, id).is_none()
-            || !shape.lands(self.position(id), aim, self.position(target))
-            || self.individuals.fighter(target).is_none_or(|t| t.hp == 0)
-        {
+    fn wind_up(&mut self, events: &mut Vec<Event>) {
+        let quarry = self.quarry();
+        for id in self.individuals.fighters() {
+            let f = self.individuals.fighter_mut(id);
+            if f.hp == 0 || f.target.is_some() {
+                continue;
+            }
+            // The controlled body strikes when it is told to.
+            if f.ready > self.tick || id == self.control.0 {
+                continue;
+            }
+            let Some(drive) = self.individuals.drive(id) else {
+                continue;
+            };
+            let mark = self.mark(id, &drive, &quarry);
+            let Some(mark) = mark.filter(|mark| self.visible_id(mark.id, id).is_some()) else {
+                continue;
+            };
+            // Read only here: looking through what everyone wears is dear, and nothing
+            // since this turn began has changed it.
+            let swing = self.swing(id);
+            let reach = self.shape(id, swing, mark.id).reach.min(drive.hunt.sight);
+            let (from, to) = (self.position(id), mark.at);
+            // Someone who holds the middle distance can bait a charge.
+            // Closing in directly instead leads to a short melee exchange.
+            // The traveller holds it from letting go, though still running on.
+            let me = mark.id == self.control.0;
+            let ram = drive
+                .hunt
+                .ram
+                .is_some_and(|ram| !within(from, to, ram.near) && within(from, to, ram.far))
+                && self.individuals.read_character(mark.id, |_, m, _| {
+                    m.velocity == Velocity::default() || me && m.unled()
+                });
+            if !ram && !within(from, to, reach) {
+                continue;
+            }
+            let aim = direction(from, to);
+            let turning = self.turning(id);
+            let motion = self.individuals.character_mut(id).1;
+            motion.turn_to(aim, turning);
+            let turned = motion.ticks_to_turn(turning);
+            self.individuals
+                .fighter_mut(id)
+                .wind_up(mark.id, aim, turned, self.tick, ram, swing);
+            // Its walk does not carry it on.
+            self.individuals.character_mut(id).1.halt();
+            self.cue(id, Cue::Windup, events);
+        }
+    }
+
+    /// Tells of a blow and wears what it was struck with. Returns the pain it gives.
+    fn strike(&mut self, due: &Due, events: &mut Vec<Event>) -> u32 {
+        let (blow, id, target) = (&due.blow, due.id, due.target);
+        self.cue_with(id, Cue::Swing, Some(blow.weapon.clone()), None, events);
+        let Some(harm) = &blow.harm else {
             self.cue(id, Cue::Miss, events);
-            return;
+            return 0;
+        };
+        let dealt = harm.pain();
+        if points(harm.kept) > 0 || dealt == 0 {
+            let through = if dealt == 0 { 0 } else { harm.through() };
+            self.cue_with(target, Cue::Block, None, Some(through), events);
         }
-        let absorbed = self.protection(target) / divisor;
-        let damage = power.saturating_sub(absorbed);
-        if absorbed > 0 {
-            self.cue(target, Cue::Block, events);
+        self.wear(id, Slot::Hand, |weapon| weapon.struck(harm.wear), events);
+        if dealt > 0 {
+            self.cue(id, Cue::Hit, events);
+            self.cue(target, Cue::Hurt, events);
         }
-        self.wear(id, Slot::Hand, events);
-        self.wear(target, Slot::Body, events);
-        if damage == 0 {
-            return;
-        }
-        self.cue(id, Cue::Hit, events);
-        self.cue(target, Cue::Hurt, events);
-        match self.injure(target, damage, events) {
+        dealt
+    }
+
+    /// What all the blows of a tick do to the one they met, of whom this was the hardest.
+    fn suffer(&mut self, hardest: &Due, pain: u32, events: &mut Vec<Event>) {
+        let &Due { id, target, .. } = hardest;
+        match self.injure(target, pain, events) {
             Injury::Wounded => {
+                self.plant(target);
                 // Only a blow flinches. It cannot reset a committed swing or
                 // shorten recovery.
                 let t = self.individuals.fighter_mut(target);
@@ -638,10 +747,15 @@ impl World {
     }
 
     /// A blow that reached a body wears what is in the hand as it lands and what it landed on, even
-    /// if that took all of it. The blow itself is already settled: the one that breaks a piece
-    /// still counts in full.
-    fn wear(&mut self, id: PersistentId, slot: Slot, events: &mut Vec<Event>) {
-        if let Some((observed_id, condition)) = self.individuals.wear(id, slot)
+    /// if that took all of it.
+    fn wear(
+        &mut self,
+        id: PersistentId,
+        slot: Slot,
+        blow: impl FnOnce(&mut Item) -> Option<Durability>,
+        events: &mut Vec<Event>,
+    ) {
+        if let Some((observed_id, condition)) = self.individuals.wear(id, slot, blow)
             && id == self.control.0
             && condition >= Condition::Worn
         {
@@ -651,19 +765,6 @@ impl World {
                 condition,
             });
         }
-    }
-
-    /// Every body, the traveller's or a creature's, adds what it wears on the
-    /// body to its own innate protection by the same rule.
-    fn protection(&self, id: PersistentId) -> u32 {
-        let innate = self
-            .individuals
-            .fighter(id)
-            .unwrap()
-            .law
-            .body
-            .protection(None);
-        innate + self.individuals.equipment(id).protection
     }
 
     /// The one change to a fighter's health from any cause: a blow, hunger,
@@ -690,19 +791,25 @@ impl World {
         self.individuals.let_go(target);
         let m = self.individuals.character_mut(target).1;
         m.steer(MoveIntent::STOP);
-        m.velocity = Velocity::default();
+        m.plant();
+        // It comes round no further.
+        m.face(m.facing());
         let source_observed_id = self.cue(target, Cue::Fall, events);
-        if let Some(armor) = armor {
+        let dropped = armor.map(|armor| {
             let at = self.armor_landing(target);
             self.individuals.drop_armor(target, armor, at);
-        }
+            (armor, at)
+        });
         // Whoever stands at the body can now make out what it held.
         self.refresh_objects();
-        if let Some(armor) = armor {
+        if let Some((armor, at)) = dropped {
+            // Only near: further off a piece has its turn to be noticed, and is told by lying there.
+            let me = self.control.0;
+            let near = within(self.position(me), at, self.near_sight());
             let seen = self
                 .individuals
-                .read_observer(self.control.0, |s, _| s?.visible_item(armor));
-            if let Some(handle) = seen {
+                .read_observer(me, |s, _| s?.visible_item(armor));
+            if let Some(handle) = seen.filter(|_| near) {
                 events.push(Event::LootDropped {
                     tick: self.tick,
                     observed_id: handle.0.get(),

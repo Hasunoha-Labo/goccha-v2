@@ -1,7 +1,8 @@
 //! Every piece and material there is, and new pieces made of them. The caller reads and checks
 //! the definitions; nothing here depends on how they are written.
+use super::harm::{force, swung};
 use super::loot::{Dice, Grading, Loot, Origin};
-use super::{Gear, GearKey, Item, Material, Slot, Strike};
+use super::{Form, Gear, GearKey, Item, Material, Slot, Strike, Wear};
 use std::collections::BTreeMap;
 use std::num::{NonZeroU16, NonZeroU32};
 
@@ -13,20 +14,35 @@ pub enum CatalogError {
     UnknownMaterial,
 }
 
+/// How a weapon strikes before it is made of anything. Times are in ticks, for the plain weight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Weapon {
+    pub form: Form,
+    /// What of it is behind the blow.
+    pub grams: u32,
+    pub reach: i32,
+    pub windup: u32,
+    pub recovery: u32,
+}
+
 /// A weapon or an armor before it is made of anything.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Equipment {
     pub name: String,
     pub slot: Slot,
     pub grams: NonZeroU32,
-    pub protection: u16,
-    pub durability: NonZeroU16,
-    /// Durability lost to each blow it takes part in.
-    pub wear: u16,
-    /// Cells of the bag: width, then height.
-    pub shape: (u8, u8),
-    /// Nothing for an armor.
-    pub strike: Strike,
+    /// How thick an armor is, in hundredths of a millimetre.
+    pub depth: u32,
+    /// In hundredths of a point.
+    pub durability: NonZeroU32,
+    /// Cells of the bag it lies on: width, then height.
+    pub cells: (u8, u8),
+    /// The same once it is broken. No wider and no higher.
+    pub broken_cells: (u8, u8),
+    /// The longest side of the whole piece, as a position length.
+    pub longest: i32,
+    /// None for an armor.
+    pub weapon: Option<Weapon>,
 }
 
 #[derive(Debug)]
@@ -74,6 +90,11 @@ impl Catalog {
     /// A fresh, unlabelled supply or resource of this definition.
     pub fn supply(&self, id: &str) -> Option<Item> {
         self.supplies.get(id).cloned()
+    }
+
+    /// The same as whoever finds it lying about sees at once what it is.
+    pub fn find(&self, id: &str) -> Option<Item> {
+        Some(self.supply(id)?.with_label(true))
     }
 
     pub fn material(&self, id: &str) -> Option<&Material> {
@@ -139,21 +160,28 @@ impl Catalog {
             weight_g: grams(base.grams, material.weight)?,
             supply: None,
             labelled: false,
-            key: String::new(),
             gear: Some(Gear {
                 material_name: material.name.clone(),
-                shape: base.shape,
-                max_durability: base.durability.get(),
-                wear: base.wear,
-                strike: Strike {
-                    attack: (base.strike.attack * u32::from(material.attack.get()) / 1000).max(1),
-                    ..base.strike
-                },
+                cells: base.cells,
+                broken_cells: base.broken_cells,
+                longest: base.longest,
+                strike: base.weapon.map(|w| {
+                    let swung = |ticks| swung(ticks, w.grams, material.weight.get());
+                    Strike {
+                        form: w.form,
+                        stuff: material.stuff,
+                        force: force(w.grams, material.attack.get()),
+                        reach: w.reach,
+                        windup: swung(w.windup),
+                        recovery: swung(w.recovery),
+                    }
+                }),
+                stuff: material.stuff,
+                depth: base.depth,
                 source: key.clone(),
                 slot: base.slot,
-                protection: u32::from(base.protection) * u32::from(material.protection.get())
-                    / 1000,
                 durability: base.durability.get(),
+                wear: Wear::default(),
             }),
         })
     }

@@ -134,8 +134,15 @@ func _far(cue: String, seconds: float) -> String:
 		var distant: Dictionary = drive.view.sounds.observe().distant
 		if distant.cue != cue and distant.cue != "":
 			return "heard %s, expected only %s" % [distant.cue, cue]
+		if _outlasts(distant):
+			return "%s sounds on after its end" % _player("Distant").stream.resource_path
 		heard = distant.count - count
 	return "" if heard > 0 else "no %s in %d s" % [cue, seconds]
+
+
+## Whether the far-off sound goes on in the mixer though it is over for the game.
+func _outlasts(distant: Dictionary) -> bool:
+	return distant.cue == "" and _player("Distant").playing
 
 
 func _steps() -> int:
@@ -182,9 +189,7 @@ func _outdoors() -> String:
 	var failure := _walk(Vector2(drive.here().x, marker.z + 4.0), heard)
 	if failure != "":
 		return failure
-	for e: Dictionary in drive.view.port.snapshot.entities:
-		if e.visible and e.kind == "dungeon_entrance":
-			gate = Vector2(e.position) / UNIT
+	gate = Vector2(Driver.nearest_gate(drive.view.port).position) / UNIT
 	failure = _walk(gate, heard)
 	print("  surface footsteps by ground: %s" % heard)
 	if failure == "" and (heard.get("grass", 0) == 0 or heard.size() < 2):
@@ -212,6 +217,11 @@ func _change(unicode: int, expected: Array) -> String:
 	return ""
 
 
+## Two tiles away from the flight one has come down.
+func _off_the_stairs() -> Vector2:
+	return -2.0 * Vector2(drive.view.port.stairs.ways[0].towards)
+
+
 func _descend() -> String:
 	var failure := _change(62, BELOW)
 	if failure != "":
@@ -231,7 +241,7 @@ func _descend() -> String:
 	if failure != "":
 		return failure
 	var heard := {}
-	failure = _walk(drive.here() + Vector2(0.0, -2.0), heard)
+	failure = _walk(drive.here() + _off_the_stairs(), heard)
 	print("  footsteps below by ground: %s" % heard)
 	# Each step already took its own ground's cue; the dungeon has no grass.
 	if failure == "" and (heard.is_empty() or heard.has("grass")):
@@ -318,9 +328,7 @@ func _resume_below() -> String:
 		return "the scene before the load is still sounding"
 	if drive.view.port.stairs.return_at == null or _steps() != 0:
 		return "expected to resume below without a footstep"
-	# drive.frame() advances the cue clock, not the mixer. Once the cue has
-	# ended, only that same playback may still be draining in real time.
-	var drip: WeakRef
+	var drip: AudioStreamPlayback
 	for i in ceili(BED_FADE / Driver.DT) + 1:
 		for player: AudioStreamPlayer in drive.view.find_children("*", "AudioStreamPlayer", true, false):
 			if not player.playing or String(player.name) in BELOW:
@@ -329,12 +337,12 @@ func _resume_below() -> String:
 				return "%s sounded after resuming below" % player.name
 			var distant: Dictionary = drive.view.sounds.observe().distant
 			var playback := player.get_stream_playback()
-			if drip == null and distant.cue == "amb_drip" and player.stream.resource_path.get_file().match("amb_drip_??.ogg"):
-				drip = weakref(playback)
-			if drip == null or drip.get_ref() != playback or distant.cue not in ["amb_drip", ""]:
+			if drip == null and player.stream.resource_path.get_file().match("amb_drip_??.ogg"):
+				drip = playback
+			if drip != playback or distant.cue != "amb_drip":
 				return "unexpected distant sound after resuming below: %s" % player.stream.resource_path
 		drive.frame()
-	if drip == null or drive.view.sounds.observe().distant.cue != "":
+	if drip == null or drive.view.sounds.observe().distant.cue != "" or _player("Distant").playing:
 		return "expected a drip to start and finish below"
 	return _settled(BELOW)
 
@@ -453,12 +461,16 @@ func _muted_world_is_the_same() -> String:
 	await drive.dispose()
 	var told := []
 	for muted in [false, true]:
-		AudioServer.set_bus_mute(0, muted)
 		drive = Driver.new(self, WorldPort.resume_journey(path).world)
+		# The screen applies the saved volume when it is made, so the player's choice comes after it.
+		drive.view.graphics.preview_volume(0 if muted else 100)
 		var told_now := []
+		drive.face(_off_the_stairs())
 		drive.hold(KEY_UP, true)
 		for i in 300:
 			drive.frame()
+			if AudioServer.is_bus_mute(0) != muted:
+				return "the sound was %s in frame %d" % ["on" if muted else "off", i]
 			told_now.append([drive.view.port.snapshot, drive.view.port.objects])
 		drive.hold(KEY_UP, false)
 		if _steps() == 0:
@@ -503,13 +515,14 @@ func _close_midway() -> String:
 	drive = Driver.new(self, WorldPort.resume_journey(saves.get_current_dir().path_join("twin")).world)
 	# The twin was saved on the landing; step off it and back to take the stairs.
 	var landing := Vector2(drive.view.port.stairs.return_at) / UNIT
-	var failure := drive.walk_to(landing + Vector2(0.0, -2.0), func() -> String: return "")
+	var failure := drive.walk_to(landing + _off_the_stairs(), func() -> String: return "")
 	if failure == "":
 		failure = drive.walk_to(landing, func() -> String: return "")
 	if failure != "":
 		return failure
-	for i in ceili(20.0 / Driver.DT):
-		if drive.view.sounds.observe().distant.cue != "":
+	var begun: int = drive.view.sounds.observe().distant.count
+	for i in ceili(40.0 / Driver.DT):
+		if drive.view.sounds.observe().distant.count > begun:
 			break
 		drive.frame()
 	_stairs(60)

@@ -62,32 +62,38 @@ const LOW := 0.29
 ## pieces it touches again, so they are small.
 const PATCH := 8
 
-## v2's own shapes. `levels` are the heights of a wall's rings [m], `inset` how far each stands
-## back from an open side [m], `steps` where a side is divided, `jag` how far corners stray [m].
-## The rock's top stands back to where its sides are divided: a corner then falls on a point
-## that is there anyway, and no joint shows, nor moves when the land beside it is seen.
-const ROCK := {
-	"levels": [-0.2, 0.16, 0.42, 0.66, 0.9, HEIGHT], "inset": [0.0, 0.02, 0.13, 0.09, 0.2, 1.0 / 3.0],
-	"steps": [1.0 / 3.0, 2.0 / 3.0], "jag": 0.17,
-}
-const MASONRY := {
-	"levels": [-0.2, 0.17, 0.2, HEIGHT - 0.13, HEIGHT - 0.1, HEIGHT], "inset": [0.0, 0.0, 0.07, 0.07, 0.02, 0.02],
-	"steps": [], "jag": 0.02,
-}
-## v2's own, how each kind of place is built: a hole in the rock shows rock, what people built
-## shows masonry (the owner's choice, #118). The tints lie over the pictures. v1's plain masonry
-## is painted plum: `grey` keeps its joints and takes the tint's colour.
+## v2's own, how each kind of place is made (the owner's choice, #118). Where people dug, rock shows
+## the marks of their picks; where nobody did, the beds it was laid down in; what people built is of
+## masonry. crates/rock shapes the first two.
+enum { BUILT, CUT, LAID }
+## v2's own shape of masonry: the heights of a wall's rings [m], how far each stands back from an
+## open side [m], and how far corners stray [m].
+const LEVELS := [-0.2, 0.17, 0.2, HEIGHT - 0.13, HEIGHT - 0.1, HEIGHT]
+const INSET := [0.0, 0.0, 0.07, 0.07, 0.02, 0.02]
+const JAG := 0.02
+## The tints lie over the pictures. v1's plain masonry is painted plum: `grey` keeps its joints and
+## takes the tint's colour.
 const PLACES := {
-	"abandoned_mine": {"shape": ROCK, "side_tint": Color("e6dccb"), "top_tint": Color("fff6e6"), "grey": false},
-	"crypt": {"shape": MASONRY, "side_tint": Color("f6f7e4"), "top_tint": Color("eef0dc"), "grey": false},
-	"ruins": {"shape": MASONRY, "side_tint": Color("fff3de"), "top_tint": Color("f4e9d6"), "grey": false},
-	"watchtower": {"shape": MASONRY, "side_tint": Color("b9aa97"), "top_tint": Color("c9bdab"), "grey": true},
+	"abandoned_mine": {"stone": CUT, "side_tint": Color("e6dccb"), "top_tint": Color("fff6e6"), "grey": false},
+	"crypt": {"stone": BUILT, "side_tint": Color("f6f7e4"), "top_tint": Color("eef0dc"), "grey": false},
+	"rock_cave": {"stone": LAID, "side_tint": Color("efe0c8"), "top_tint": Color("fff6e6"), "grey": false},
+	"ruins": {"stone": BUILT, "side_tint": Color("fff3de"), "top_tint": Color("f4e9d6"), "grey": false},
+	"watchtower": {"stone": BUILT, "side_tint": Color("b9aa97"), "top_tint": Color("c9bdab"), "grey": true},
 }
+## v2's own, the owner's (#257): water that stands in a channel.
+const WATER := Color("232c28")
 ## Which pictures cover the walls of each kind of place, and how many metres one spans.
 const STONES := "res://assets/stone_walls.json"
 const PICTURES := "res://assets/%s/terrain/%s.png"
+## Cracks over a wall about to give way, as shares of its light: tools/art/terrain/cracks.py. How
+## far one runs on at most to either side of the wall it starts in [cells].
+const CRACKS := "res://assets/v2/terrain/wall_cracks.png"
+const CRACK_REACH := 2
+## How much more light they take from rock in beds, where the ledges would else hide them.
+const LAID_CRACKS := 2.5
 
 static var _pictures := {}
+static var _cracks := {}
 
 
 ## PLACES' entry for a kind of place with the pictures of its walls: `side_picture` and
@@ -95,9 +101,9 @@ static var _pictures := {}
 ## or on top. A place nobody named is a hole in the rock.
 static func walls(place: String) -> Dictionary:
 	if not PLACES.has(place):
-		place = "abandoned_mine"
+		place = "rock_cave"
 	var look: Dictionary = PLACES[place].duplicate()
-	var found := pictures()[place] as Dictionary
+	var found: Dictionary = pictures()[place]
 	for part: Array in [["side", "face"], ["top", "cap"]]:
 		var laid: Dictionary = found[part[1]]
 		look[part[0] + "_picture"] = load(PICTURES % [laid.folder, laid.picture])
@@ -105,9 +111,29 @@ static func walls(place: String) -> Dictionary:
 	return look
 
 
+## The walls of the first kind of place made of this `stone` (BUILT, CUT or LAID).
+static func walls_of(stone: int) -> Dictionary:
+	for place: String in PLACES:
+		if PLACES[place].stone == stone:
+			return walls(place)
+	return walls("")
+
+
 ## The places of STONES by name.
 static func pictures() -> Dictionary:
 	if _pictures.is_empty():
-		for place: Dictionary in JSON.parse_string(FileAccess.get_file_as_string(STONES)).places:
+		for place: Dictionary in _stones().places:
 			_pictures[place.id] = place
 	return _pictures
+
+
+## What CRACKS holds: a row for each entry of `reaches`, {left_metres, right_metres}, with
+## `across` cracks in it.
+static func cracks() -> Dictionary:
+	if _cracks.is_empty():
+		_cracks = _stones().cracks
+	return _cracks
+
+
+static func _stones() -> Dictionary:
+	return JSON.parse_string(FileAccess.get_file_as_string(STONES))

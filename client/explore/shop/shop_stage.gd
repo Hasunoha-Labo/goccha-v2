@@ -103,6 +103,17 @@ func _in_bag(name: String) -> int:
 	return 0
 
 
+## The last cell of the bag from which that many are free, or (-1, -1).
+func _free(cells: Vector2i) -> Vector2i:
+	var taken: Array = drive.view.port.objects.bag.items.map(func(row: Dictionary) -> Rect2i:
+		return Rect2i(row.x, row.y, row.width, row.height))
+	for y in range(4 - cells.y, -1, -1):
+		for x in range(8 - cells.x, -1, -1):
+			if not taken.any(func(other: Rect2i) -> bool: return other.intersects(Rect2i(Vector2i(x, y), cells))):
+				return Vector2i(x, y)
+	return -Vector2i.ONE
+
+
 func _shelf_at(id: int) -> Vector2:
 	var hit: Control = drive.view.shop._hits.get_node("Loot%d" % id)
 	return hit.get_global_rect().get_center()

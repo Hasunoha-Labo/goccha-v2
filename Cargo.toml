@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/sim", "crates/bridge", "crates/lab", "crates/map", "crates/sim/definitions", "crates/sim/items", "crates/sim/residents", "crates/sim/vitals"]
+members = ["crates/sim", "crates/bridge", "crates/lab", "crates/map", "crates/rock", "crates/water", "crates/sim/deeds", "crates/sim/definitions", "crates/sim/items", "crates/sim/residents", "crates/sim/vitals"]
 default-members = ["crates/sim"]
 resolver = "3"
 
@@ -21,5 +21,54 @@ opt-level = 2
 [profile.dev.package.goccha-map]
 opt-level = 2
 
+[profile.dev.package.goccha-water]
+opt-level = 2
+
+[profile.dev.package.goccha-rock]
+opt-level = 2
+
+[profile.dev.package.fastnoise-lite]
+opt-level = 2
+
 [profile.dev.package.hecs]
+opt-level = 2
+
+# The simulation calls these for every entity and every save.
+[profile.dev.package.goccha-deeds]
+opt-level = 2
+
+[profile.dev.package.goccha-definitions]
+opt-level = 2
+
+[profile.dev.package.goccha-items]
+opt-level = 2
+
+[profile.dev.package.goccha-residents]
+opt-level = 2
+
+[profile.dev.package.goccha-vitals]
+opt-level = 2
+
+[profile.dev.package.crc32fast]
+opt-level = 2
+
+[profile.dev.package.foldhash]
+opt-level = 2
+
+[profile.dev.package.hashbrown]
+opt-level = 2
+
+[profile.dev.package.itoa]
+opt-level = 2
+
+[profile.dev.package.memchr]
+opt-level = 2
+
+[profile.dev.package.postcard]
+opt-level = 2
+
+[profile.dev.package.serde_core]
+opt-level = 2
+
+[profile.dev.package.serde_json]
 opt-level = 2

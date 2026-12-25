@@ -124,7 +124,7 @@ static func assemble(building: Dictionary, catalog: Dictionary) -> Array[Array]:
 			plan._place([[gable[0]]])
 		plan._signs_of_the_building(cells[0])
 	plan._k = top
-	plan._on_the_roof(cells[top], openings[top], front)
+	plan._on_the_roof(cells[top], openings[top], front, building.get("fires"))
 	plan._k = 0
 	if lit:
 		plan._signs_of_the_building(cells[0])
@@ -1003,11 +1003,14 @@ func _under_a_ridge(spot: Vector2i, side: int) -> bool:
 
 
 ## Dormers, chimneys and the crest of the topmost roof. A crest makes room for chimneys that come by themselves.
-func _on_the_roof(cells: Dictionary, openings: Dictionary, front: int) -> void:
+## Where `fires` is told each has its chimney on the ridge right above, and all else makes room for them.
+func _on_the_roof(cells: Dictionary, openings: Dictionary, front: int, fires: Variant) -> void:
 	var place := int(_say("place"))
 	var points := _sorted(_level)
 	var peak: int = _level.values().max()
 	var peaks := points.filter(func(p: Vector2i) -> bool: return _level[p] == peak)
+	var top := _base + _heights[peak]
+	var over := _over_fires(fires, top) if fires != null else ([] as Array[Vector2i])
 	var dormer: Variant = _say("dormer")
 	var dormers: Array[Vector3i] = []
 	if dormer != null and _rise(0) == _rise(1) and _rules.dormer_rises.has(float(_rise(0))):
@@ -1031,7 +1034,8 @@ func _on_the_roof(cells: Dictionary, openings: Dictionary, front: int) -> void:
 					# By itself none stands in a valley, nor before the end of a ridge.
 					if clear and every == "one":
 						clear = not valley and (_under_a_ridge(spot, side) if peaks.size() > 1 else (side - front) % 2 == 0)
-				if not clear:
+				var stands := way.map(func(spot: Vector2i) -> Vector3i: return Vector3i(spot.x, spot.y, side))
+				if not clear or over.any(func(spot: Vector2i) -> bool: return _in_line(spot, stands) > 0):
 					continue
 				var parts := way.map(func(spot: Vector2i) -> Array: return [name, Vector3i(HALF * spot.x, _base, HALF * spot.y), side, _k, "top", -1])
 				if not _place([parts], free).is_empty():
@@ -1039,7 +1043,9 @@ func _on_the_roof(cells: Dictionary, openings: Dictionary, front: int) -> void:
 						dormers.append(Vector3i(spot.x, spot.y, side))
 					if every == "one":
 						break
-	var top := _base + _heights[peak]
+	if fires != null:  # They say how many chimneys there are and where, and not the look.
+		_crown(peaks, top, over)
+		return
 	var fit: bool = _say("stacks") is String
 	var crest: Array[Vector2i] = []
 	if not fit:
@@ -1068,6 +1074,30 @@ func _crown(peaks: Array, top: int, chimneys: Array[Vector2i]) -> Array[Vector2i
 	return []
 
 
+## The chimneys over these fires, each on the ridge, over its cell and there best over the middle.
+func _over_fires(fires: Array, top: int) -> Array[Vector2i]:
+	var taken: Array[Vector2i] = []
+	for i in fires.size():
+		var middle := Vector2i(int(fires[i][0]), int(fires[i][1])) * 2 + Vector2i.ONE
+		var order: Array[Array] = []
+		for x in range(-1, 2):
+			for z in range(-1, 2):
+				var spot := middle + Vector2i(x, z)
+				if _level.get(spot, 0) and ROUND.all(func(step: Vector2i) -> bool: return _half.has(spot + step)) and _off_the_ridge(spot) == 0:
+					order.append([absi(x) + absi(z), spot.x, spot.y])
+		order.sort_custom(_less)
+		for key in order:
+			if not _place([_chimney(i, Vector2i(key[1], key[2]), top)]).is_empty():
+				taken.append(Vector2i(key[1], key[2]))
+				break
+	return taken
+
+
+## How many dormers, as (x, z, side), stand right before or behind a point of the roof.
+static func _in_line(spot: Vector2i, dormers: Array) -> int:
+	return dormers.filter(func(d: Vector3i) -> bool: return absi(spot.x - d.x if ALONG[d.z].x != 0 else spot.y - d.y) < 2).size()
+
+
 func _chimneys(points: Array, peaks: Array, top: int, crest: Array[Vector2i], dormers: Array[Vector3i]) -> Array[Vector2i]:
 	var place := int(_say("place"))
 	var peak: int = _level[peaks[0]]
@@ -1086,9 +1116,8 @@ func _chimneys(points: Array, peaks: Array, top: int, crest: Array[Vector2i], do
 		if (_level[spot] >= 1 and ROUND.all(func(step: Vector2i) -> bool: return _half.has(spot + step))
 				and crest.all(func(q: Vector2i) -> bool: return _apart(spot, q) > 1)):
 			within.append(spot)
-			var in_line := dormers.filter(func(d: Vector3i) -> bool: return absi(spot.x - d.x if ALONG[d.z].x != 0 else spot.y - d.y) < 2)
 			var near := crest.filter(func(q: Vector2i) -> bool: return _apart(spot, q) < 3)
-			merit[spot] = Vector3i(_off_the_ridge(spot), 2 * in_line.size() + near.size(), peak - _level[spot])
+			merit[spot] = Vector3i(_off_the_ridge(spot), 2 * _in_line(spot, dormers) + near.size(), peak - _level[spot])
 	# Two stand towards the ends of a ridge.
 	var low: Vector2i = peaks[0]
 	var high: Vector2i = peaks[0]

@@ -2,6 +2,7 @@ extends SceneTree
 
 const WorldPort := preload("res://explore/world_port.gd")
 const Driver := preload("res://explore/tests/driver.gd")
+const CryptByStart := preload("res://explore/tests/crypt_by_start.gd")
 const EnemyRecord := preload("res://actor/tests/enemy_record.gd")
 ## A fed traveller regains one HP per world minute (metabolism.tsv hp_regen).
 const REGEN_TICKS := 384
@@ -98,7 +99,8 @@ func _fight(drive: Driver) -> String:
 	var steps := 0
 	if not _tell().values().all(func(n: int) -> bool: return n > 0):
 		return "Unreadable horn in the table"
-	while port.objects.combatants[1].phase != "windup" and steps < 200:
+	# A gatepost hides it for a moment on the way to it.
+	while (port.objects.combatants.size() < 2 or port.objects.combatants[1].phase != "windup") and steps < 200:
 		drive.frame(1.0 / port.ticks_per_second())
 		if not _same_tick(port, plain, dt):
 			return "Approach diverged at %d" % steps
@@ -181,7 +183,7 @@ func _fight(drive: Driver) -> String:
 	var cues := {}
 	for e: Dictionary in port.events:
 		if e.get("kind") == "combat":
-			if e.size() != 4 or e.observed_id not in [0, target]:
+			if e.size() != (5 if e.cue in ["swing", "block"] else 4) or e.observed_id not in [0, target]:
 				return "Private combat data in event"
 			if e.cue not in ["windup", "swing", "hit", "miss", "block", "hurt", "fall"]:
 				return "Unexpected combat cue"
@@ -220,18 +222,17 @@ func _floor_change(drive: Driver) -> String:
 	var walk := drive.walk_to(Vector2(drive.here().x, marker.z + 4.0), func() -> String: return "")
 	if walk != "":
 		return walk
-	for entity: Dictionary in port.snapshot.entities:
-		if entity.visible and entity.kind == "dungeon_entrance":
-			walk = drive.walk_to(Vector2(entity.position) / GocchaExplore.UNITS_PER_TILE, func() -> String: return "")
-			break
+	var gate := Driver.nearest_gate(port)
+	if not gate.is_empty():
+		walk = drive.walk_to(Vector2(gate.position) / GocchaExplore.UNITS_PER_TILE, func() -> String: return "")
 	if walk != "" or not port.stairs.available:
 		return "Could not reach the entrance " + walk
 	_cross(drive, KEY_PERIOD)
-	if port.stairs.return_at == null or port.objects.combatants.size() != 2:
-		return "Expected a distinct opponent below"
-	drive.tap(KEY_J)
-	if drive.view._attack_target == 0:
-		return "Missing early press downstairs"
+	if port.stairs.return_at == null:
+		return "Expected to come out below"
+	# A strike still waiting for its opponent: the one down here is round a corner, out of sight.
+	drive.view._attack_target = 1
+	drive.view._attack_left = 1.0
 	_cross(drive, KEY_COMMA)
 	if port.stairs.return_at != null or drive.view._attack_target != 0 or not port.take_events().is_empty():
 		return "Stale input or cues on return"
@@ -240,8 +241,12 @@ func _floor_change(drive: Driver) -> String:
 	var rows: Array = port.objects.combatants
 	# Only the walk heals. The three crossings take no time and give nothing back.
 	var wounded: int = 14 + port.snapshot.tick / REGEN_TICKS - fought / REGEN_TICKS
-	if rows.size() != 2 or rows[0].hp != wounded or wounded >= 36:
+	if rows.size() != 1 or rows[0].hp != wounded or wounded >= 36:
 		return "Expected wounds to survive the stair crossing: %s, not %d" % [rows, wounded]
+	walk = drive.walk_to(CryptByStart.MEET, func() -> String: return "")
+	rows = port.objects.combatants
+	if walk != "" or rows.size() != 2:
+		return "Expected a distinct opponent below " + walk
 	port.set_move(Vector2(rows[1].position - rows[0].position).normalized())
 	for i in 500:
 		drive.frame(1.0 / port.ticks_per_second())

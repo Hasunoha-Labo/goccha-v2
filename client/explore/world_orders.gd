@@ -33,15 +33,17 @@ const PICK_UP := "pick_up"
 const STAIRS := "stairs"
 const LOOT := "loot"
 const TRADE := "trade"
+const TALK := "talk"
 const OPEN := "open"
 const APPROACH := "approach"
 const MOVE := "move"
 ## What only opens a window to look into, which the paused world allows too.
-const LOOKS := [LOOT, TRADE]
+const LOOKS := [LOOT, TRADE, TALK]
 
 ## A moving target is followed anew once it is this far from where the walk leads [tiles].
 const STRAY := 0.25
-## Where an approach ends [tiles]: beside a living foe, not on it.
+## Where an approach ends [tiles]: beside a living foe, not on it. The walk is told to stop as far
+## before it as the character then still goes.
 const BESIDE := 1.25
 ## While the body recovers from its last blow the world says only that it is busy, and a
 ## shopkeeper on their way is no more ready. Nearer than this the walk holds meanwhile, so it does
@@ -69,6 +71,8 @@ signal chest_opened(id: int)
 signal body_reached(source_id: int)
 ## The resident `partner_id` is within reach to trade with, or the world gave another reason not to.
 signal trader_reached(partner_id: int)
+## The same for one to talk with.
+signal talker_reached(partner_id: int)
 
 ## A thing is picked up from no farther than this, where the hand goes down to it [tiles].
 ## The world would give it from anywhere in its own reach, so the walk goes on that far, and
@@ -114,7 +118,7 @@ func give(verb: String, target: Dictionary) -> void:
 	var answer := _answer(point)
 	if answer == "out_of_reach":
 		_walk(_beside(point))
-	elif verb in LOOKS and answer != "busy":
+	elif verb in LOOKS and answer != "busy" and not _drifts():
 		# Within reach it opens at once, before a key in the same frame can turn to something else.
 		_finish()
 
@@ -143,13 +147,13 @@ func advance() -> void:
 				_take(point)
 			elif _verb == OPEN and not _port.chest(_target.id).opened:
 				_step_up(_front(), AT_FRONT, _front())
-			else:
+			elif not (_verb in LOOKS and _drifts()):
 				_finish()
 		"out_of_reach":
 			_walk(_beside(point))
 		"busy":
 			# Once: the order then has no walk until the target is out of reach again.
-			if _goal.is_finite() and _near(point, HOLD):
+			if _goal.is_finite() and _near(point, HOLD + _port.coast()):
 				_port.stop()
 				_goal = Vector3.INF
 		var reason:
@@ -211,14 +215,17 @@ func _answer(point: Vector3) -> String:
 			if row.opened:
 				return _search_answer()
 			return _port.query_open_chest(_target.id) if row.visible else "out_of_reach"
-		TRADE:
-			# The world lets the two trade while the shopkeeper is walking by, and a moment later
-			# they are out of reach. The order goes along with them until they stand.
-			var reason: String = _port.query_trade(_target.id).reason
+		TRADE, TALK:
+			# The world lets the two trade or talk while the other is walking by, and a moment later
+			# they are out of reach. The order goes along with them until they stand. From too far to tell
+			# who it is, the world says nothing of either.
+			if not _port.is_near(_row(_target).position):
+				return "out_of_reach"
+			var reason: String = (_port.query_trade(_target.id) if _verb == TRADE else _port.query_talk(_target.id)).reason
 			if reason == "" and _row(_target).velocity != Vector2.ZERO:
 				return "busy"
 			return "out_of_reach" if reason == "out_of_reach" else ""
-	return "" if _near(point, BESIDE) else "out_of_reach"
+	return "" if _near(point, BESIDE + (_port.coast() if _goal.is_finite() else 0.0)) else "out_of_reach"
 
 
 func _search_answer() -> String:
@@ -232,10 +239,10 @@ func _beside(point: Vector3) -> Vector3:
 	return _front() if _target.kind == Pointer.CHEST else point
 
 
-## The ground before the lock of the chest that is asked for.
+## The ground before the lock of the chest that is asked for: in its own cell where it leaves that free.
 func _front() -> Vector3:
 	var row: Dictionary = _port.chest(_target.id)
-	return _port.point(row.position, 0) + Vector3(sin(row.heading), 0.0, cos(row.heading)) * FRONT
+	return _port.point(row.position, 0) + Vector3(sin(row.heading), 0.0, cos(row.heading)) * (FRONT if row.blocks else 0.0)
 
 
 ## Whether the stairs the world offers now are these.
@@ -253,8 +260,10 @@ func _finish() -> void:
 	end()
 	match verb:
 		PICK_UP:
+			# From where the order was given its name may not have been told.
+			var picked := Pointer.called(Pointer.ITEM, _row(target))
 			var reason: String = _port.pick_up_by_hand(target.id)
-			told.emit("%sを拾った" % target.name if reason == "" else
+			told.emit("%sを拾った" % picked if reason == "" else
 					"拾えなかった　%s" % PickupHud.REASONS.get(reason, "今は拾えない"))
 		STAIRS:
 			stairs_reached.emit()
@@ -270,6 +279,8 @@ func _finish() -> void:
 			body_reached.emit(target.id)
 		TRADE:
 			trader_reached.emit(target.id)
+		TALK:
+			talker_reached.emit(target.id)
 
 
 ## The world would give the thing now. The hand takes it from `take_within`: farther off the
@@ -310,6 +321,12 @@ func _walk(point: Vector3) -> void:
 		# The walk toward where the target was ends with the order.
 		end()
 		told.emit("そこへは到達できない")
+
+
+## The character still runs on from what it did before, and may leave the reach it is in: a window
+## that shows what is in reach waits until it stands.
+func _drifts() -> bool:
+	return not _goal.is_finite() and _port.coast() > 0.0
 
 
 func _near(point: Vector3, tiles: float) -> bool:

@@ -55,5 +55,6 @@ pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Area, D::Error> {
             return Err(D::Error::custom("invalid site"));
         }
     }
+    area.index_standing();
     Ok(area)
 }

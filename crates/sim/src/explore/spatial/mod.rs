@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::identity::PersistentId;
-use super::{Cell, Pos, UNITS_PER_TILE};
+use super::{Cell, Pos, UNITS_PER_TILE, noticing};
 
 #[cfg(test)]
 mod tests;
@@ -34,10 +34,13 @@ fn bucket(at: Pos) -> (i32, i32) {
 #[derive(Default)]
 pub(super) struct Index {
     buckets: BTreeMap<(Plane, (i32, i32)), BTreeSet<PersistentId>>,
+    /// The longest side of everything in the buckets, by its turn to be looked for from afar. So far off a search of all buckets costs more than this list.
+    by_turn: BTreeMap<(Plane, u64), BTreeMap<PersistentId, i32>>,
 }
 
 impl Index {
-    pub fn insert(&mut self, id: PersistentId, plane: Plane, at: Pos) {
+    /// `longest` is the side that `id` is noticed by from afar.
+    pub fn insert(&mut self, id: PersistentId, plane: Plane, at: Pos, longest: i32) {
         work!(1);
         assert!(
             self.buckets
@@ -45,6 +48,7 @@ impl Index {
                 .or_default()
                 .insert(id)
         );
+        self.lengthen(id, plane, longest);
     }
 
     pub fn remove(&mut self, id: PersistentId, plane: Plane, at: Pos) {
@@ -54,6 +58,9 @@ impl Index {
         assert!(ids.remove(&id));
         if ids.is_empty() {
             self.buckets.remove(&key);
+        }
+        if let Some(turn) = self.by_turn.get_mut(&(plane, noticing::turn(id))) {
+            turn.remove(&id);
         }
     }
 
@@ -70,9 +77,33 @@ impl Index {
 
     pub fn moved(&mut self, id: PersistentId, plane: Plane, from: Pos, to: Pos) {
         if bucket(from) != bucket(to) {
+            let longest = self.longest(plane, id).expect("inserted");
             self.remove(id, plane, from);
-            self.insert(id, plane, to);
+            self.insert(id, plane, to, longest);
         }
+    }
+
+    /// The longest side of `id` is now another.
+    pub fn lengthen(&mut self, id: PersistentId, plane: Plane, longest: i32) {
+        let turn = self.by_turn.entry((plane, noticing::turn(id))).or_default();
+        turn.insert(id, longest);
+    }
+
+    /// Whose turn it is in `tick`, in persistent ID order, and their longest sides.
+    pub fn on_turn(
+        &self,
+        plane: Plane,
+        tick: u64,
+    ) -> impl Iterator<Item = (PersistentId, i32)> + '_ {
+        let turn = self.by_turn.get(&(plane, tick % noticing::TURNS));
+        turn.into_iter()
+            .flatten()
+            .map(|(&id, &longest)| (id, longest))
+    }
+
+    pub fn longest(&self, plane: Plane, id: PersistentId) -> Option<i32> {
+        let turn = self.by_turn.get(&(plane, noticing::turn(id)))?;
+        turn.get(&id).copied()
     }
 
     pub fn near(&self, plane: Plane, at: Pos, radius: i32) -> Vec<PersistentId> {

@@ -1,0 +1,107 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "duck",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    451
+   ],
+   "duration_sec": 15.066667,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "move": {
+   "play_range": [
+    0,
+    17
+   ],
+   "duration_sec": 0.6,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_l",
+     "start": 0.0,
+     "share": 0.6
+    },
+    {
+     "joint": "foot_r",
+     "start": 0.5,
+     "share": 0.6
+    }
+   ],
+   "stride_cycles": 1,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.14
+    ]
+   }
+  },
+  "fly": {
+   "play_range": [
+    0,
+    76
+   ],
+   "duration_sec": 2.566667,
+   "loop": true,
+   "elevation_mode": "air",
+   "events": {},
+   "contacts": [],
+   "stride_cycles": 1,
+   "locomotion": {
+    "cycle_distances_m": [
+     11.55
+    ]
+   }
+  },
+  "alight": {
+   "play_range": [
+    0,
+    6
+   ],
+   "duration_sec": 0.233333,
+   "loop": true,
+   "elevation_mode": "air",
+   "events": {},
+   "contacts": []
+  },
+  "settle": {
+   "play_range": [
+    0,
+    26
+   ],
+   "duration_sec": 0.866667,
+   "loop": false,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_l",
+     "start": 0.230769,
+     "share": 0.730769
+    },
+    {
+     "joint": "foot_r",
+     "start": 0.230769,
+     "share": 0.730769
+    }
+   ]
+  }
+ }
+}

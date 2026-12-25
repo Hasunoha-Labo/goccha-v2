@@ -1,16 +1,17 @@
 extends SceneTree
 ## Offscreen stills of the game's own dungeon fight, to judge whether the hero and the creature
-## can be read past the rock in front of them. Plays the started game: wears
+## can be read past the walls in front of them. Plays the started game: wears
 ## the supplies, fells the first creature, takes the stairs down, meets the one below and
 ## pauses on its windups. Each held moment is shown from the camera's default view and turned a
-## quarter at a time, with the share of each body that drawn rock hides. Nothing here places a
-## body or asks for rock to be lowered, so the same script films builds with and without it.
+## quarter at a time, with the share of each body that drawn walls hide. Nothing here places a
+## body or asks for a wall to be lowered, so the same script films builds with and without it.
 ## Through tools/offscreen/run.sh; writes /out/*.jpg and /out/log.tsv.
 
 const Driver := preload("res://explore/tests/driver.gd")
+const CryptByStart := preload("res://explore/tests/crypt_by_start.gd")
 const Cover := preload("res://explore/tests/drawn_cover.gd")
 const Probe := preload("res://actor/tests/body_probe.gd")
-const DrawnRock := preload("res://explore/tests/drawn_rock.gd")
+const DrawnCave := preload("res://explore/tests/drawn_cave.gd")
 const UNIT := float(GocchaExplore.UNITS_PER_TILE)
 ## Moments shown, and how late in the windup [ticks before the blow].
 const MOMENTS := 3
@@ -29,7 +30,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_log = FileAccess.open("/out/log.tsv", FileAccess.WRITE)
-	_log.store_line("shot\ttick\trange_m\thero_hidden\tfoe_hidden\tlow_rocks")
+	_log.store_line("shot\ttick\trange_m\thero_hidden\tfoe_hidden\tlow_walls")
 	var view: Node3D = load(Driver.SCENE).instantiate()
 	root.add_child(view)
 	view.set_process(false)
@@ -110,10 +111,9 @@ func _descend() -> String:
 	if not marker.is_finite():
 		return "no guide to the entrance"
 	var failure := drive.walk_to(Vector2(drive.here().x, marker.z + 4.0), quiet)
-	for entity: Dictionary in port.snapshot.entities:
-		if failure == "" and entity.visible and entity.kind == "dungeon_entrance":
-			failure = drive.walk_to(Vector2(entity.position) / UNIT, quiet)
-			break
+	var gate := Driver.nearest_gate(port)
+	if failure == "" and not gate.is_empty():
+		failure = drive.walk_to(Vector2(gate.position) / UNIT, quiet)
 	if failure != "" or not port.stairs.available:
 		return "could not reach the entrance " + failure
 	for pressed in [true, false]:
@@ -128,14 +128,8 @@ func _descend() -> String:
 
 
 func _meet() -> String:
-	for way: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT, Vector2.UP]:
-		port.set_move(way)
-		for i in 45:
-			if not _foe().is_empty():
-				port.set_move(Vector2.ZERO)
-				return ""
-			drive.frame(1.0 / 60.0)
-	return "nothing met below"
+	var failure := CryptByStart.go(port, [CryptByStart.MEET], drive.frame.bind(1.0 / 60.0))
+	return "nothing met below" if failure == "" and _foe().is_empty() else failure
 
 
 ## Waits for the next windup and shows it late in its course, held still.
@@ -170,12 +164,12 @@ func _shoot(shot: String, foe: Dictionary) -> void:
 	if root.get_texture().get_image().save_jpg("/out/%s.jpg" % shot, 0.92) != OK:
 		push_error("could not write " + shot)
 	var view := drive.view
-	var rock := DrawnRock.around(view, view.player.position)
+	var walls := DrawnCave.joined(DrawnCave.faces(view))
 	var shares := []
-	for body: PackedVector3Array in [DrawnRock.figure(view.player.position),
+	for body: PackedVector3Array in [Cover.figure(view.player.position),
 			Cover.drawn(view.combat.creatures[foe.observed_id], Probe.triangles(view.combat.creatures[foe.observed_id].skeleton))]:
-		shares.append("%.2f" % Cover.hidden(body, rock, view.camera).share)
+		shares.append("%.2f" % Cover.hidden(body, walls, view.camera).share)
 	var line := "\t".join([shot, port.snapshot.tick, "%.2f" % _apart(foe).length()] + shares
-			+ [DrawnRock.low_cells(view.terrain)])
+			+ [DrawnCave.low_cells(view)])
 	print(line)
 	_log.store_line(line)

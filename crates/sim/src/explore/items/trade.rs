@@ -97,8 +97,15 @@ impl Individuals {
         if !person.visible || person.plane != self.plane(observer) {
             return Err(Unavailable);
         }
+        let (at, near) = self.read_character(observer, |at, _, k| (at, k.sight_units()));
+        // From too far to tell who it is, nothing tells a shopkeeper from anybody else.
+        if !within(at, person.position, near) {
+            return Err(Unavailable);
+        }
         let prices = self.shop(known.target).ok_or(Unavailable)?;
-        let at = self.read_character(observer, |position, _, _| position);
+        if self.fighter(known.target).is_some_and(|f| !f.alive()) {
+            return Err(Unavailable);
+        }
         if !within(at, person.position, TRADE_REACH) {
             return Err(OutOfReach);
         }
@@ -131,7 +138,7 @@ impl Individuals {
             if self.purse(owner)? < money {
                 return Some(InsufficientMoney);
             }
-            self.load(owner).fits(&stack.item).err().map(Into::into)
+            self.load(owner).fits(stack).err().map(Into::into)
         })
     }
 
@@ -196,7 +203,7 @@ impl Individuals {
         }
         // The largest first, so that the order of choosing does not decide what fits.
         chosen.sort_by_key(|s| {
-            let (width, height) = s.item.shape();
+            let (width, height) = s.cells();
             (Reverse(width * height), s.id())
         });
         let (_, target) = change.part_with(row);

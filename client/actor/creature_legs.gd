@@ -9,10 +9,18 @@ const SOLE_DEPTH := 0.015
 const PASSES := 5
 ## How near under its hip a foot may come to stand [m].
 const CLEAR := 0.1
+## How much further from its hip than folded right up a foot in the air this high is taken round it: from the
+## first on less and less near, and never nearer than the second [of the length of its leg; m].
+const FOLDS_UP := Vector2(0.18, 0.08)
+const IN_THE_AIR := 0.03
 ## How much of its length a leg stretches to before its foot comes along.
 const STRETCH := 0.97
 ## A miss that does not show [m].
 const LEAST := 0.0005
+
+## Whether a foot may be on any side of its hip and only has to keep clear of it, as those of a body that
+## walks by many_legs.gd do, or no nearer than CLEAR on the side where the pose has it.
+var any_way := false
 
 var _skeleton: Skeleton3D
 var _legs: Array[Dictionary] = []
@@ -27,7 +35,30 @@ func _init(skeleton: Skeleton3D, femurs: Array) -> void:
 		_legs.append({"femur": femur, "tibia": tibia, "corners": ends[0], "shin": ends[1]})
 
 
-## The vertices of the sole and of the whole tibia, each once, in the tibia's own frame.
+## Takes the soles from the pose the skeleton now stands in, for the shins that lie flat at rest, as those of a
+## body folded up in its shell do: their lowest side at rest is their whole length and not a sole.
+func measure_soles() -> void:
+	for leg in _legs:
+		if _length(leg.corners) < 0.5 * _length(leg.shin):
+			continue
+		var pose := _skeleton.get_bone_global_pose(leg.tibia)
+		var heights := PackedFloat32Array(Array(leg.shin).map(func(at: Vector3) -> float: return (pose * at).y))
+		var low := Array(heights).min() as float
+		var corners := PackedVector3Array()
+		for i in heights.size():
+			if heights[i] <= low + SOLE_DEPTH:
+				corners.append(leg.shin[i])
+		leg.corners = corners
+
+
+static func _length(points: PackedVector3Array) -> float:
+	var box := AABB(points[0], Vector3.ZERO)
+	for point in points:
+		box = box.expand(point)
+	return box.get_longest_axis_size()
+
+
+## The vertices of the sole and of the whole of a tibia, or of another bone, each once, in the bone's own frame.
 func _ends(tibia: int) -> Array[PackedVector3Array]:
 	var rest := PackedVector3Array()
 	var local := PackedVector3Array()
@@ -66,6 +97,64 @@ func feet() -> Array[Vector3]:
 	for leg in _legs:
 		out.append(_foot(leg))
 	return out
+
+
+func bones() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for leg in _legs:
+		out.append_array([leg.femur, leg.tibia])
+	return out
+
+
+func hips() -> PackedVector3Array:
+	return PackedVector3Array(_legs.map(func(leg: Dictionary) -> Vector3: return _skeleton.get_bone_global_pose(leg.femur).origin))
+
+
+func knees() -> PackedVector3Array:
+	return PackedVector3Array(_legs.map(func(leg: Dictionary) -> Vector3: return _skeleton.get_bone_global_pose(leg.tibia).origin))
+
+
+## How long each leg is, stretched [m].
+func lengths() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for leg in _legs:
+		var knee := _skeleton.get_bone_global_pose(leg.tibia).origin
+		out.append(_skeleton.get_bone_global_pose(leg.femur).origin.distance_to(knee) + knee.distance_to(_middle(leg)))
+	return out
+
+
+## How far from its hip the foot of each leg is at the nearest, folded up [m].
+func folds() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for leg in _legs:
+		var knee := _skeleton.get_bone_global_pose(leg.tibia).origin
+		out.append(absf(_skeleton.get_bone_global_pose(leg.femur).origin.distance_to(knee) - knee.distance_to(_middle(leg))))
+	return out
+
+
+func _outward(leg: Dictionary) -> Vector3:
+	var out := _middle(leg) - _skeleton.get_bone_global_pose(leg.femur).origin
+	out.y = 0.0
+	return out
+
+
+## How far each leg goes to either side of the plane it bends in, x its upper part and y its end [m].
+func half_widths() -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for leg in _legs:
+		var side := Vector3.UP.cross(_middle(leg) - _skeleton.get_bone_global_pose(leg.femur).origin).normalized()
+		out.append(Vector2(_half_width(leg.femur, _ends(leg.femur)[1], side), _half_width(leg.tibia, leg.shin, side)))
+	return out
+
+
+func _half_width(bone: int, points: PackedVector3Array, side: Vector3) -> float:
+	var low := INF
+	var high := -INF
+	for at in points:
+		var along := side.dot(_skeleton.get_bone_global_pose(bone) * at)
+		low = minf(low, along)
+		high = maxf(high, along)
+	return 0.5 * (high - low)
 
 
 func _middle(leg: Dictionary) -> Vector3:
@@ -109,12 +198,19 @@ func _within_reach(leg: Dictionary, target: Vector3) -> Vector3:
 	var hip := _skeleton.get_bone_global_pose(leg.femur).origin
 	var knee := _skeleton.get_bone_global_pose(leg.tibia).origin
 	var under := Vector3(hip.x, target.y, hip.z)
-	var out := _middle(leg) - hip
-	out.y = 0.0
 	var way := target - under
-	way += out.normalized() * maxf(minf(CLEAR, out.length()) - way.dot(out.normalized()), 0.0)
+	var out := way if any_way and way.length() > LEAST else _outward(leg)
+	way += out.normalized() * maxf((CLEAR if any_way else minf(CLEAR, out.length())) - way.dot(out.normalized()), 0.0)
 	var length := (hip.distance_to(knee) + knee.distance_to(_middle(leg))) * STRETCH
 	var high := hip.y - target.y
+	if any_way and target.y > 0.0:
+		var asked := Vector2(way.length(), high).length()
+		var room := (FOLDS_UP.x - FOLDS_UP.y) * length
+		var short := absf(hip.distance_to(knee) - knee.distance_to(_middle(leg))) + FOLDS_UP.x * length - asked
+		if short > 0.0:
+			asked += short - room * (1.0 - exp(-short / room))
+			var level := sqrt(maxf(asked * asked - high * high, 0.0))
+			way += way.normalized() * maxf(level - way.length(), 0.0) * smoothstep(0.0, IN_THE_AIR, target.y)
 	return under + way.limit_length(sqrt(maxf(length * length - high * high, 0.0)))
 
 

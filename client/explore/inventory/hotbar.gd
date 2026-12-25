@@ -1,7 +1,7 @@
 extends PanelContainer
 ## 下部中央の 1 段のホットバー。鞄の品を並べる 10 枠（1〜9・0）。
 ## クリックと数字キーは同じ activate を通る。鞄の品へカーソルを合わせて数字キーを押すと、その枠に登録する。
-## v1 src/view/hud_hotbar.gd（ba6af630）の枠（hotbar_frame、48px、左上の番号、右下の個数・装備中の E）を移した。
+## v1 src/view/hud_hotbar.gd（ba6af630）の枠（hotbar_frame、48px、左上のキーの名、右下の個数・装備中の E）を移した。
 ## v2 にまだ戦技・魔術は無いので、品の枠だけを持つ。
 ## 消耗品の枠は品の種類を指す。使い切っても ×0 のまま同じ種類を待ち、別の品には変わらない
 ## （v1 controls.gd の depleted・refill）。種類は観測の行の refill_key で、名前や絵は比べない。
@@ -11,6 +11,8 @@ const Items := preload("item_text.gd")
 const UiStyle := preload("res://explore/ui/ui_style.gd")
 const Wave2Widgets := preload("res://explore/ui/wave2_widgets.gd")
 const ItemLook := preload("res://explore/item_look.gd")
+const KeyNames := preload("res://explore/ui/key_names.gd")
+const ACTIONS := preload("res://explore/ui/actions.gd").HOTBAR
 const SIZE := 10
 const SLOT_SIZE := 48
 const SLOT_PAD := 3
@@ -75,14 +77,26 @@ func _init() -> void:
 		caption.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 		UiStyle.anchor_to(caption, Control.PRESET_FULL_RECT, Vector4(1.0, 10.0, -1.0, -10.0))
 		stack.add_child(caption)
-		var number := _slot_label("Number", str((index + 1) % 10), KEY_COLOR, 9, HORIZONTAL_ALIGNMENT_LEFT, 13.0, 3)
-		UiStyle.anchor_to(number, Control.PRESET_TOP_LEFT, Vector4(2.0, 0.0, 14.0, 13.0))
+		var number := _slot_label("Number", "", KEY_COLOR, 9, HORIZONTAL_ALIGNMENT_LEFT, 13.0, 3)
+		KeyNames.follow(number, func() -> void: _name_key(number, ACTIONS[index]))
 		stack.add_child(number)
 		var count := _slot_label("Count", "", COUNT_COLOR, 11, HORIZONTAL_ALIGNMENT_RIGHT, CORNER_HEIGHT)
 		UiStyle.anchor_to(count, Control.PRESET_BOTTOM_RIGHT, Vector4(-32.0, -CORNER_HEIGHT - 2.0, -1.0, -2.0))
 		stack.add_child(count)
 		row.add_child(slot)
 		slots.append(slot)
+
+
+## 番号の所に、枠のキーの名を書く。長い名は枠の幅まで広げる。
+func _name_key(number: Label, action: StringName) -> void:
+	number.text = KeyNames.of(action)
+	var wide := number.get_theme_font("font").get_string_size(number.text, HORIZONTAL_ALIGNMENT_LEFT, -1, number.get_theme_font_size("font_size")).x
+	UiStyle.anchor_to(number, Control.PRESET_TOP_LEFT, Vector4(2.0, 0.0, 2.0 + clampf(wide, 12.0, SLOT_SIZE - SLOT_PAD * 2 - 4.0), 13.0))
+
+
+## 枠のキーをまとめて呼ぶ名。
+static func keys_text() -> String:
+	return "数字" if ACTIONS.all(func(action: StringName) -> bool: return KeyNames.of(action).is_valid_int()) else "枠のキー"
 
 
 func _slot_style(fill: Color, border: Color, width: int) -> StyleBox:

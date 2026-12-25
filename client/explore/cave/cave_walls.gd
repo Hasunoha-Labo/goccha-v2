@@ -5,6 +5,8 @@ extends RefCounted
 
 const Field := preload("res://explore/cave/cave_field.gd")
 const Look := preload("res://explore/cave/cave_look.gd")
+const Cracks := preload("res://explore/cave/cave_cracks.gd")
+const SetIn := preload("res://explore/cave/cave_set_in.gd")
 const SeeThrough := preload("res://explore/see_through/see_through.gd")
 const Picking := preload("res://explore/v1_look/picking.gd")
 const SIDES: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
@@ -18,25 +20,28 @@ const FACES := preload("res://explore/cave/wall_melt.gdshader")
 const GIVE_BACK := preload("res://explore/cave/wall_melt_open.gdshader")
 ## How far a corner may stray out of the mesh's bounds [m].
 const STRAY := 0.1
-## The top is cut finely enough between its edges that it breaks nowhere at a cell's own pace.
-## A point of it keeps this far from an edge that stands back [m], and is told from the next in
-## one of so many ways.
-const CLEAR := 0.2
-const CUTS := 4
 
-
-## The body of a wall with a given neighbourhood, about the middle of its cell.
+## A body of walls: of masonry with a given neighbourhood, about the middle of its cell, or of the
+## rock of a piece of floor.
 class Shape:
 	var points := PackedVector3Array()
 	var normals := PackedVector3Array()
-	## UV2 of each point: 1 for a face towards another wall, else 0. Such a face shows where the
-	## other is low, or stands further back.
+	## UV2 of each point. The first is 1 for a face towards another wall, which shows where the other
+	## is low, 2 for what closes rock where it is cut, else 0; the second is the ground's height.
 	var sides := PackedVector2Array()
 	var order := PackedInt32Array()
+	## The wall each point belongs to, the cracks over it, and how light the stone is there.
+	var cells := PackedVector2Array()
+	var laid := PackedFloat32Array()
+	var tones := PackedColorArray()
 
 
+## What gives rock its shape; null where people built.
+var _rock: GocchaRock
+var cracks: Cracks
+## What stands in place of a wall, as [piece, how it is turned], by its cell.
+var set_in: Dictionary[Vector2i, Array] = {}
 var _field: Field
-var _form: Dictionary
 var _materials: Dictionary[String, ShaderMaterial] = {}
 var _shapes: Dictionary[int, Shape] = {}
 ## Height of the ground under each wall built [m].
@@ -49,7 +54,9 @@ var _solids: Dictionary[Vector2i, Array] = {}
 ## `look` is what CaveLook.walls() gives.
 func _init(field: Field, look: Dictionary) -> void:
 	_field = field
-	_form = look.shape
+	cracks = Cracks.new(field)
+	if look.stone != Look.BUILT:
+		_rock = GocchaRock.cut(Look.HEIGHT) if look.stone == Look.CUT else GocchaRock.laid(Look.HEIGHT)
 	var dress := _dress.bind(look)
 	for part: String in PARTS:
 		var made := ShaderMaterial.new()
@@ -62,11 +69,21 @@ func _init(field: Field, look: Dictionary) -> void:
 func _dress(made: ShaderMaterial, look: Dictionary) -> void:
 	for uniform: String in ["side_picture", "top_picture", "side_metres", "top_metres", "side_tint", "top_tint", "grey"]:
 		made.set_shader_parameter(uniform, look[uniform])
-	made.set_shader_parameter("jag", _form.jag)
-	made.set_shader_parameter("low", Look.LOW)
+	made.set_shader_parameter("rock", _rock != null)
+	made.set_shader_parameter("picked", look.stone == Look.CUT)
+	made.set_shader_parameter("crack_depth", Look.LAID_CRACKS if look.stone == Look.LAID else 1.0)
+	made.set_shader_parameter("jag", Look.JAG if _rock == null else 0.0)
+	made.set_shader_parameter("low", low())
+	made.set_shader_parameter("tall", Look.HEIGHT)
+	made.set_shader_parameter("crack_picture", preload(Look.CRACKS))
 	made.set_shader_parameter("dark_from", Look.WALL_DARK_FROM)
 	made.set_shader_parameter("dark_colour", Look.DARK)
 	made.set_shader_parameter("veil", _field.texture)
+
+
+## The share of a wall's height that stays when it is seen through.
+func low() -> float:
+	return Look.LOW if _rock == null else float(GocchaRock.FOOT) / GocchaRock.SLABS
 
 
 func set_darkness(picture: Texture2D) -> void:
@@ -80,11 +97,8 @@ func set_darkness(picture: Texture2D) -> void:
 ## Builds the walls of the cells in `bounds` into `chunk`, whose origin is the first of them.
 ## `ground` answers the height of the ground in the middle of a cell.
 func build(chunk: Node3D, bounds: Rect2i, ground: Callable) -> void:
-	var points := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var cells := PackedVector2Array()
-	var sides := PackedVector2Array()
-	var order := PackedInt32Array()
+	var walls: Array[Vector2i] = []
+	var standing: Dictionary[String, Array] = {}
 	for y in range(bounds.position.y, bounds.end.y):
 		for x in range(bounds.position.x, bounds.end.x):
 			var cell := Vector2i(x, y)
@@ -93,38 +107,113 @@ func build(chunk: Node3D, bounds: Rect2i, ground: Callable) -> void:
 				continue
 			var level: float = ground.call(cell)
 			_ground[cell] = level
-			var shape := _shape(cell)
-			var first := points.size()
-			var at := Vector3(x - bounds.position.x + 0.5, level, y - bounds.position.y + 0.5)
-			points.append_array(Transform3D(Basis.IDENTITY, at) * shape.points)
-			normals.append_array(shape.normals)
-			sides.append_array(Transform2D(0.0, Vector2(0.0, level)) * shape.sides)
-			var own := PackedVector2Array()
-			own.resize(shape.points.size())
-			own.fill(Vector2(cell))
-			cells.append_array(own)
-			for i in shape.order:
-				order.append(first + i)
-	if order.is_empty():
+			if set_in.has(cell):
+				standing.get_or_add(set_in[cell][0], []).append(stand(cell, level).translated(-chunk.position))
+			else:
+				walls.append(cell)
+	for piece in standing:
+		_stand(chunk, piece, standing[piece])
+	if walls.is_empty():
 		return
+	var body := _body(bounds, walls)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = points
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_TEX_UV] = cells
-	arrays[Mesh.ARRAY_TEX_UV2] = sides
-	arrays[Mesh.ARRAY_INDEX] = order
+	arrays[Mesh.ARRAY_VERTEX] = body.points
+	arrays[Mesh.ARRAY_NORMAL] = body.normals
+	arrays[Mesh.ARRAY_TEX_UV] = body.cells
+	arrays[Mesh.ARRAY_TEX_UV2] = body.sides
+	arrays[Mesh.ARRAY_COLOR] = body.tones
+	arrays[Mesh.ARRAY_CUSTOM0] = body.laid
+	arrays[Mesh.ARRAY_INDEX] = body.order
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
+			Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	for part: String in PARTS:
 		var node := MeshInstance3D.new()
-		node.name = part
 		node.mesh = mesh
-		node.material_override = _materials[part]
-		node.extra_cull_margin = STRAY
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if part == "Shadow" \
-				else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		chunk.add_child(node)
+		_add(chunk, node, part, part)
+
+
+## The bodies of `walls`, all in `bounds`, about the corner it begins at.
+func _body(bounds: Rect2i, walls: Array[Vector2i]) -> Shape:
+	return _of_masonry(bounds, walls) if _rock == null else _of_rock(bounds, walls)
+
+
+func _of_rock(bounds: Rect2i, walls: Array[Vector2i]) -> Shape:
+	var known := PackedByteArray()
+	var around := bounds.grow(1)
+	for y in range(around.position.y, around.end.y):
+		for x in range(around.position.x, around.end.x):
+			known.append(mini(_field.kind(Vector2i(x, y)), Field.ROCK))
+	var cells := PackedVector2Array()
+	var grounds := PackedFloat32Array()
+	var over := PackedFloat32Array()
+	for cell in walls:
+		cells.append(cell)
+		grounds.append(_ground[cell])
+		over.append_array(cracks.over(cell))
+	var told := _rock.mesh(bounds, known, cells, grounds, over)
+	var body := Shape.new()
+	body.points = told.places.to_vector3_array()
+	body.normals = told.normals.to_vector3_array()
+	body.cells = told.cells.to_vector2_array()
+	body.sides = told.kinds.to_vector2_array()
+	body.laid = told.over.to_float32_array()
+	body.tones = told.tones.to_color_array()
+	body.order = told.triangles.to_int32_array()
+	return body
+
+
+func _of_masonry(bounds: Rect2i, walls: Array[Vector2i]) -> Shape:
+	var body := Shape.new()
+	for cell in walls:
+		var shape := _shape(cell)
+		var first := body.points.size()
+		var level := _ground[cell]
+		var at := Vector3(cell.x - bounds.position.x + 0.5, level, cell.y - bounds.position.y + 0.5)
+		body.points.append_array(Transform3D(Basis.IDENTITY, at) * shape.points)
+		body.normals.append_array(shape.normals)
+		body.sides.append_array(Transform2D(0.0, Vector2(0.0, level)) * shape.sides)
+		var own := PackedVector2Array()
+		own.resize(shape.points.size())
+		own.fill(Vector2(cell))
+		body.cells.append_array(own)
+		var over := cracks.over(cell)
+		for i in shape.points.size():
+			body.laid.append_array(over)
+		for i in shape.order:
+			body.order.append(first + i)
+	body.tones.resize(body.points.size())
+	body.tones.fill(Color.WHITE)
+	return body
+
+
+## Where what stands in place of the wall in `cell` is, on ground so high.
+func stand(cell: Vector2i, level: float) -> Transform3D:
+	return Transform3D(set_in[cell][1], Vector3(cell.x + 0.5, level, cell.y + 0.5))
+
+
+## The pieces that stand in place of walls, all of one kind in `places`.
+func _stand(chunk: Node3D, piece: String, places: Array) -> void:
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = SetIn.mesh(piece)
+	batch.instance_count = places.size()
+	for i in places.size():
+		batch.set_instance_transform(i, places[i])
+	for part: String in PARTS:
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = batch
+		_add(chunk, node, part, "%s_%s" % [piece, part])
+
+
+func _add(chunk: Node3D, node: GeometryInstance3D, part: String, title: String) -> void:
+	node.name = title
+	node.material_override = _materials[part]
+	node.extra_cull_margin = STRAY
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if part == "Shadow" \
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	chunk.add_child(node)
 
 
 ## The wall drawn in or over `cell` that a ray meets first: {along, cell}. Corners stray over a
@@ -147,7 +236,7 @@ func distance(cell: Vector2i, ray: Picking, from: Vector3, along: Vector3) -> fl
 	if not box.has_point(from) and box.intersects_ray(from, along) == null:
 		return INF
 	if not _solids.has(cell):
-		_solids[cell] = [_solid(cell, 1.0, true), _solid(cell, 1.0, false), _solid(cell, Look.LOW, true)]
+		_solids[cell] = _solids_of(cell)
 	var gone := _field.gone(cell)
 	if gone == 0.0:
 		return ray.distance(_solids[cell][0], Transform3D.IDENTITY, from, along)
@@ -179,26 +268,48 @@ func _upper(at: Vector3, gone: float) -> float:
 	return SeeThrough.shown(minf(gone, 2.0 * level / maxf(walls, 0.004) - gone))
 
 
-## The wall in `cell` as drawn, in world space, at `rise` of its height above the ground, with
-## or without its faces towards other walls.
-func _solid(cell: Vector2i, rise: float, shared: bool) -> ArrayMesh:
-	var shape := _shape(cell)
-	var at := Vector3(cell.x + 0.5, _ground[cell], cell.y + 0.5)
+func _solids_of(cell: Vector2i) -> Array:
+	var body := _body(Rect2i(cell, Vector2i.ONE), [cell])
+	return [_solid(cell, body, false, true), _solid(cell, body, false, false), _solid(cell, body, true, true)]
+
+
+## The wall in `cell` as drawn, in world space: whole, or what stays of it where it is `cut`, with or
+## without its faces towards other walls. wall.gdshaderinc vertex() draws the same.
+func _solid(cell: Vector2i, body: Shape, cut: bool, shared: bool) -> ArrayMesh:
+	var level := _ground[cell]
 	var points := PackedVector3Array()
-	for point in shape.points:
-		point.y *= rise if point.y > 0.0 else 1.0
-		points.append(at + point + stray(at + point, point.y, _form.jag))
+	for point in body.points:
+		var height := lowered(point.y - level, _rock != null, low()) if cut else point.y - level
+		var at := Vector3(cell.x + point.x, level + height, cell.y + point.z)
+		points.append(at if _rock != null else at + stray(at, height, Look.JAG))
+	var order := PackedInt32Array()
+	for t in range(0, body.order.size(), 3):
+		var i := body.order[t]
+		if (shared or body.sides[i].x != 1.0) and stays(body.sides[i].x, body.normals[i], body.points[i].y - level, cut, _rock != null, low()):
+			order.append_array(body.order.slice(t, t + 3))
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = points
-	var order := PackedInt32Array()
-	for t in range(0, shape.order.size(), 3):
-		if shared or shape.sides[shape.order[t]].x == 0.0:
-			order.append_array(shape.order.slice(t, t + 3))
 	arrays[Mesh.ARRAY_INDEX] = order
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
+
+
+## How high a point of a wall lies where the wall is seen through: rock is cut across, masonry
+## pressed flat.
+static func lowered(height: float, rock: bool, share: float) -> float:
+	if rock:
+		return minf(height, Look.HEIGHT * share)
+	return height * share if height > 0.0 else height
+
+
+## Whether a face of a wall is there, `cut` or whole: a point of it lies `height` above the ground.
+## Of rock that is cut, what lies level above the cut goes, and a lid closes it.
+static func stays(kind: float, normal: Vector3, height: float, cut: bool, rock: bool, share: float) -> bool:
+	if kind == 2.0:
+		return cut
+	return not cut or not rock or normal.y < 0.5 or height < Look.HEIGHT * share + 0.001
 
 
 ## wall.gdshaderinc stray(), in the same 32-bit integers.
@@ -211,65 +322,50 @@ static func stray(at: Vector3, height: float, jag: float) -> Vector3:
 	return toss * jag * Vector3(1.0, 0.9 if height > 0.1 else 0.0, 1.0)
 
 
-## Shapes are kept by what stands in the eight cells around, rock, seen and open, or not seen,
-## and by how the top is cut, which only the cell's place decides.
+## Shapes are kept by what stands in the eight cells around: rock, seen and open, or not seen.
 func _shape(cell: Vector2i) -> Shape:
-	var cut := posmod(hash(cell), CUTS) if not _form.steps.is_empty() else 0
-	var key := cut
+	var key := 0
 	var about := PackedInt32Array()
 	for side in Field.AROUND:
-		var kind := _field.kind(cell + side)
-		about.append(Field.ROCK if kind == Field.ENCLOSED else kind)
+		about.append(mini(_field.kind(cell + side), Field.ROCK))
 		key = key * 3 + about[-1]
 	if not _shapes.has(key):
-		_shapes[key] = _made(about, cut)
+		_shapes[key] = _made(about)
 	return _shapes[key]
 
 
-func _made(about: PackedInt32Array, cut: int) -> Shape:
+func _made(about: PackedInt32Array) -> Shape:
 	var shape := Shape.new()
 	var before := []
-	for i: int in _form.levels.size():
-		var ring := _ring(about, _form.inset[i], _form.levels[i])
+	for i: int in Look.LEVELS.size():
+		var ring := _ring(about, Look.INSET[i], Look.LEVELS[i])
 		for j in ring.size() if i > 0 else 0:
 			var k := (j + 1) % ring.size()
 			if ring[j][0] != ring[k][0] or before[j][0] != before[k][0]:
 				_face(shape, [before[j][0], before[k][0], ring[k][0], ring[j][0]], ring[j][1])
 		before = ring
-	_top(shape, before, about, cut)
+	_top(shape, before)
 	return shape
 
 
-## Closes the highest ring. Its points and those between them lie as far apart as the sides are
-## divided, on this cell and the next alike, so where one ends cannot be told.
-func _top(shape: Shape, ring: Array, about: PackedInt32Array, cut: int) -> void:
+## Closes the highest ring, with no longer slivers than its corners make needful: they stray, and
+## the light breaks along every edge between two triangles.
+func _top(shape: Shape, ring: Array) -> void:
 	var edge := PackedVector2Array()
 	for point: Array in ring:
 		var at := Vector2(point[0].x, point[0].z)
 		if edge.is_empty() or not edge[-1].is_equal_approx(at) and not edge[0].is_equal_approx(at):
 			edge.append(at)
-	var points := edge.duplicate()
-	var back := {-1: _form.inset[-1] if about[3] == Field.OPEN else 0.0, 1: _form.inset[-1] if about[4] == Field.OPEN else 0.0}
-	var down := {-1: _form.inset[-1] if about[1] == Field.OPEN else 0.0, 1: _form.inset[-1] if about[6] == Field.OPEN else 0.0}
-	for x: float in _form.steps:
-		for y: float in _form.steps:
-			if x - back[-1] > CLEAR and 1.0 - x - back[1] > CLEAR and y - down[-1] > CLEAR and 1.0 - y - down[1] > CLEAR:
-				points.append(Vector2(x - 0.5, y - 0.5))
-	# Four points of a square may be joined either way: a little push decides.
-	var chance := RandomNumberGenerator.new()
-	chance.seed = cut
-	var pushed := PackedVector2Array()
-	for i in points.size():
-		pushed.append(points[i] + (Vector2(chance.randf() - 0.5, chance.randf() - 0.5) * 0.04 if i >= edge.size() else Vector2.ZERO))
 	var first := shape.points.size()
-	for point in points:
+	for point in edge:
 		_point(shape, Vector3(point.x, ring[0][0].y, point.y), Vector3.UP, 0)
-	var order := Geometry2D.triangulate_delaunay(pushed)
+	var order := Geometry2D.triangulate_delaunay(edge)
 	for t in range(0, order.size(), 3):
-		var a := points[order[t]]
-		var b := points[order[t + 1]]
-		var c := points[order[t + 2]]
+		var a := edge[order[t]]
+		var b := edge[order[t + 1]]
+		var c := edge[order[t + 2]]
 		var turn := (b - a).cross(c - a)
+		# It fills the hollows of the ring too.
 		if absf(turn) > 0.0001 and Geometry2D.is_point_in_polygon((a + b + c) / 3.0, edge):
 			shape.order.append_array([first + order[t], first + order[t + (1 if turn > 0.0 else 2)], first + order[t + (2 if turn > 0.0 else 1)]])
 
@@ -306,15 +402,14 @@ func _ring(about: PackedInt32Array, inset: float, y: float) -> Array:
 		var joined: bool = beside[i] == Field.ROCK
 		var shared := int(joined)
 		var back := inset if beside[i] == Field.OPEN else 0.0
-		if joined and past == Field.ROCK and corners[i] == Field.OPEN:
-			# The inner corner of a room.
-			points.append([_at(from + along * inset - outward * inset, y), 0])
+		if joined and past != Field.OPEN and corners[i] == Field.OPEN:
+			# The inner corner of a room. Where the next side is not seen yet the corner stays,
+			# but the wall beside this one ends here, and both need the same points on their joint.
+			points.append([_at(from + (along * inset - outward * inset if past == Field.ROCK else Vector2.ZERO), y), 0])
 			points.append([_at(from + along * inset, y), shared])
 		else:
 			points.append([_at(from + along * (inset if past == Field.OPEN else 0.0) - outward * back, y), shared])
-		for step: float in _form.steps:
-			points.append([_at(from + along * step - outward * back, y), shared])
-		if joined and next == Field.ROCK and corners[(i + 1) % 4] == Field.OPEN:
+		if joined and next != Field.OPEN and corners[(i + 1) % 4] == Field.OPEN:
 			points.append([_at(from + along * (1.0 - inset), y), 0])
 	return points
 

@@ -1,0 +1,176 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "cow",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    922
+   ],
+   "duration_sec": 30.766667,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.036836,
+     "share": 0.247021
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.305525,
+     "share": 0.710726
+    }
+   ]
+  },
+  "start": {
+   "play_range": [
+    0,
+    40
+   ],
+   "duration_sec": 1.333333,
+   "loop": false,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 0.359281
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.700599,
+     "share": 0.299301
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 0.556886
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.898204,
+     "share": 0.101696
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 0.808383
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 0.107784
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.449102,
+     "share": 0.550798
+    }
+   ]
+  },
+  "halt": {
+   "play_range": [
+    0,
+    40
+   ],
+   "duration_sec": 1.333333,
+   "loop": false,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 0.553571
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.892857,
+     "share": 0.107043
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.196429,
+     "share": 0.803471
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 0.107143
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.446429,
+     "share": 0.553471
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 0.303571
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.642857,
+     "share": 0.357043
+    }
+   ]
+  },
+  "move": {
+   "play_range": [
+    0,
+    35
+   ],
+   "duration_sec": 1.2,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_f_l",
+     "start": 0.22,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.5,
+     "share": 0.62
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.72,
+     "share": 0.62
+    }
+   ],
+   "stride_cycles": 1,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.44
+    ]
+   }
+  }
+ }
+}

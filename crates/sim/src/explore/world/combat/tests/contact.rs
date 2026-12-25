@@ -1,6 +1,7 @@
 //! Nobody walks through a living opponent it can see, and everybody can
 //! still walk away, round it, or over the fallen.
 use super::*;
+use crate::explore::tests::support::Lcg;
 
 /// Two walking bodies side by side.
 const APART: i32 = 2 * BODY_RADIUS_UNITS;
@@ -89,24 +90,129 @@ fn walking_on_at_a_raised_horn_ends_against_it_and_is_struck() {
 /// blow falls, without ever crossing it.
 #[test]
 fn only_a_way_past_its_side_leads_round_it() {
-    let mut w = start();
-    approach(&mut w);
-    let aim = w.combatants()[1].facing;
-    for (turn, hit) in [
-        ((995, 98), true),
-        ((995, -98), true),
-        // The worst of eight held keys for an opponent straight ahead.
-        ((924, 383), true),
-        ((924, -383), true),
-        ((819, 574), false),
-        ((819, -574), false),
-    ] {
-        let (end, struck) = push(&w, turned(toward(aim), turn), 48, 20);
-        let (ahead, across) = placed(&end, aim);
-        println!("turned {turn:?}: ahead {ahead}, across {across}, hit {struck}");
-        assert_eq!(struck, hit, "{turn:?}");
-        assert!(hit || ahead < 0 && across.abs() > 600, "{turn:?}");
+    // One who runs on from the approach stands nearer to it: it has to turn further aside, and is
+    // beside the creature, not yet behind it, when the blow falls.
+    for (mut w, round) in [(start().at_once(), (819, 574)), (start(), (643, 766))] {
+        approach(&mut w);
+        let aim = w.combatants()[1].facing;
+        for (turn, hit) in [
+            ((995, 98), true),
+            ((995, -98), true),
+            // The worst of eight held keys for an opponent straight ahead.
+            ((924, 383), true),
+            ((924, -383), true),
+            (round, false),
+            ((round.0, -round.1), false),
+        ] {
+            let (end, struck) = push(&w, turned(toward(aim), turn), 48, 20);
+            let (ahead, across) = placed(&end, aim);
+            println!("turned {turn:?}: ahead {ahead}, across {across}, hit {struck}");
+            assert_eq!(struck, hit, "{turn:?}");
+            assert!(hit || ahead < 300 && across.abs() > 600, "{turn:?}");
+        }
     }
+}
+
+/// Up against a creature that stands there, from any side, at rest or still running into it, one
+/// who takes 0.40 s to set out comes to a stand only where one who sets out at once stands too, by
+/// held keys and by orders. Where both get round, it costs no more time than setting out does.
+#[test]
+fn setting_out_slowly_never_pins_it_to_a_creature() {
+    let mut base = start();
+    let (me, it) = (base.control.0, base.individuals.creatures()[0]);
+    base.individuals.fighter_mut(it).ready = u64::MAX / 2;
+    let creature = base.position(it);
+    let at = |w: &World| w.observe().player.position;
+    let far = |a: Pos, b: Pos| f64::from(a.x - b.x).hypot(f64::from(a.y - b.y));
+    let polar = |from: Pos, long: f64, degrees: f64| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        Pos {
+            x: from.x + (long * cos).round() as i32,
+            y: from.y + (long * sin).round() as i32,
+        }
+    };
+    let way = |degrees: f64| {
+        let far = polar(Pos { x: 0, y: 0 }, 1000.0, degrees);
+        Command::SetMove(MoveIntent::new(far.x.into(), far.y.into()))
+    };
+    let (mut round, mut stood, mut reached, mut ended) = (0, 0, 0, 0);
+    // Near the angle that divides the two, the way it came decides.
+    let mut only_quick = 0;
+    let mut rng = Lcg(309);
+    for case in 0..400 {
+        let side = rng.below(3600) as f64 / 10.0;
+        let mut w = base.clone();
+        let spot = polar(creature, f64::from(APART + 60), side);
+        w.individuals.move_character(me, |p, _, _| *p = spot);
+        w.refresh_objects();
+        if w.combatants().len() < 2 || !w.area.walkable(spot.cell()) {
+            continue;
+        }
+        // 60 units short of it: against it after a dozen ticks.
+        w.apply(way(side + 180.0)).unwrap();
+        for _ in 0..rng.below(24) {
+            tick(&mut w);
+        }
+        let from = at(&w);
+        let aside = side + 90.0 + rng.below(1800) as f64 / 10.0;
+        let case = format!("{case}: {from:?} beside {creature:?}, {aside} degrees");
+        let held = |mut w: World| {
+            w.apply(way(aside)).unwrap();
+            let mut before = from;
+            for i in 0..100 {
+                before = if i == 70 { at(&w) } else { before };
+                tick(&mut w);
+                assert!(!within(at(&w), creature, APART - 1), "{case}: inside it");
+            }
+            let stands = far(at(&w), before) < 20.0;
+            (w, stands)
+        };
+        let ((slow, stands), (quick, quick_stands)) = (held(w.clone()), held(w.clone().at_once()));
+        if stands {
+            // Against a tree it stands as it always has.
+            if within(at(&slow), creature, APART + 4) {
+                assert!(held(slow.at_once()).1, "{case}: pinned");
+                stood += 1;
+                only_quick += u32::from(!quick_stands);
+            }
+        } else if !quick_stands {
+            // What 26 ticks of setting out cost, and 26 of turning about.
+            let (slow, quick) = (far(at(&slow), from), far(at(&quick), from));
+            assert!(slow > quick - 1100.0, "{case}: {slow} for {quick}");
+            round += 1;
+        }
+        let goal = polar(from, 2200.0, aside);
+        let ordered = |mut w: World| {
+            w.apply(Command::MoveTo(goal)).unwrap();
+            for i in 1..400 {
+                for event in tick(&mut w) {
+                    match event {
+                        Event::Reached { .. } => return (w, Some(i)),
+                        Event::Unreachable { .. } => return (w, None),
+                        _ => {}
+                    }
+                }
+            }
+            panic!("{case}: no end")
+        };
+        let ((slow, late), (_, soon)) = (ordered(w.clone()), ordered(w.at_once()));
+        match (late, soon) {
+            (None, _) if within(at(&slow), creature, APART + 4) => {
+                assert_eq!(ordered(slow.at_once()).1, None, "{case}: given up");
+                ended += 1;
+                only_quick += u32::from(soon.is_some());
+            }
+            (Some(late), Some(soon)) => {
+                assert!(late <= soon + 60, "{case}: {late} for {soon} ticks");
+                reached += 1;
+            }
+            _ => {}
+        }
+    }
+    println!(
+        "{round} round it, {stood} stood; {reached} orders reached, {ended} ended; {only_quick} got round at once alone"
+    );
+    assert!(round > 100 && stood > 50 && reached > 100 && ended > 50 && only_quick < 20);
 }
 
 /// A charge and a traveller walking into it stop against each other.
@@ -193,7 +299,7 @@ fn a_charge_and_a_walker_never_swap_through_each_other() {
 fn overlapped(w: &World, at: (i32, i32)) -> World {
     let mut w = w.clone();
     let me = w.observe().player.position;
-    let creature = w.individuals.fighters()[1];
+    let creature = w.individuals.creatures()[0];
     w.individuals.move_character(creature, |p, _, _| {
         *p = Pos {
             x: me.x + at.0,
@@ -206,7 +312,7 @@ fn overlapped(w: &World, at: (i32, i32)) -> World {
 
 fn without_creature(w: &World) -> World {
     let mut w = w.clone();
-    let creature = w.individuals.fighters()[1];
+    let creature = w.individuals.creatures()[0];
     w.individuals.forget_entity(creature);
     w.refresh_objects();
     w
@@ -214,7 +320,7 @@ fn without_creature(w: &World) -> World {
 
 #[test]
 fn an_overlap_can_be_left_at_full_speed_but_not_crossed() {
-    let mut w = start();
+    let mut w = start().at_once();
     approach(&mut w);
     let free = without_creature(&w);
     for at in [(0, 0), (90, 0), (-200, 250), (0, -650)] {
@@ -272,7 +378,7 @@ fn the_fallen_are_walked_over() {
     let held = path(w.clone(), way);
     let free = path(without_creature(&w), way);
     assert_ne!(held, free);
-    let creature = w.individuals.fighters()[1];
+    let creature = w.individuals.creatures()[0];
     w.injure(creature, u32::MAX, &mut Vec::new());
     assert_eq!(w.combatants()[1].phase, Phase::Fallen);
     assert_eq!(path(w, way), free);
@@ -299,7 +405,7 @@ fn an_unseen_creature_never_shows_in_the_walk() {
     // Out of sight, then in the way before either has looked again.
     let mut hidden = w.clone();
     let far = Pos {
-        x: me.x + 40 * UNITS_PER_TILE,
+        x: me.x + 90 * UNITS_PER_TILE,
         y: me.y,
     };
     hidden
@@ -379,4 +485,63 @@ fn an_ordered_walk_ends_against_it_or_goes_round() {
     let (round, told, touched) = order(&w, spot(&w, -600, 1080));
     assert!(matches!(told[..], [Event::Reached { .. }]), "{told:?}");
     assert!(touched && placed(&round, aim).0 < 0);
+}
+
+/// How the creatures walk is settled: the traveller is led along the same made-up paths, near them
+/// and into them, and every step they take adds to one number. A change to how bodies pass each
+/// other, or to how they set out and stop, shows here. When it is meant, take the new numbers.
+#[test]
+fn the_creatures_walk_as_they_did() {
+    for (kind, told) in [
+        ("iron_beetle", (1819, 62, 0xd71b_86da_4d1a_9da8)),
+        ("cave_bat", (2098, 0, 0xffd6_54ff_cc54_80d6)),
+    ] {
+        let rules = RULES.replace("iron_beetle", kind);
+        let base = region().with_encounter(&rules, &CONTENT).unwrap();
+        let base = base.with_foe_ahead();
+        let (me, it) = (base.control.0, base.individuals.creatures()[0]);
+        let home = base.position(it);
+        let (mut walked, mut against, mut sum) = (0, 0, 0xcbf2_9ce4_8422_2325_u64);
+        for run in 0..40 {
+            let mut rng = Lcg(run);
+            let mut w = base.clone();
+            let (mut at, mut goal) = (w.position(me), home);
+            for i in 0..500 {
+                if i % 40 == 0 {
+                    let mut near = || 1200 - rng.below(2400) as i32;
+                    goal = Pos {
+                        x: home.x + near(),
+                        y: home.y + near(),
+                    };
+                } else if i % 80 == 41 {
+                    goal = w.position(it);
+                }
+                let way = direction(at, goal);
+                let next = Pos {
+                    x: at.x + way.x() * 38 / 1000,
+                    y: at.y + way.y() * 38 / 1000,
+                };
+                // Every other one stands from the middle on, for them to come up to.
+                if w.area.walkable(next.cell())
+                    && !within(at, goal, 40)
+                    && (run % 2 == 0 || i < 250)
+                {
+                    at = next;
+                }
+                w.individuals.move_character(me, |p, _, _| *p = at);
+                w.individuals.heal(me, u32::MAX);
+                w.refresh_objects();
+                let before = w.position(it);
+                tick(&mut w);
+                let now = w.position(it);
+                for part in [now.x, now.y] {
+                    sum = (sum ^ part as u64).wrapping_mul(0x100_0000_01b3);
+                }
+                walked += u32::from(now != before);
+                against += u32::from(now != before && within(now, at, APART + 4));
+            }
+        }
+        println!("{kind}: {walked} ticks walked, {against} against the traveller, {sum:#x}");
+        assert_eq!((walked, against, sum), told, "{kind}");
+    }
 }

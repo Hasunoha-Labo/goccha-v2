@@ -20,6 +20,11 @@
       "type": "string",
       "pattern": "^\\S(.*\\S)?$"
     },
+    "person": {
+      "description": "The record in `content/people/people.json` that says what their body is.",
+      "type": "string",
+      "pattern": "^[a-z0-9_]+$"
+    },
     "schedule": {
       "$ref": "#/$defs/Schedule"
     },
@@ -32,8 +37,8 @@
     },
     "version": {
       "type": "integer",
-      "maximum": 1,
-      "minimum": 1
+      "maximum": 2,
+      "minimum": 2
     }
   },
   "additionalProperties": false,
@@ -42,6 +47,7 @@
     "version",
     "id",
     "name",
+    "person",
     "schedule",
     "tendencies"
   ],

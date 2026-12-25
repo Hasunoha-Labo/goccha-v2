@@ -5,12 +5,15 @@ mod metabolism;
 mod records;
 mod shop;
 use super::*;
+use crate::explore::ability::AbilitiesRecord;
 use crate::explore::appraisal::{AppraisalRules, AppraiserRecord};
 use crate::explore::cart::DRAWN_WITHIN;
 use crate::explore::identity::Control;
 use crate::explore::knowledge::{objects::Associations, reconstruction::Memories};
 use crate::explore::spatial::within;
+use crate::explore::thing::{Covered, Piece, Placed};
 use crate::explore::trade::{Prices, caravan::Caravan};
+use goccha_definitions::content::Rules;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -18,6 +21,8 @@ use std::sync::Arc;
 pub(in crate::explore) struct Population {
     high: u64,
     control: u64,
+    /// What the things among the rows are pieces of.
+    pieces: Vec<Piece>,
     pub(in crate::explore) rows: Vec<(u64, Row)>,
 }
 
@@ -36,6 +41,8 @@ pub(in crate::explore) struct Row {
     chest: Option<Chest>,
     sack: Option<Sack>,
     cart: Option<Cart>,
+    /// One of the pieces by its id, and the way it looks.
+    placed: Option<(String, (i8, i8))>,
     drawn: Option<u64>,
     /// Whose it is, and since which tick.
     stocked_by: Option<(u64, u64)>,
@@ -48,6 +55,11 @@ pub(in crate::explore) struct Row {
     #[serde(with = "records::routine")]
     routine: Option<Routine>,
     fighter: Option<fighter::FighterRecord>,
+    drive: Option<fighter::DriveRecord>,
+    abilities: Option<AbilitiesRecord>,
+    seat: Option<Seat>,
+    attention: Option<Attention>,
+    tread: Option<fighter::TreadRecord>,
     metabolism: Option<metabolism::MetabolismRecord>,
     sightings: Option<Associations>,
     appraiser: Option<AppraiserRecord>,
@@ -68,6 +80,7 @@ impl From<Components> for Row {
             chest,
             sack,
             cart,
+            placed,
             drawn,
             stocked_by,
             bag,
@@ -77,6 +90,11 @@ impl From<Components> for Row {
             rescuer,
             routine,
             fighter,
+            drive,
+            abilities,
+            seat,
+            attention,
+            tread,
             metabolism,
             // No record is written of a fallen traveller.
             felled: _,
@@ -96,6 +114,7 @@ impl From<Components> for Row {
             chest,
             sack,
             cart,
+            placed: placed.map(|own| (own.piece.id.clone(), own.facing)),
             drawn: drawn.map(|by| by.0.stored()),
             stocked_by: stocked_by.map(|by| (by.keeper.stored(), by.since)),
             bag,
@@ -105,6 +124,11 @@ impl From<Components> for Row {
             rescuer: rescuer.is_some(),
             routine,
             fighter: fighter.map(Into::into),
+            drive: drive.map(Into::into),
+            abilities: abilities.map(Into::into),
+            seat,
+            attention,
+            tread: tread.map(Into::into),
             metabolism: metabolism.map(Into::into),
             sightings: sightings.map(Sightings::associations),
             appraiser: appraiser.map(Into::into),
@@ -118,10 +142,83 @@ impl Individuals {
         Population {
             high: ids.high_water(),
             control: control.0.stored(),
+            pieces: self.pieces(),
             rows: rows
                 .map(|(id, parts)| (id.stored(), parts.into()))
                 .collect(),
         }
+    }
+}
+
+#[cfg(test)]
+impl Row {
+    /// The number of everybody and everything the row names, but its own.
+    fn each_named(&mut self, mut f: impl FnMut(&mut u64)) {
+        for id in [
+            &mut self.carried_by,
+            &mut self.shed_from,
+            &mut self.inside,
+            &mut self.drawn,
+        ] {
+            id.iter_mut().for_each(&mut f);
+        }
+        self.stocked_by.iter_mut().for_each(|by| f(&mut by.0));
+        if let Some(fighter) = &mut self.fighter {
+            for id in [&mut fighter.armor, &mut fighter.target] {
+                id.iter_mut().for_each(&mut f);
+            }
+        }
+        if let Some(seen) = &mut self.sightings {
+            seen.rows.iter_mut().for_each(|(_, id, _)| f(id));
+            seen.things.iter_mut().for_each(|(_, id)| f(id));
+        }
+    }
+}
+
+#[cfg(test)]
+impl Population {
+    /// Every individual but the numbers they go by, in an order that no number decides: two worlds
+    /// that give the same differ in numbers alone. Whoever a row names is told in place of the
+    /// number.
+    pub(in crate::explore) fn apart_from_ids(&self) -> Vec<String> {
+        let rows: BTreeMap<u64, &Row> = self.rows.iter().map(|(id, row)| (*id, row)).collect();
+        let alone = |row: &Row| {
+            let mut row = row.clone();
+            if let Some(seen) = &mut row.sightings {
+                seen.rows.sort_by_key(|(_, _, state)| format!("{state:?}"));
+                for (handle, ..) in &mut seen.rows {
+                    *handle = 0;
+                }
+            }
+            let mut named = Vec::new();
+            row.each_named(|id| named.push(std::mem::take(id)));
+            (format!("{row:?}"), named)
+        };
+        let told = |(_, row): &(u64, Row)| {
+            let (own, named) = alone(row);
+            let others: Vec<_> = named.iter().map(|id| alone(rows[id]).0).collect();
+            format!("{own} -> {others:?}")
+        };
+        let mut all: Vec<_> = self.rows.iter().map(told).collect();
+        all.sort();
+        all
+    }
+
+    /// The same under other numbers, which `new` gives for the old ones, each its own.
+    pub(in crate::explore) fn renumbered(mut self, new: impl Fn(u64) -> u64) -> Self {
+        self.control = new(self.control);
+        for (id, row) in &mut self.rows {
+            *id = new(*id);
+            row.each_named(|id| *id = new(*id));
+        }
+        self.rows.sort_by_key(|(id, _)| *id);
+        self
+    }
+
+    /// The same without one of them.
+    pub(in crate::explore) fn without(mut self, id: u64) -> Self {
+        self.rows.retain(|(other, _)| *other != id);
+        self
     }
 }
 
@@ -139,12 +236,14 @@ impl Population {
         Some(found.cloned())
     }
 
-    /// Whether anything can only be rebuilt from the content: a piece, or the
-    /// prices somebody trades by.
+    /// Whether anything can only be rebuilt from the content: a piece, the
+    /// prices somebody trades by, or what they are able to do.
     pub(in crate::explore) fn needs_catalog(&self) -> bool {
-        self.rows
-            .iter()
-            .any(|(_, r)| r.shop.is_some() || r.item.as_ref().is_some_and(|i| i.needs_catalog()))
+        self.rows.iter().any(|(_, r)| {
+            r.shop.is_some()
+                || r.abilities.is_some()
+                || r.item.as_ref().is_some_and(|i| i.needs_catalog())
+        })
     }
 
     /// Whether any body fights by the combat table and its kind's record.
@@ -161,12 +260,14 @@ impl Population {
     pub(in crate::explore) fn resolve(
         &mut self,
         catalog: Option<&goccha_items::Catalog>,
+        content: Option<&Rules>,
         appraisal: Option<&Arc<AppraisalRules>>,
         vitals: Option<&Arc<goccha_vitals::Laws>>,
         fighters: Option<&crate::explore::world::combat::Laws>,
-        prices: Option<&Arc<Prices>>,
-        caravan: Option<&Arc<Caravan>>,
     ) -> Option<()> {
+        // One of each for all who trade.
+        let prices = content.map(|content| Arc::new(Prices::new(content)));
+        let caravan = content.map(|content| Arc::new(Caravan::new(content)));
         for (_, row) in &mut self.rows {
             if let Some(item) = &mut row.item {
                 item.resolve(catalog)?;
@@ -174,17 +275,26 @@ impl Population {
             if let Some(record) = &mut row.appraiser {
                 record.attach(appraisal?);
             }
+            if let Some(record) = &mut row.abilities {
+                record.attach(content?.ability_effects());
+            }
             if let Some(record) = &mut row.metabolism {
                 record.attach(vitals?);
             }
             if let Some(record) = &mut row.shop {
-                record.attach(prices?);
+                record.attach(prices.as_ref()?);
             }
             if let Some(record) = &mut row.trading_house {
-                record.attach(caravan?);
+                record.attach(caravan.as_ref()?);
             }
             if let Some(fighter) = &mut row.fighter {
                 fighter.resolve(fighters?)?;
+            }
+            if let Some(drive) = &mut row.drive {
+                drive.resolve(fighters?)?;
+            }
+            if let Some(tread) = &mut row.tread {
+                tread.attach(fighters?);
             }
         }
         Some(())
@@ -200,10 +310,21 @@ impl Population {
         }
         let ids = Ids::restore(self.high, self.rows.iter().map(|r| r.0))?;
         let control = Control(ids.live_id(self.control)?);
+        let mut pieces = BTreeMap::new();
+        for piece in self.pieces {
+            let sound = piece.valid();
+            if !sound || pieces.insert(piece.id.clone(), Arc::new(piece)).is_some() {
+                return None;
+            }
+        }
         let mut rows = Vec::with_capacity(self.rows.len());
+        let mut covered = Covered::default();
         for (raw, row) in self.rows {
             let id = ids.live_id(raw)?;
-            let parts = row.rebuild(&ids, area, tick)?;
+            let parts = row.rebuild(&ids, area, tick, &pieces)?;
+            if let Some(placed) = &parts.placed {
+                covered.insert(id, parts.plane?, parts.position?.cell(), placed)?;
+            }
             rows.push((id, parts));
         }
         validate_links(&rows, control)?;
@@ -225,7 +346,8 @@ impl Population {
                 people.validate_bag(id, &bag)?;
             }
         }
-        people.sample_objects(area, tick, Sightings::rebuild_visible)?;
+        people.recall_things(area)?;
+        people.sample_objects(area, tick, false, Sightings::rebuild_visible)?;
         Some((people, control))
     }
 }
@@ -236,6 +358,7 @@ impl Row {
         ids: &crate::explore::identity::RestoredIds,
         surface: &Area,
         tick: u64,
+        pieces: &BTreeMap<String, Arc<Piece>>,
     ) -> Option<Components> {
         if self.trading_house.is_some() || self.rescuer {
             // One of the two with its money and nothing else: no place, no body and no shop.
@@ -286,12 +409,25 @@ impl Row {
         {
             return None;
         }
-        // A thing: a piece, or a chest, a sack or a cart, which do not move by themselves.
+        let placed = match self.placed {
+            Some((piece, facing)) => {
+                let piece = pieces.get(&piece)?.clone();
+                let placed = Placed { piece, facing };
+                let at = self.position?;
+                if at != at.cell().center() || !placed.fits(area, at.cell()) {
+                    return None;
+                }
+                Some(placed)
+            }
+            None => None,
+        };
+        // Whatever does not move by itself.
         let things = [
             self.item.is_some(),
             self.chest.is_some(),
             self.sack.is_some(),
             self.cart.is_some(),
+            placed.is_some(),
         ];
         let things = things.into_iter().filter(|&is| is).count();
         let (knowledge, sightings) = if things > 0 {
@@ -308,6 +444,7 @@ impl Row {
                 || self.shop.is_some()
                 || self.routine.is_some()
                 || fighter.is_some()
+                || self.abilities.is_some()
                 || self.metabolism.is_some()
             {
                 return None;
@@ -332,6 +469,29 @@ impl Row {
                 )?),
                 Some(self.sightings?.rebuild(ids, surface, tick)?),
             )
+        };
+        // A drive moves a body and strikes with it.
+        let drive = match self.drive {
+            Some(_) if fighter.is_none() => return None,
+            Some(record) => Some(record.restore()?),
+            None => None,
+        };
+        let abilities = match self.abilities {
+            Some(record) => Some(record.restore()?),
+            None => None,
+        };
+        // Whoever has a seat attends to what goes on around it, and a drive takes them there.
+        if self.seat.is_some() != self.attention.is_some()
+            || self.seat.is_some() && drive.is_none()
+            || self.seat.is_some_and(|seat| !area.contains(seat.0.cell()))
+            || self.attention.is_some_and(|own| !own.valid(area, tick))
+        {
+            return None;
+        }
+        let tread = match self.tread {
+            Some(_) if fighter.is_none() => return None,
+            Some(record) => Some(record.restore()?),
+            None => None,
         };
         // A body is reachable under its own laws and starves through its HP.
         let metabolism = match self.metabolism {
@@ -376,14 +536,19 @@ impl Row {
             sightings,
             routine: self.routine,
             appraiser: match self.appraiser {
-                Some(record) => Some(record.restore(ids, tick)?),
+                Some(record) => Some(record.restore(ids, tick, abilities.map(|own| own.born))?),
                 None => None,
             },
+            abilities,
             item: match self.item {
                 Some(record) => Some(record.into_item()?),
                 None => None,
             },
             fighter,
+            drive,
+            seat: self.seat,
+            attention: self.attention,
+            tread,
             metabolism,
             felled: None,
             bag: self.bag,
@@ -397,6 +562,7 @@ impl Row {
             chest: self.chest,
             sack: self.sack,
             cart: self.cart,
+            placed,
             drawn,
             stocked_by,
         })
@@ -469,10 +635,15 @@ fn validate_links(rows: &[(PersistentId, Components)], control: Control) -> Opti
     if rows.iter().filter(|(_, c)| c.rescuer.is_some()).count() > 1 {
         return None;
     }
+    let person = |p: &Components| is_person(p.fighter.as_ref(), || p.routine.is_some());
     for (observer, parts) in rows {
         let Some(seen) = &parts.sightings else {
             continue;
         };
+        let mut things = seen.things_after(None);
+        if things.any(|(_, id)| live.get(&id).is_none_or(|p| p.placed.is_none())) {
+            return None;
+        }
         for Known { target, state } in seen.records.values() {
             if target == observer {
                 return None;
@@ -482,7 +653,9 @@ fn validate_links(rows: &[(PersistentId, Components)], control: Control) -> Opti
                 Seen::Item(_) | Seen::Held(_) if actual.is_some_and(|p| p.item.is_none()) => {
                     return None;
                 }
-                Seen::Combatant(_) if actual.is_some_and(|p| p.fighter.is_none()) => return None,
+                Seen::Combatant(_) if actual.is_some_and(|p| p.fighter.is_none() || person(p)) => {
+                    return None;
+                }
                 Seen::Chest(_, seen)
                     if !seen.valid() || actual.is_some_and(|p| p.chest.is_none()) =>
                 {
@@ -490,7 +663,7 @@ fn validate_links(rows: &[(PersistentId, Components)], control: Control) -> Opti
                 }
                 Seen::Sack(_) if actual.is_some_and(|p| p.sack.is_none()) => return None,
                 Seen::Cart(..) if actual.is_some_and(|p| p.cart.is_none()) => return None,
-                Seen::Resident(_) if actual.is_some_and(|p| p.routine.is_none()) => return None,
+                Seen::Resident(_) if actual.is_some_and(|p| !person(p)) => return None,
                 Seen::Carried if carried.remove(target) != Some(*observer) => return None,
                 _ => {}
             }

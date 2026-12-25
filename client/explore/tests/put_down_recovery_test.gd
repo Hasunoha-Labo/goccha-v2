@@ -27,6 +27,9 @@ func _put_down_and_take() -> String:
 	failure = drive.gather()
 	if failure != "":
 		return failure
+	# The vest worn leaves the room in the tray that the second armour needs, and weighs the same.
+	if drive.view.port.bag_action(_named("鉄製の胸当て"), BagContract.EQUIP) != "":
+		return "could not wear the vest"
 	await _settle()
 	# The kit holds a second salve, so 2 goes on offering it.
 	var fell: Array = await _fell(false)
@@ -85,15 +88,15 @@ func _put_down_and_take() -> String:
 		return failure
 	if _named(SPEAR) != spear or _places(spear) != 1:
 		return "not the same spear once: %d is carried, %d is in %d places" % [_named(SPEAR), spear, _places(spear)]
-	# 6. Gold strikes softer than iron: worn and so known, the sword of the cache shows its own
+	# 6. Gold takes longer to raise than iron: worn and so known, the sword of the cache shows its own
 	# number and leaves the issued one its own.
 	var gold := _named("未鑑定の剣")
 	var worn: String = drive.view.port.bag_action(gold, BagContract.EQUIP)
 	await _settle()
 	var strikes := [_row(gold), _row(_named("鉄製の剣"))].map(
-			func(row: Dictionary) -> Variant: return row.get("gear_stats", {}).get("attack"))
-	if worn != BagContract.ACCEPTED or strikes != [9, 12]:
-		return "the golden and the iron sword strike %s (%s)" % [strikes, worn]
+			func(row: Dictionary) -> Variant: return row.get("gear_stats", {}).get("windup_ticks"))
+	if worn != BagContract.ACCEPTED or strikes != [13, 10]:
+		return "the golden and the iron sword are raised in %s (%s)" % [strikes, worn]
 	print("GOCCHA_PUT_DOWN_RECOVERY_TEST_OK")
 	return ""
 

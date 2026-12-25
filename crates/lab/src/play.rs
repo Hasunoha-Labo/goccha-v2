@@ -27,7 +27,12 @@ pub struct Ask<'a> {
     asked: Vec<(Query, Answer)>,
 }
 
-impl Ask<'_> {
+impl<'a> Ask<'a> {
+    pub(crate) fn new(world: &'a World) -> Self {
+        let asked = Vec::new();
+        Self { world, asked }
+    }
+
     pub fn query(&mut self, query: Query) -> Answer {
         let answer = self.world.query(query);
         self.asked.push((query, answer));
@@ -91,10 +96,7 @@ impl<P: Policy> Run<P> {
             character: self.world.observe(),
             objects: self.world.objects(),
         };
-        let mut ask = Ask {
-            world: &self.world,
-            asked: Vec::new(),
-        };
+        let mut ask = Ask::new(&self.world);
         let orders = self.policy.decide(&seen, &mut ask);
         let mut frame = Frame {
             seen,

@@ -449,6 +449,11 @@ impl Route {
         self.next = farthest_leg(walkable, here, &self.points, self.next + 1);
     }
 
+    /// The point it will move on to from the one it is heading for, short of the goal.
+    pub(crate) fn after(&self, walkable: impl Fn(Cell) -> bool + Copy) -> Pos {
+        self.points[farthest_leg(walkable, self.heading(), &self.points, self.next + 1)]
+    }
+
     pub(crate) fn heading(&self) -> Pos {
         self.points[self.next]
     }

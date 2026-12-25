@@ -1,18 +1,29 @@
 //! What is written from the types: the schema of each kind and the layout of its files.
+use crate::ability::Abilities;
 use crate::caravan::{Caravan, TradingHouse};
 use crate::chest::Chests;
 use crate::content::{
-    CARAVAN, CHESTS, Content, DEPARTURE, DWELLERS, ENEMIES, ITEMS, LOOT, MATERIALS, PRICES, RESCUE,
-    SHOP, SHOPKEEPER, TRADING_HOUSE,
+    ABILITIES, CARAVAN, CHESTS, Content, DEPARTURE, DWELLERS, ENEMIES, ITEMS, LOOT, MATERIALS,
+    PEOPLE, PRICES, RESCUE, SHOP, SHOPKEEPER, SUBSTANCES, THINGS, TRADING_HOUSE,
 };
 use crate::departure::Departure;
 use crate::dweller::Dwellers;
+use crate::house::{self, Houses};
 use crate::journey::{self, JourneyStart};
 use crate::look::{self, Looks};
+use crate::manner::{self, Manners};
+use crate::person::People;
 use crate::place::{self, Place, Places};
+use crate::thing::Things;
 use crate::trade::{Prices, Shop};
 use crate::{Bounded, Colour, Definition, Key, Name, read, rescue::Rescue, resident::Resident};
-use crate::{enemy::Enemies, item::Items, loot::Loot, material::Materials, taking::Taking};
+use crate::{
+    enemy::Enemies,
+    item::Items,
+    loot::Loot,
+    material::{Materials, Substances},
+    taking::Taking,
+};
 use schemars::{JsonSchema, Schema, SchemaGenerator, generate::SchemaSettings, json_schema};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -85,15 +96,19 @@ struct Kind {
     layout: fn(&str, &str) -> Result<String, String>,
 }
 
-const KINDS: [Kind; 20] = [
+const KINDS: &[Kind] = &[
     kind::<JourneyStart>(journey::FILE, "journey_start.schema.json"),
     kind::<Resident>(SHOPKEEPER, "resident.schema.json"),
     kind::<Materials>(MATERIALS, "materials.schema.json"),
+    kind::<Substances>(SUBSTANCES, "substances.schema.json"),
     kind::<Looks>(look::FILE, "looks.schema.json"),
     kind::<Items>(ITEMS, "items.schema.json"),
     kind::<Enemies>(ENEMIES, "enemies.schema.json"),
+    kind::<People>(PEOPLE, "people.schema.json"),
+    kind::<Abilities>(ABILITIES, "abilities.schema.json"),
     kind::<Dwellers>(DWELLERS, "dwellers.schema.json"),
     kind::<Chests>(CHESTS, "chests.schema.json"),
+    kind::<Things>(THINGS, "things.schema.json"),
     kind::<Loot>(LOOT, "loot.schema.json"),
     kind::<Departure>(DEPARTURE, "departure.schema.json"),
     kind::<Prices>(PRICES, "prices.schema.json"),
@@ -102,6 +117,8 @@ const KINDS: [Kind; 20] = [
     kind::<TradingHouse>(TRADING_HOUSE, "trading_house.schema.json"),
     kind::<Rescue>(RESCUE, "rescue.schema.json"),
     kind::<Taking>("content/ui/taking.json", "taking.schema.json"),
+    kind::<Manners>(manner::FILE, "manners.schema.json"),
+    kind::<Houses>(house::FILE, "houses.schema.json"),
     kind::<Place>(place::FILES[0], "place.schema.json"),
     kind::<Place>(place::FILES[1], "place.schema.json"),
     kind::<Place>(place::FILES[2], "place.schema.json"),

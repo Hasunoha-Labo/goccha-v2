@@ -21,6 +21,7 @@ const Widgets := preload("res://explore/ui/wave2_widgets.gd")
 const EncumbranceView := preload("res://explore/ui/encumbrance_view.gd")
 const UiStyle := preload("res://explore/ui/ui_style.gd")
 const StatusPanel := preload("res://explore/ui/status_panel.gd")
+const MarkRow := preload("res://explore/ui/mark_row.gd")
 const VoxelGauge := preload("res://explore/ui/ui_voxel_gauge.gd")
 const InspectionCard := preload("res://explore/ui/inspection_card.gd")
 const ScriptedWorld := preload("res://explore/tests/scripted_world.gd")
@@ -86,7 +87,7 @@ func _run() -> void:
 	_stage.add_child(_panel)
 	_stage.add_child(_card)
 	await Runner.run(self, [_readings, _rejections, _readout, _grains, _new_maximum, _absence, _hover,
-			_needs_readings, _needs_rejections, _sp_and_food, _food_tiers, _no_food, _load, _gear_marks, _purse, _weights, _caution,
+			_needs_readings, _needs_rejections, _sp_and_food, _food_tiers, _no_food, _load, _gear_marks, _broken_marks, _many_marks, _purse, _weights, _caution,
 			_rows_alone, _needs_cards, _mounted, _first_layout, _play_area, _layout],
 			_finish, func(count: int) -> String:
 				if OS.get_cmdline_user_args().has("--capture"):
@@ -438,30 +439,123 @@ func _worn(id: int, slot: String, points: int, top: int, condition: String) -> D
 			"durability": {"points": points, "max": top, "condition": condition}}, true)
 
 
-## What is worn is marked while it is nearly worn out or broken, and only then.
+## What is worn is marked while it is nearly worn out or broken, and only then: by a picture alone,
+## in two and in another colour once it is broken.
 func _gear_marks() -> String:
 	var bag := BAG.merged({"max_slots": 16}, true)
 	var shown := func(rows: Array) -> Dictionary:
 		_needs(VITALS, bag.merged({"items": rows}, true))
 		var out := {}
-		for slot: String in _panel.gear_marks:
-			if _panel.gear_marks[slot][0].visible:
-				out[slot] = _panel.gear_marks[slot][1].text
+		for mark: Node in _panel.marks.get_children():
+			out[String(mark.name)] = _condition(mark)
 		return out
 	var spare := _worn(3, "hand", 0, 40, "broken").merged({"equipped": false, "x": 0, "y": 0, "height": 1}, true)
 	for case: Array in [
 		[[], {}],
 		[[_worn(1, "hand", 13, 40, "used"), _worn(2, "body", 35, 35, "good"), spare], {}],
-		[[_worn(1, "hand", 12, 40, "worn")], {"hand": "12/40"}],
-		[[_worn(1, "hand", 0, 40, "broken"), _worn(2, "body", 9, 35, "worn")], {"hand": "破損", "body": "9/35"}],
-		[[_worn(2, "body", 0, 35, "broken")], {"body": "破損"}],
+		[[_worn(1, "hand", 12, 40, "worn")], {"hand": "worn"}],
+		[[_worn(1, "hand", 0, 40, "broken"), _worn(2, "body", 9, 35, "worn")], {"hand": "broken", "body": "worn"}],
+		[[_worn(2, "body", 0, 35, "broken")], {"body": "broken"}],
 	]:
 		if shown.call(case[0]) != case[1]:
 			return "%s is marked %s" % [case[0], shown.call(case[0])]
-	var text: Array = _panel.gear_marks.body[0].get_meta(InspectionCard.TEXT_META, []).slice(0, 2)
-	if text != ["鉄製の胸当て　耐久 0 / 35　破損", StatusPanel.GEAR_BROKEN + StatusPanel.GEAR_MENDS.body]:
-		return "the mark explains itself as %s" % [text]
 	return "" if shown.call([]) == {} else "a mark stayed after the piece came off"
+
+
+## "worn" or "broken" as `mark` shows it, or what is wrong with it.
+static func _condition(mark: Node) -> String:
+	var silhouette := UiStyle.voxel_texture(StatusPanel.GEAR_ICONS[String(mark.name)])
+	if not mark is TextureRect or mark.get_child_count() > 0 or mark.has_meta(InspectionCard.TEXT_META):
+		return "more than a picture"
+	if mark.texture == MarkRow.piece(silhouette, false) and mark.modulate == StatusPanel.GEAR_TINT * UiStyle.WHEAT:
+		return "worn"
+	if mark.texture == MarkRow.piece(silhouette, true) and mark.modulate == StatusPanel.GEAR_TINT * UiStyle.ROSE:
+		return "broken"
+	return "neither worn nor broken"
+
+
+## Every silhouette a mark can have falls into two parts that touch nowhere, not even at a corner, and
+## loses no more than the crack.
+func _broken_marks() -> String:
+	for title: String in StatusPanel.GEAR_ICONS.values():
+		var left := _voxels(MarkRow.piece(UiStyle.voxel_texture(title), true))
+		var lost := _voxels(MarkRow.piece(UiStyle.voxel_texture(title), false)).size() - left.size()
+		if lost < 1 or lost > MarkRow.VOXELS:
+			return "%s loses %d voxels" % [title, lost]
+		var parts: Array[int] = []
+		while not left.is_empty():
+			var open := [left.keys()[0]]
+			var size := 0
+			while not open.is_empty():
+				var at: Vector2i = open.pop_back()
+				if left.erase(at):
+					size += 1
+					for step in 9:
+						open.append(at + Vector2i(step % 3 - 1, step / 3 - 1))
+			parts.append(size)
+		if parts.size() < 2 or parts.filter(func(size: int) -> bool: return size >= 6).size() != 2:
+			return "%s breaks into parts of %s voxels" % [title, parts]
+	return ""
+
+
+## Where a picture made of voxels has one.
+static func _voxels(picture: Texture2D) -> Dictionary:
+	var image := picture.get_image()
+	var voxel := image.get_width() / MarkRow.ROOM
+	var found := {}
+	for row in MarkRow.ROOM:
+		for column in MarkRow.ROOM:
+			if image.get_pixel(column * voxel, row * voxel).a > 0.0:
+				found[Vector2i(column, row)] = true
+	return found
+
+
+## Any number of marks beside any word for the food: whole, side by side, alike, within the panel and
+## clear of the food; at their full size while they fit. The panel grows for none of them, and those
+## that stood there stay where they were as long as nothing has to shrink.
+func _many_marks() -> String:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = 120
+	var picture := UiStyle.voxel_texture("sil_body")
+	var least := INF
+	for scene in 120:
+		var needs := _vitals({"needs_food": false}) if scene % 5 == 4 else _vitals({"hunger_tier": ["full", "normal", "hungry", "starving"][scene % 5]})
+		_needs(needs, BAG.merged({"max_slots": 16, "items": []}, true))
+		await process_frame
+		var bare := _panel.get_combined_minimum_size()
+		var count := dice.randi_range(1, 12)
+		var stood := Rect2()
+		for i in count:
+			_panel.marks.put("ailment%d" % i, picture)
+			if i < 2:
+				await process_frame
+				var first: Rect2 = _panel.marks.get_child(0).get_global_rect()
+				if i > 0 and first != stood:
+					return "the first mark moves from %s to %s" % [stood, first]
+				stood = first
+		await process_frame
+		var what := "%d marks beside %s" % [count, _panel.hunger_value.text]
+		if _panel.get_combined_minimum_size() != bare:
+			return "%s make the panel %s from %s" % [what, _panel.get_combined_minimum_size(), bare]
+		var ends := _panel.hunger_value.get_global_rect().end.x
+		var side: float = _panel.marks.get_child(0).size.x
+		var from_left := _panel.marks.get_children()
+		from_left.reverse()
+		for mark: Control in from_left:
+			var rect := mark.get_global_rect()
+			if rect.size != Vector2(side, side) or rect.position.x < ends \
+					or rect.end.x > _panel.marks.get_global_rect().end.x \
+					or rect.position.y <= _panel.sp_bar.get_global_rect().end.y or rect.end.y >= _panel.weight_pill.get_global_rect().position.y:
+				return "%s: one stands at %s, the one before ends at %s" % [what, rect, ends]
+			ends = rect.end.x + 1.0
+		# One pixel more would not fit.
+		if side > MarkRow.SIDE or side < MarkRow.SIDE and (side + 1.0) * (count + MarkRow.GAP * (count - 1)) <= _panel.marks.size.x:
+			return "%s are %s wide in %s" % [what, side, _panel.marks.size.x]
+		least = minf(least, side)
+		for i in count:
+			_panel.marks.take("ailment%d" % i)
+	print("12 marks or fewer are %s px or more" % least)
+	return "" if least < MarkRow.SIDE else "no number of marks had to shrink"
 
 
 ## A purse shows alone and beside the load, an empty one as well; what is no whole sum shows nothing.
@@ -741,7 +835,7 @@ func _layout() -> String:
 	world.combatants = [FOE, _own({})]
 	# A bag at the shipped traveller's whole limit, the longest load a full bag shows.
 	world.vitals = _vitals({"burden_tier": "overloaded"})
-	# Both pieces in use nearly worn out, which reads longer than broken.
+	# Both pieces in use marked.
 	world.bag = BAG.merged({"weight_g": 29000, "max_weight_g": 29000, "max_slots": 16, "items": [
 			_worn(1, "hand", 12, 40, "worn"), _worn(2, "body", 18, 60, "worn")]}, true)
 	# Far more than a journey earns now.
@@ -778,9 +872,11 @@ func _layout() -> String:
 				or not panel.get_global_rect().encloses(panel.money_pill.get_global_rect()):
 			return "%s puts the purse %s at %s of %s" % [pixels, panel.money_line.text(),
 					panel.money_pill.get_global_rect(), panel.get_global_rect()]
-		for mark: Array in panel.gear_marks.values():
-			if not mark[0].is_visible_in_tree() or not panel.get_global_rect().encloses(mark[0].get_global_rect()):
-				return "%s puts a mark at %s of %s" % [pixels, mark[0].get_global_rect(), panel.get_global_rect()]
+		if panel.marks.get_child_count() != 2:
+			return "%s shows %d marks" % [pixels, panel.marks.get_child_count()]
+		for mark: Control in panel.marks.get_children():
+			if not mark.is_visible_in_tree() or not panel.get_global_rect().encloses(mark.get_global_rect()):
+				return "%s puts a mark at %s of %s" % [pixels, mark.get_global_rect(), panel.get_global_rect()]
 		if rect.end.y + BAG_GAP > BAG_TOP:
 			return "%s: the full panel ends at %s and reaches the bag at %s" % [pixels, rect.end.y, BAG_TOP]
 		if pixels == BASE and not await _shot("status_layout"):

@@ -3,12 +3,13 @@
 //! individual, and is in exactly one valid place, on every floor. It reads the
 //! true population, so whoever plays must not get it. It answers only with a
 //! kind of flaw and a tick. The game never has it: the feature `audit` is
-//! goccha-lab's alone, and so is [`World::chest_contents`], which lists what
-//! each chest holds.
+//! goccha-lab's alone, and so are [`World::chest_contents`], which lists what
+//! each chest holds, [`World::surface`] and [`World::gauges`].
 //!
 //! In play nothing comes into being but the sack of a fallen traveller, which only holds what
 //! was there before and is gone with the last of it; enemies and what they wear are made with
-//! the world. Four operations use something up, each a member of one row:
+//! the world, or with the place they live in, once, as somebody first goes down. Four operations
+//! use something up, each a member of one row:
 //! * [`BagAction::Use`](crate::explore::BagAction::Use): the row it names.
 //! * [`BagAction::IdentifyScroll`](crate::explore::BagAction::IdentifyScroll):
 //!   a scroll, not the row it names.
@@ -17,11 +18,15 @@
 //!   same order takes off a body.
 //!
 //! [`Lifecycle::Consume`] covers what is in the bag before the operation, so
-//! the first three. The last needs a permit of its own once a scenario loots.
+//! the first three, and [`Lifecycle::ConsumeFound`] the last.
 use super::*;
 use crate::explore::ObservedId;
+use crate::explore::cart::Cart;
+use crate::explore::chest::Inside;
+use crate::explore::ecs::Components;
 use crate::explore::ecs::audit::{Census, Flaw};
 use crate::explore::identity::PersistentId;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(test)]
 mod tests;
@@ -44,6 +49,9 @@ impl std::fmt::Display for Breach {
 pub enum Lifecycle {
     /// One piece of this row of the traveller's bag is used up.
     Consume(ObservedId),
+    /// One piece of this row of a body, a chest, a sack or a cart is taken and used up, or one of
+    /// its like that was in the bag already.
+    ConsumeFound(ObservedId),
 }
 
 /// Leave for one operation: the pieces that the acting traveller had in the row
@@ -53,10 +61,16 @@ pub struct Permit {
     tick: u64,
 }
 
+/// To be compared with another of the same world.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wear(BTreeMap<PersistentId, goccha_items::Wear>);
+
 /// Everything alive when it began, less what was permitted to go.
 #[derive(Clone)]
 pub struct Audit {
     census: Census,
+    /// What was made on entry by the last check.
+    made: BTreeSet<Plane>,
     tick: u64,
 }
 
@@ -66,10 +80,22 @@ impl World {
         self.individuals.chest_contents()
     }
 
+    /// The land above ground as it is, for measuring what the traveller has yet to find.
+    pub fn surface(&self) -> &Area {
+        &self.area
+    }
+
+    /// What each piece of gear anywhere has lost, and by what. Only a blow adds to it, and only a
+    /// whetstone or a kit takes from it.
+    pub fn gauges(&self) -> Wear {
+        Wear(self.individuals.gauges())
+    }
+
     /// Begins an audit. What is there now is the baseline, and must be sound.
     pub fn audit(&self) -> Result<Audit, Breach> {
         let mut audit = Audit {
             census: self.individuals.census(),
+            made: self.made_on_entry().collect(),
             tick: self.tick,
         };
         audit.check(self)?;
@@ -78,11 +104,38 @@ impl World {
 
     /// Ask just before the operation. None if the traveller has no such row.
     pub fn permit(&self, change: Lifecycle) -> Option<Permit> {
-        let Lifecycle::Consume(row) = change;
+        let actor = self.control.0;
+        let eligible = match change {
+            Lifecycle::Consume(row) => self.individuals.row_members(actor, row),
+            Lifecycle::ConsumeFound(row) => self.individuals.found_members(actor, row),
+        };
         Some(Permit {
-            eligible: self.individuals.row_members(self.control.0, row)?,
+            eligible: eligible?,
             tick: self.tick,
         })
+    }
+
+    /// Nobody in the game has a cart yet (#115), so a journey gets one with these goods at the
+    /// traveller's feet before it is played.
+    pub fn with_cart(mut self, goods: Vec<goccha_items::Item>) -> Self {
+        let actor = self.control.0;
+        let position = self.individuals.read_character(actor, |at, _, _| at);
+        let heading = MoveIntent::new(i64::from(MOVE_FULL), 0);
+        let cart = self.individuals.spawn_one(Components {
+            position: Some(position),
+            plane: Some(self.individuals.plane(actor)),
+            cart: Some(Cart { heading }),
+            ..Components::default()
+        });
+        for item in goods {
+            self.individuals.spawn_one(Components {
+                item: Some(item),
+                inside: Some(Inside(cart)),
+                ..Components::default()
+            });
+        }
+        self.refresh_objects();
+        self
     }
 }
 
@@ -92,8 +145,23 @@ impl Audit {
     /// their identity.
     pub fn check(&mut self, now: &World) -> Result<(), Breach> {
         self.on_time(now)?;
+        let new = now
+            .made_on_entry()
+            .filter(|floor| !self.made.contains(floor));
+        let new: Vec<_> = new.collect();
+        if !new.is_empty() {
+            now.individuals.admit(&mut self.census, &new);
+            self.made.extend(new);
+        }
         let found = now.individuals.audit(&now.area, &self.census);
         found.map_err(|flaw| self.breach(flaw))
+    }
+
+    /// Call instead where ticks went by unlooked at: whoever and whatever was there at the last
+    /// check has to be there still. A long journey is checked so, at each order.
+    pub fn check_later(&mut self, now: &World) -> Result<(), Breach> {
+        self.tick = now.tick;
+        self.check(now)
     }
 
     /// Call instead right after a permitted operation, with what the game

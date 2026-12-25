@@ -1,20 +1,34 @@
 {
   "$schema": "../schemas/items.schema.json",
-  "version": 2,
+  "version": 5,
+  "bag_cell": {
+    "side_units": 192,
+    "overhang_units": 48,
+    "most_grams": 1500
+  },
   "records": [
     {
       "id": "sword",
       "name": "剣",
       "base_weight_grams": 3600,
+      "size": {
+        "width_units": 192,
+        "height_units": 496,
+        "thickness_units": 64
+      },
       "kind": {
         "weapon": {
-          "bag_size": {
-            "width_cells": 1,
-            "height_cells": 3
+          "broken_size": {
+            "width_units": 192,
+            "height_units": 304,
+            "thickness_units": 64
           },
           "durability_points": 40,
-          "wear_points_per_blow": 2,
-          "attack_points": 12,
+          "form": {
+            "width_mm": 160,
+            "thickness_mm": 2
+          },
+          "striking_grams": 1800,
           "reach_units": 1536,
           "windup_ticks": 10,
           "recovery_ticks": 16
@@ -25,15 +39,24 @@
       "id": "spear",
       "name": "槍",
       "base_weight_grams": 4200,
+      "size": {
+        "width_units": 128,
+        "height_units": 928,
+        "thickness_units": 64
+      },
       "kind": {
         "weapon": {
-          "bag_size": {
-            "width_cells": 1,
-            "height_cells": 4
+          "broken_size": {
+            "width_units": 64,
+            "height_units": 464,
+            "thickness_units": 64
           },
           "durability_points": 45,
-          "wear_points_per_blow": 2,
-          "attack_points": 10,
+          "form": {
+            "width_mm": 48,
+            "thickness_mm": 3
+          },
+          "striking_grams": 1512,
           "reach_units": 2304,
           "windup_ticks": 20,
           "recovery_ticks": 24
@@ -44,16 +67,20 @@
       "id": "scale_armor",
       "name": "鱗鎧",
       "base_weight_grams": 6200,
+      "size": {
+        "width_units": 448,
+        "height_units": 256,
+        "thickness_units": 288
+      },
       "kind": {
         "armor": {
           "slot": "body",
-          "bag_size": {
-            "width_cells": 2,
-            "height_cells": 2
+          "broken_size": {
+            "width_units": 384,
+            "height_units": 192,
+            "thickness_units": 288
           },
-          "durability_points": 60,
-          "wear_points_per_blow": 3,
-          "protection_points": 12
+          "durability_points": 60
         }
       }
     },
@@ -61,16 +88,20 @@
       "id": "vest",
       "name": "胸当て",
       "base_weight_grams": 2400,
+      "size": {
+        "width_units": 448,
+        "height_units": 288,
+        "thickness_units": 288
+      },
       "kind": {
         "armor": {
           "slot": "body",
-          "bag_size": {
-            "width_cells": 2,
-            "height_cells": 2
+          "broken_size": {
+            "width_units": 384,
+            "height_units": 224,
+            "thickness_units": 288
           },
-          "durability_points": 35,
-          "wear_points_per_blow": 3,
-          "protection_points": 6
+          "durability_points": 35
         }
       }
     },
@@ -78,9 +109,13 @@
       "id": "salve",
       "name": "薬草軟膏",
       "base_weight_grams": 300,
+      "size": {
+        "width_units": 77,
+        "height_units": 96,
+        "thickness_units": 77
+      },
       "kind": {
         "supply": {
-          "stack_limit": 10,
           "effect": {
             "heal": {
               "hp_points": 12
@@ -93,9 +128,13 @@
       "id": "whetstone",
       "name": "砥石",
       "base_weight_grams": 150,
+      "size": {
+        "width_units": 96,
+        "height_units": 38,
+        "thickness_units": 29
+      },
       "kind": {
         "supply": {
-          "stack_limit": 10,
           "effect": {
             "mend": {
               "durability_points": 8
@@ -108,9 +147,13 @@
       "id": "repair_kit",
       "name": "修理キット",
       "base_weight_grams": 500,
+      "size": {
+        "width_units": 154,
+        "height_units": 115,
+        "thickness_units": 77
+      },
       "kind": {
         "supply": {
-          "stack_limit": 5,
           "effect": {
             "repair": {
               "up_to_permille": 750
@@ -123,9 +166,13 @@
       "id": "scroll_identify",
       "name": "鑑定の巻物",
       "base_weight_grams": 100,
+      "size": {
+        "width_units": 154,
+        "height_units": 154,
+        "thickness_units": 48
+      },
       "kind": {
         "supply": {
-          "stack_limit": 5,
           "effect": "identify"
         }
       }
@@ -134,9 +181,13 @@
       "id": "travel_ration",
       "name": "携帯食",
       "base_weight_grams": 300,
+      "size": {
+        "width_units": 112,
+        "height_units": 72,
+        "thickness_units": 72
+      },
       "kind": {
         "supply": {
-          "stack_limit": 4,
           "effect": {
             "eat": {
               "satiety_points": 320,
@@ -151,20 +202,52 @@
       "id": "chitin_scrap",
       "name": "キチンの素材片",
       "base_weight_grams": 180,
+      "size": {
+        "width_units": 154,
+        "height_units": 127,
+        "thickness_units": 18
+      },
       "kind": {
-        "resource": {
-          "stack_limit": 20
-        }
+        "resource": {}
       }
     },
     {
       "id": "leather_scrap",
       "name": "革の素材片",
       "base_weight_grams": 300,
+      "size": {
+        "width_units": 154,
+        "height_units": 127,
+        "thickness_units": 18
+      },
       "kind": {
-        "resource": {
-          "stack_limit": 20
-        }
+        "resource": {}
+      }
+    },
+    {
+      "id": "stone_chunk",
+      "name": "石材",
+      "base_weight_grams": 2400,
+      "size": {
+        "width_units": 115,
+        "height_units": 92,
+        "thickness_units": 81
+      },
+      "kind": {
+        "resource": {}
+      }
+    },
+    {
+      "id": "silver_ring",
+      "name": "銀の指輪",
+      "base_weight_grams": 200,
+      "size": {
+        "width_units": 32,
+        "height_units": 32,
+        "thickness_units": 16
+      },
+      "kind": {
+        "find": {}
       }
     }
   ]

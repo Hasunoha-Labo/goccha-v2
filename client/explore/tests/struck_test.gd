@@ -17,13 +17,16 @@ const UNIT := float(GocchaExplore.UNITS_PER_TILE)
 ## The bones the blow may move as it lands: the cloak gives way at once.
 const CLOAK := ["cape_0", "cape_1"]
 ## What the hero does in the warning, as [first tick, last, degrees off straight away from the
-## opponent]; they stand otherwise. "turned" and "runs" are the two programs of the creature's
-## contact_edges.gd (e534ee7) that drew the old pose's head 0.158 m into the horn.
+## opponent]; they stand otherwise, and have turned round by the time it lands. "turned" and "runs"
+## are the two programs of the creature's contact_edges.gd (e534ee7) that drew the old pose's head
+## 0.158 m into the horn.
 const FACES := [[1, 5, 180]]
-const TURNED := [[1, 5, 180], [40, 41, 0]]
-const RUNS := [[1, 8, 180], [43, 48, 0]]
-const SIDE_A := [[1, 5, 180], [40, 40, 90], [41, 41, -90]]
-const SIDE_B := [[1, 5, 180], [40, 40, -90], [41, 41, 90]]
+const TURNED := [[1, 5, 180], [16, 17, 0]]
+const RUNS := [[1, 8, 180], [18, 19, 0], [43, 48, 0]]
+## Sent away with the blow already coming down: it lands on one who still turns its back.
+const TURNING := [[1, 5, 180], [36, 37, 0]]
+const SIDE_A := [[1, 5, 180], [16, 16, 90], [17, 17, -90]]
+const SIDE_B := [[1, 5, 180], [16, 16, -90], [17, 17, 90]]
 const CASES := {
 	"front_bare": ["", "", FACES],
 	"front_scale": ["scale_armor", "sword", FACES],
@@ -36,9 +39,8 @@ const CASES := {
 	"side_a_scale": ["scale_armor", "sword", SIDE_A],
 	"side_b_vest": ["vest", "spear", SIDE_B],
 }
-## The least a clean blow leans the head off the chest, and what armour leaves of it [m].
+## The least a clean blow leans the head off the chest [m].
 const LEAN := 0.05
-const PARTIAL := 0.55
 ## How far the head of one that only stands moves off its chest meanwhile [m].
 const STIRS := 0.005
 ## Further toward the striker than standing, the sway may bring nothing but this [m].
@@ -73,7 +75,7 @@ func _run() -> void:
 
 ## Each blow opens a fresh scene. Spread those starts across three headless runs.
 func _cases() -> Array:
-	return _blows([FACES, TURNED])
+	return _blows([FACES, TURNED]) + [_struck_while_turning]
 
 
 func _blows(plans: Array) -> Array:
@@ -111,7 +113,7 @@ func _struck(label: String) -> String:
 	if failure != "":
 		return "%s: %s" % [label, failure]
 	var away := _away()
-	var scale := PARTIAL if "block" in _cues(0) else 1.0
+	var scale := _softened()
 	var facing: Vector3 = view.player.body().global_basis.z
 	var turned := rad_to_deg(facing.angle_to(-away))
 	var drawn := _bones()
@@ -122,10 +124,14 @@ func _struck(label: String) -> String:
 	var skeleton: Skeleton3D = view.player.skeleton()
 	if not range(still.size()).all(func(i: int) -> bool: return skeleton.get_bone_name(i) in CLOAK or still[i].is_equal_approx(drawn[i])):
 		return "%s: the blow does not land on the standing hero" % label
+	var hung := _reach(-away, true)
+	# Upright, as it stands once what its steps in the warning left of a lean is gone as well.
+	view.player.lean = Vector3.ZERO
+	view.player.present_combat(_row(0), 1.0, true)
 	var stands := {"lean": _lean(), "body": _reach(-away), "cloak": _reach(-away, true)}
 	# Pressed along the blow, the cloak swings about its collar: from behind, its hem draws back.
-	if pressed - stands.cloak > TOWARD or (CASES[label][2] in [TURNED, RUNS] and pressed >= stands.cloak):
-		return "%s: the cloak meets the blow %.3f m nearer the striker than standing" % [label, pressed - stands.cloak]
+	if pressed - hung > TOWARD or (CASES[label][2] in [TURNED, RUNS] and pressed >= hung):
+		return "%s: the cloak meets the blow %.3f m nearer the striker than standing" % [label, pressed - hung]
 	view.player.body().pose.rotate_model_space({
 		"chest": Quaternion(Vector3.RIGHT, -0.62 * scale), "head": Quaternion(Vector3.RIGHT, -0.26 * scale)}, PackedStringArray())
 	view.player.body().sync_attachments()
@@ -133,7 +139,7 @@ func _struck(label: String) -> String:
 	await _shot("old_pose")
 	var seen := await _sway(stands, away)
 	print("%s: %.0f Pos apart, turned %.0f deg from the striker, hurt x%.2f; by frame, leans %s m, body toward the striker %s m, cloak %s m, pressed %.3f m as it lands; the first pose %.3f m" % [
-		label, _apart() * UNIT, turned, scale, _metres(seen.lean), _metres(seen.body), _metres(seen.cloak), pressed - stands.cloak, old])
+		label, _apart() * UNIT, turned, scale, _metres(seen.lean), _metres(seen.body), _metres(seen.cloak), pressed - hung, old])
 	var problem := RecoilTrack.problem(seen.lean, away, LEAN * scale, STIRS)
 	if problem != "":
 		return "%s: %s" % [label, problem]
@@ -170,6 +176,42 @@ static func _metres(values: Array) -> String:
 	return " ".join(values.map(func(value: Variant) -> String: return "%.3f" % (value.length() if value is Vector3 else value)))
 
 
+## Struck in the middle of its turn, the body still comes no nearer to the striker than one that
+## stands as far round as it is on that frame.
+func _struck_while_turning() -> String:
+	_open("turning")
+	var failure := await _take_blow(["scale_armor", "sword", TURNING])
+	if failure != "":
+		return failure
+	var away := _away()
+	var turned := []
+	var reached := []
+	var yaw: float = view.player.body().global_rotation.y
+	view.player.body().pose.rotate_model_space({
+		"chest": Quaternion(Vector3.RIGHT, -0.62 * _softened()), "head": Quaternion(Vector3.RIGHT, -0.26 * _softened())}, PackedStringArray())
+	view.player.body().sync_attachments()
+	var old := _reach(-away)
+	view.player.present_combat(_row(0), 1.0, true)
+	while view.combat._struck.has(0):
+		turned.append(view.player.body().global_rotation.y)
+		reached.append(_reach(-away))
+		await _step()
+	view.player.lean = Vector3.ZERO
+	view.player.present_combat(_row(0), 1.0, true)
+	var stands: float = view.player.body().global_rotation.y
+	var nearer := []
+	for i in turned.size():
+		nearer.append(reached[i] - _reach((-away).rotated(Vector3.UP, stands - turned[i])))
+	old -= _reach((-away).rotated(Vector3.UP, stands - yaw))
+	var left := rad_to_deg(absf(angle_difference(yaw, stands)))
+	print("struck while turning, %.0f deg still to go: by frame, body toward the striker %s m; the first pose %.3f m" % [left, _metres(nearer), old])
+	if left < 30.0 or old <= TOWARD:
+		return "control: %.0f deg still to go, the old pose reaches %.3f m" % [left, old]
+	if nearer.max() > TOWARD:
+		return "struck while turning, it reaches %.3f m further toward the striker than standing" % nearer.max()
+	return ""
+
+
 ## The same blow at a quarter of the speed leans the hero the same way and as far, on four
 ## times the frames.
 func _slow() -> String:
@@ -182,8 +224,9 @@ func _slow() -> String:
 		if failure != "":
 			return failure
 		var away := _away()
+		var least := LEAN * _softened()
 		seen[rate] = await _sway({"lean": _lean(), "body": _reach(-away), "cloak": _reach(-away, true)}, away, 240)
-		var problem := RecoilTrack.problem(seen[rate].lean, away, LEAN * PARTIAL, STIRS)
+		var problem := RecoilTrack.problem(seen[rate].lean, away, least, STIRS)
 		if problem != "":
 			return "at 1/%d speed: %s" % [rate, problem]
 	var most: Array = [1, 4].map(func(rate: int) -> float:
@@ -248,14 +291,16 @@ func _take_blow(plan: Array) -> String:
 			_foe = row.observed_id
 	var tick: float = 1.0 / port.ticks_per_second()
 	for i in 3000:
+		# A gatepost hides it for a moment on the way to it.
 		if _row(_foe).is_empty():
-			return "no opponent in sight"
+			drive.frame(tick)
+			continue
 		if _row(_foe).phase == "windup":
 			break
 		port.set_move(-_out())
 		drive.frame(tick)
 	var raised := _row(_foe)
-	if raised.phase != "windup" or raised.phase_start_tick != port.snapshot.tick:
+	if raised.get("phase") != "windup" or raised.phase_start_tick != port.snapshot.tick:
 		return "no blow was raised"
 	var hp: int = _row(0).hp
 	var out := _out()
@@ -278,6 +323,15 @@ func _cues(id: int) -> Array:
 	return view.port.events.filter(func(event: Dictionary) -> bool:
 		return event.get("kind") == "combat" and event.tick == view.port.snapshot.tick and event.observed_id == id
 	).map(func(event: Dictionary) -> String: return event.cue)
+
+
+## What armour leaves of the sway of the blow the hero just took: less than all of it.
+func _softened() -> float:
+	var share := 1.0
+	for event: Dictionary in view.port.events:
+		if event.get("cue") == "block" and event.tick == view.port.snapshot.tick and event.observed_id == 0:
+			share = event.through / 100.0
+	return share * share
 
 
 ## From the opponent to the hero by the rules: the way, and how far in metres.

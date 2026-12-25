@@ -138,16 +138,16 @@ func _init() -> void:
 	_refused.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rows.add_child(_refused)
 	var first := UiStyle.hbox(rows, 8)
-	_wake = _button(first, "Wake", WORDS.wake, "Enter", "cta_brass", wake.emit)
+	_wake = _button(first, "Wake", WORDS.wake, &"wake", "cta_brass", wake.emit)
 	_inspect = _button(first, "Inspect", WORDS.inspect, "", "slab_stone", inspect)
-	_load = _button(UiStyle.hbox(rows, 8), "Load", WORDS.load, "F9", "slab_stone", load_record.emit)
+	_load = _button(UiStyle.hbox(rows, 8), "Load", WORDS.load, &"journey_load", "slab_stone", load_record.emit)
 
 	_bar.name = "Bar"
 	_bar.add_theme_stylebox_override("panel", Widgets.frame_box("popup_frame"))
 	add_child(_bar)
 	var row := UiStyle.hbox(_bar, 8)
-	_button(row, "Wake", WORDS.wake, "Enter", "cta_brass", wake.emit)
-	_back = _button(row, "Back", WORDS.back, "Esc", "slab_stone", _show_result)
+	_button(row, "Wake", WORDS.wake, &"wake", "cta_brass", wake.emit)
+	_back = _button(row, "Back", WORDS.back, &"ui_cancel", "slab_stone", _show_result)
 	add_child(card)
 
 
@@ -163,7 +163,7 @@ static func _row(parent: Control, caption: String, colour := UiStyle.PARCHMENT) 
 	return value
 
 
-static func _button(parent: Control, called: String, text: String, key: String, slab: String, pressed: Callable) -> Button:
+static func _button(parent: Control, called: String, text: String, key: Variant, slab: String, pressed: Callable) -> Button:
 	var button := Widgets.keycap_slab_button(text, key, slab, pressed, BUTTON)
 	button.name = called
 	button.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -341,13 +341,13 @@ static func waking_text(told: Dictionary) -> String:
 	return woke + paid + (WORDS.woke_without % place_text(told) if told.left else "")
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	var key := event as InputEventKey
-	if not visible or not key.pressed or key.echo or covered.is_valid() and covered.call():
-		return
-	if key.physical_keycode in [KEY_ENTER, KEY_KP_ENTER] and not _wake.disabled:
-		get_viewport().set_input_as_handled()
+func use(given: Array) -> bool:
+	if not visible or covered.is_valid() and covered.call():
+		return false
+	if &"wake" in given and not _wake.disabled:
 		wake.emit()
-	elif key.physical_keycode == KEY_ESCAPE and _bar.visible:
-		get_viewport().set_input_as_handled()
+	elif &"ui_cancel" in given and _bar.visible:
 		_show_result()
+	else:
+		return false
+	return true

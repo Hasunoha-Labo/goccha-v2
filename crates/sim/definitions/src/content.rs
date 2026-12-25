@@ -1,14 +1,17 @@
 //! The definitions a new game is made from, read together because they refer to each other.
+use crate::ability::{Abilities, Born, Effects, TRAVELLER};
 use crate::caravan::{Caravan, TradingHouse};
-use crate::chest::Chests;
+use crate::chest::{Chests, Contents};
 use crate::departure::{Departure, Good};
 use crate::dweller::Dwellers;
-use crate::enemy::{Enemies, Enemy};
-use crate::item::{Item, Items, Kind as ItemKind, Slot};
+use crate::enemy::{Enemies, Enemy, Layer};
+use crate::item::{BagCell, Item, Items, Kind as ItemKind, Slot};
 use crate::loot::Loot;
-use crate::material::{Material, Materials};
+use crate::material::{Grounds, Material, Materials, Properties, Substance, Substances};
+use crate::person::{People, Person};
 use crate::rescue::Rescue;
 use crate::resident::Resident;
+use crate::thing::Things;
 use crate::trade::{Prices, Shop};
 use crate::{Definition, Fault, Key, Record, Refusal, from_value, read};
 use serde::{Deserialize, Serialize};
@@ -16,10 +19,14 @@ use serde_json::Value;
 use std::{io, path::Path};
 
 pub const MATERIALS: &str = "content/materials/materials.json";
+pub const SUBSTANCES: &str = "content/materials/substances.json";
 pub const ITEMS: &str = "content/items/items.json";
 pub const ENEMIES: &str = "content/enemies/enemies.json";
+pub const PEOPLE: &str = "content/people/people.json";
+pub const ABILITIES: &str = "content/people/abilities.json";
 pub const DWELLERS: &str = "content/dungeons/dwellers.json";
 pub const CHESTS: &str = "content/dungeons/chests.json";
+pub const THINGS: &str = "content/things/things.json";
 pub const LOOT: &str = "content/loot/loot.json";
 pub const DEPARTURE: &str = "content/departure/departure.json";
 pub const SHOPKEEPER: &str = "content/residents/shopkeeper.json";
@@ -35,8 +42,11 @@ pub const RESCUE: &str = "content/rescue/rescue.json";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rules {
     materials: Materials,
+    substances: Substances,
     items: Items,
     enemies: Enemies,
+    people: People,
+    abilities: Abilities,
     loot: Loot,
     prices: Prices,
     caravan: Caravan,
@@ -51,6 +61,7 @@ pub struct Content {
     rules: Rules,
     dwellers: Dwellers,
     chests: Chests,
+    things: Things,
     departure: Departure,
     shopkeeper: Resident,
     shop: Shop,
@@ -86,10 +97,14 @@ impl Definition for Vec<Change> {}
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Material,
+    Substance,
     Item,
     Enemy,
+    Person,
+    Abilities,
     Dwellers,
     Chests,
+    Thing,
     Loot,
     Departure,
     Shopkeeper,
@@ -124,6 +139,7 @@ impl Content {
             rules: Rules::read(&text)?,
             dwellers: one(DWELLERS, &text)?,
             chests: one(CHESTS, &text)?,
+            things: one(THINGS, &text)?,
             departure: one(DEPARTURE, &text)?,
             shopkeeper: one(SHOPKEEPER, &text)?,
             shop: one(SHOP, &text)?,
@@ -156,10 +172,14 @@ impl Content {
     fn put(&mut self, change: &Change) -> Result<(), Fault> {
         match change.kind {
             Kind::Material => put_record(&mut self.rules.materials.records, change),
+            Kind::Substance => put_record(&mut self.rules.substances.records, change),
             Kind::Item => put_record(&mut self.rules.items.records, change),
             Kind::Enemy => put_record(&mut self.rules.enemies.records, change),
+            Kind::Person => put_record(&mut self.rules.people.records, change),
+            Kind::Abilities => put_only(&mut self.rules.abilities, change),
             Kind::Dwellers => put_only(&mut self.dwellers, change),
             Kind::Chests => put_only(&mut self.chests, change),
+            Kind::Thing => put_record(&mut self.things.records, change),
             Kind::Loot => put_only(&mut self.rules.loot, change),
             Kind::Departure => put_only(&mut self.departure, change),
             Kind::Shopkeeper => put_only(&mut self.shopkeeper, change),
@@ -175,6 +195,7 @@ impl Content {
         self.rules.check()?;
         self.dwellers.check().map_err(|f| f.in_file(DWELLERS))?;
         self.chests.check().map_err(|f| f.in_file(CHESTS))?;
+        self.things.check().map_err(|f| f.in_file(THINGS))?;
         self.departure.check().map_err(|f| f.in_file(DEPARTURE))?;
         self.shopkeeper.check().map_err(|f| f.in_file(SHOPKEEPER))?;
         self.shop.check().map_err(|f| f.in_file(SHOP))?;
@@ -184,14 +205,23 @@ impl Content {
     }
 
     fn references(&self) -> Result<(), Refusal> {
+        self.resident_body().map_err(|f| f.in_file(SHOPKEEPER))?;
         self.dweller_kinds().map_err(|f| f.in_file(DWELLERS))?;
         self.chest_goods().map_err(|f| f.in_file(CHESTS))?;
+        self.thing_materials().map_err(|f| f.in_file(THINGS))?;
         self.goods("goods", &self.departure.goods)
             .map_err(|f| f.in_file(DEPARTURE))?;
         self.goods("stock", &self.shop.stock)
             .and_then(|()| self.priced_stock())
             .map_err(|f| f.in_file(SHOP))?;
         self.house_supplies().map_err(|f| f.in_file(TRADING_HOUSE))
+    }
+
+    fn resident_body(&self) -> Result<(), Fault> {
+        let own = &self.shopkeeper.person;
+        let found = self.people().iter().any(|person| person.id == *own);
+        let unknown = || Fault::new("person", format!("no person has the id {own}"));
+        found.then_some(()).ok_or_else(unknown)
     }
 
     fn dweller_kinds(&self) -> Result<(), Fault> {
@@ -207,29 +237,47 @@ impl Content {
         Ok(())
     }
 
+    fn thing_materials(&self) -> Result<(), Fault> {
+        for (i, own) in self.things.records.iter().enumerate() {
+            if let Some(body) = &own.body {
+                self.defined(&body.material, || format!("records[{i}].body.material"))?;
+            }
+        }
+        Ok(())
+    }
+
     fn chest_goods(&self) -> Result<(), Fault> {
-        for (i, own) in self.chests.contents.gear.kinds.iter().enumerate() {
-            let at = |field: &str| format!("contents.gear.kinds[{i}].{field}");
+        let mut stocks = self.chests.stocks();
+        stocks.try_for_each(|(list, own)| self.stocked(&list, own))
+    }
+
+    fn stocked(&self, list: &str, contents: &Contents) -> Result<(), Fault> {
+        for (i, own) in contents.gear.kinds.iter().enumerate() {
+            let at = |field: &str| format!("{list}.gear.kinds[{i}].{field}");
             let item = self.item(&own.item, || at("item"))?;
-            if matches!(item.kind, ItemKind::Supply(_) | ItemKind::Resource(_)) {
+            if matches!(
+                item.kind,
+                ItemKind::Supply(_) | ItemKind::Resource(_) | ItemKind::Find(_)
+            ) {
                 let reason = format!("{} is made of no material", item.id);
                 return Err(Fault::new(at("item"), reason));
             }
             self.handed_out(&own.material, || at("material"))?;
-            let scarce = self.chests.contents.gear.scarce.from_tier;
+            let scarce = contents.gear.scarce.from_tier;
             if self.defined(&own.material, || at("material"))?.tier >= scarce {
                 let reason = format!("{} is scarce here", own.material);
                 return Err(Fault::new(at("material"), reason));
             }
         }
-        for (i, own) in self.chests.contents.supplies.kinds.iter().enumerate() {
-            let at = |field: &str| format!("contents.supplies.kinds[{i}].{field}");
+        for (i, own) in contents.supplies.kinds.iter().enumerate() {
+            let at = |field: &str| format!("{list}.supplies.kinds[{i}].{field}");
             let item = self.item(&own.item, || at("item"))?;
-            let ItemKind::Supply(supply) = item.kind else {
+            let ItemKind::Supply(_) = item.kind else {
                 return Err(Fault::new(at("item"), format!("{} is no supply", item.id)));
             };
-            if own.at_most > supply.stack_limit {
-                let reason = format!("a stack holds {}", supply.stack_limit.get());
+            let limit = self.bag_cell().stack(item);
+            if own.at_most.get() > limit {
+                let reason = format!("a stack holds {limit}");
                 return Err(Fault::new(at("at_most"), reason));
             }
         }
@@ -245,7 +293,7 @@ impl Content {
                     let durability = match item.kind {
                         ItemKind::Weapon(weapon) => weapon.durability_points,
                         ItemKind::Armor(armor) => armor.durability_points,
-                        ItemKind::Supply(_) | ItemKind::Resource(_) => {
+                        ItemKind::Supply(_) | ItemKind::Resource(_) | ItemKind::Find(_) => {
                             let reason = format!("{} is made of no material", item.id);
                             return Err(Fault::new(at("item"), reason));
                         }
@@ -293,6 +341,11 @@ impl Content {
         &self.chests
     }
 
+    /// What may stand in the world.
+    pub fn things(&self) -> &Things {
+        &self.things
+    }
+
     /// In the order that numbers the pieces.
     pub fn departure(&self) -> &[Good] {
         &self.departure.goods
@@ -323,8 +376,11 @@ impl Rules {
     pub fn read(text: impl Fn(&str) -> io::Result<String>) -> Result<Self, Refusal> {
         let rules = Self {
             materials: one(MATERIALS, &text)?,
+            substances: one(SUBSTANCES, &text)?,
             items: one(ITEMS, &text)?,
             enemies: one(ENEMIES, &text)?,
+            people: one(PEOPLE, &text)?,
+            abilities: one(ABILITIES, &text)?,
             loot: one(LOOT, &text)?,
             prices: one(PRICES, &text)?,
             caravan: one(CARAVAN, &text)?,
@@ -337,8 +393,11 @@ impl Rules {
 
     fn check(&self) -> Result<(), Refusal> {
         self.materials.check().map_err(|f| f.in_file(MATERIALS))?;
+        self.substances.check().map_err(|f| f.in_file(SUBSTANCES))?;
         self.items.check().map_err(|f| f.in_file(ITEMS))?;
         self.enemies.check().map_err(|f| f.in_file(ENEMIES))?;
+        self.people.check().map_err(|f| f.in_file(PEOPLE))?;
+        self.abilities.check().map_err(|f| f.in_file(ABILITIES))?;
         self.loot.check().map_err(|f| f.in_file(LOOT))?;
         self.prices.check().map_err(|f| f.in_file(PRICES))?;
         self.caravan.check().map_err(|f| f.in_file(CARAVAN))?;
@@ -347,10 +406,61 @@ impl Rules {
     }
 
     fn references(&self) -> Result<(), Refusal> {
+        self.one_of_each().map_err(|f| f.in_file(SUBSTANCES))?;
+        self.enemy_stuff().map_err(|f| f.in_file(ENEMIES))?;
+        self.people_stuff().map_err(|f| f.in_file(PEOPLE))?;
         self.enemy_gear().map_err(|f| f.in_file(ENEMIES))?;
         self.enemy_remains().map_err(|f| f.in_file(ENEMIES))?;
+        self.no_enemy_either().map_err(|f| f.in_file(PEOPLE))?;
+        self.everybody_able().map_err(|f| f.in_file(ABILITIES))?;
         self.loot_materials().map_err(|f| f.in_file(LOOT))?;
         self.worths().map_err(|f| f.in_file(PRICES))
+    }
+
+    /// No id is of two substances, and every ground is of one.
+    fn one_of_each(&self) -> Result<(), Fault> {
+        for (i, own) in self.substances().iter().enumerate() {
+            if self.materials().iter().any(|m| m.id == own.id) {
+                let reason = format!("{} is a material", own.id);
+                return Err(Fault::new(format!("records[{i}].id"), reason));
+            }
+        }
+        for (ground, id) in self.grounds().by_name() {
+            if self.properties(id.as_str()).is_none() {
+                let reason = format!("no substance or material has the id {id}");
+                return Err(Fault::new(format!("grounds.{ground}"), reason));
+            }
+        }
+        Ok(())
+    }
+
+    fn enemy_stuff(&self) -> Result<(), Fault> {
+        for (i, enemy) in self.enemies().iter().enumerate() {
+            self.known(&format!("records[{i}]"), &enemy.layers, &enemy.attack.of)?;
+        }
+        Ok(())
+    }
+
+    fn people_stuff(&self) -> Result<(), Fault> {
+        for (i, person) in self.people().iter().enumerate() {
+            self.known(&format!("records[{i}]"), &person.layers, &person.attack.of)?;
+        }
+        Ok(())
+    }
+
+    /// What a body is made of and what it strikes with.
+    fn known(&self, at: &str, layers: &[Layer], strikes: &Key) -> Result<(), Fault> {
+        let known = |id: &Key, at: String| match self.properties(id.as_str()) {
+            Some(_) => Ok(()),
+            None => {
+                let reason = format!("no material or substance has the id {id}");
+                Err(Fault::new(at, reason))
+            }
+        };
+        for (n, layer) in layers.iter().enumerate() {
+            known(&layer.of, format!("{at}.layers[{n}].of"))?;
+        }
+        known(strikes, format!("{at}.attack.of"))
     }
 
     fn enemy_gear(&self) -> Result<(), Fault> {
@@ -378,16 +488,45 @@ impl Rules {
             };
             let at = |field: &str| format!("records[{i}].remains.{field}");
             let item = self.item(&remains.item, || at("item"))?;
-            let ItemKind::Resource(resource) = item.kind else {
+            let ItemKind::Resource(_) = item.kind else {
                 return Err(Fault::new(
                     at("item"),
                     format!("{} is no resource", item.id),
                 ));
             };
-            let (most, limit) = (remains.most_count.get(), resource.stack_limit.get());
+            let (most, limit) = (remains.most_count.get(), self.bag_cell().stack(item));
             if most > limit {
                 let reason = format!("{most} is more than a stack of {} holds, {limit}", item.id);
                 return Err(Fault::new(at("most_count"), reason));
+            }
+        }
+        Ok(())
+    }
+
+    /// One id never means a person here and an enemy there.
+    fn no_enemy_either(&self) -> Result<(), Fault> {
+        for (i, person) in self.people().iter().enumerate() {
+            if self.enemies().iter().any(|enemy| enemy.id == person.id) {
+                let reason = format!("{} is an enemy", person.id);
+                return Err(Fault::new(format!("records[{i}].id"), reason));
+            }
+        }
+        Ok(())
+    }
+
+    /// Everybody is born able to do something, and nobody else is named.
+    fn everybody_able(&self) -> Result<(), Fault> {
+        let people = || self.people().iter().map(|person| person.id.as_str());
+        let mut all = people().chain([TRAVELLER]);
+        let born = &self.abilities.records;
+        if let Some(id) = all.find(|id| !born.iter().any(|own| own.id.as_str() == *id)) {
+            return Err(Fault::new("records", format!("{id} is missing")));
+        }
+        for (i, own) in born.iter().enumerate() {
+            let id = own.id.as_str();
+            if id != TRAVELLER && !people().any(|other| other == id) {
+                let reason = format!("no person has the id {id}");
+                return Err(Fault::new(format!("records[{i}].id"), reason));
             }
         }
         Ok(())
@@ -416,36 +555,33 @@ impl Rules {
         for (i, own) in self.prices.items.iter().enumerate() {
             self.item(&own.item, || format!("items[{i}].item"))?;
         }
-        for (i, own) in self.prices.materials.iter().enumerate() {
-            self.defined(&own.material, || format!("materials[{i}].material"))?;
-        }
-        for (i, own) in self.prices.finds.iter().enumerate() {
-            if self.items().iter().any(|item| item.id == own.find) {
-                let reason = format!("{} is an item and priced under items", own.find);
-                return Err(Fault::new(format!("finds[{i}].find"), reason));
-            }
+        let measure = &self.prices.measure;
+        self.defined(&measure.material, || "measure.material".into())?;
+        if !self.enemies().iter().any(|e| e.id == measure.enemy) {
+            let reason = format!("no enemy has the id {}", measure.enemy);
+            return Err(Fault::new("measure.enemy", reason));
         }
         Ok(())
     }
 
     /// The files say of every item what it is worth, or that no shop deals in it, and of every
-    /// material in circulation what it makes of that.
+    /// tier in circulation what being so rare makes of that.
     fn all_priced(&self) -> Result<(), Fault> {
-        let Prices {
-            items, materials, ..
-        } = &self.prices;
+        let Prices { items, tiers, .. } = &self.prices;
         let listed = |item: &&Item| items.iter().any(|own| own.item == item.id);
         if let Some(Item { id, .. }) = self.items().iter().find(|item| !listed(item)) {
             let reason = format!("{id} is missing: give its worth, or null if no shop deals in it");
             return Err(Fault::new("items", reason));
         }
         let circulating = |m: &&Material| m.tier <= self.loot.circulating_tier;
-        let listed = |m: &Material| materials.iter().any(|own| own.material == m.id);
+        let listed = |m: &Material| tiers.iter().any(|own| own.tier == m.tier);
         let mut circulating = self.materials().iter().filter(circulating);
-        if let Some(Material { id, .. }) = circulating.find(|m| !listed(m)) {
-            let reason =
-                format!("{id} is missing: it is in circulation, so give what gear of it is worth");
-            return Err(Fault::new("materials", reason));
+        if let Some(Material { id, tier, .. }) = circulating.find(|m| !listed(m)) {
+            let tier = tier.get();
+            let reason = format!(
+                "{tier} is missing: {id} is in circulation, so give what being so rare is worth"
+            );
+            return Err(Fault::new("tiers", reason));
         }
         Ok(())
     }
@@ -490,12 +626,53 @@ impl Rules {
         &self.materials.records
     }
 
+    pub fn grounds(&self) -> &Grounds {
+        &self.substances.grounds
+    }
+
+    /// What nothing carried is made of, in the order of the file, which means nothing.
+    pub fn substances(&self) -> &[Substance] {
+        &self.substances.records
+    }
+
+    /// Of the material or the substance with this id.
+    pub fn properties(&self, id: &str) -> Option<&Properties> {
+        let mut materials = self
+            .materials()
+            .iter()
+            .map(|m| (&m.id, &m.properties_percent));
+        let substances = self.substances().iter();
+        let mut substances = substances.map(|s| (&s.id, &s.properties_percent));
+        let is = |(own, _): &(&Key, &Properties)| own.as_str() == id;
+        let found = materials.find(is).or_else(|| substances.find(is));
+        found.map(|(_, properties)| properties)
+    }
+
     pub fn items(&self) -> &[Item] {
         &self.items.records
     }
 
+    pub fn bag_cell(&self) -> &BagCell {
+        &self.items.bag_cell
+    }
+
     pub fn enemies(&self) -> &[Enemy] {
         &self.enemies.records
+    }
+
+    pub fn people(&self) -> &[Person] {
+        &self.people.records
+    }
+
+    /// What a point of an ability is worth to whoever has it.
+    pub fn ability_effects(&self) -> &Effects {
+        &self.abilities.effects
+    }
+
+    /// What a person, or [`TRAVELLER`], is born able to do.
+    pub fn born(&self, id: &str) -> Option<&Born> {
+        let mut records = self.abilities.records.iter();
+        records.find(|own| own.id.as_str() == id)
     }
 
     pub fn loot(&self) -> &Loot {
@@ -515,13 +692,19 @@ impl Rules {
     }
 
     /// What a save names these definitions by: the typed values and nothing of how the files
-    /// spell them, records sorted because their order means nothing. The dwellers, chests, loot,
-    /// the departure, the shopkeeper, what the shop opens with and what the trading house has only
+    /// spell them, records sorted because their order means nothing. The dwellers, chests, things,
+    /// loot, the departure, the shopkeeper, what the shop opens with and what the trading house has only
     /// start a journey, which then carries what came of them.
     pub fn text(&self) -> String {
-        let enemies = sorted(self.enemies());
+        let able = (self.ability_effects(), sorted(&self.abilities.records));
+        let bodies = (
+            sorted(self.substances()),
+            sorted(self.enemies()),
+            sorted(self.people()),
+            able,
+        );
         let prices = (self.prices.named(), &self.caravan);
-        let named = (self.pieces(), enemies, prices, &self.rescue);
+        let named = (self.pieces(), self.grounds(), bodies, prices, &self.rescue);
         serde_json::to_string(&named).expect("plain data")
     }
 
@@ -530,8 +713,12 @@ impl Rules {
         serde_json::to_string(&self.pieces()).expect("plain data")
     }
 
-    fn pieces(&self) -> (Vec<&Material>, Vec<&Item>) {
-        (sorted(self.materials()), sorted(self.items()))
+    fn pieces(&self) -> (Vec<&Material>, &BagCell, Vec<&Item>) {
+        (
+            sorted(self.materials()),
+            self.bag_cell(),
+            sorted(self.items()),
+        )
     }
 }
 

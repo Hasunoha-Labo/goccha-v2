@@ -1,5 +1,5 @@
 //! Creatures that fight the traveller, each with everything that is its own.
-use crate::item::{AnyPoints, Count, Points, Ticks, Units};
+use crate::item::{Count, Form, Points, Ticks, Units};
 use crate::{Bounded, Definition, Fault, Key, Name, Record, Version, unique};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 pub struct Enemies {
     #[serde(rename = "$schema")]
     pub schema: Link,
-    pub version: Version<4>,
+    pub version: Version<6>,
     pub records: Vec<Enemy>,
 }
 
@@ -31,8 +31,12 @@ pub struct Enemy {
     pub id: Key,
     pub name: Name,
     pub body: Body,
+    /// `null` for a body that points at once where it goes.
+    pub turning: Option<Turning>,
     pub hp_points: Points,
-    pub innate_protection_points: AnyPoints,
+    /// What a blow has to go through, from the outside in, and what it wears lies over all of it. The
+    /// last one is the body itself. At least one.
+    pub layers: Vec<Layer>,
     /// `null` for a body that wears nothing.
     pub gear: Option<Gear>,
     /// `null` for a body that is of no use to anyone.
@@ -46,6 +50,9 @@ pub struct Enemy {
 /// Half the width of the traveller, whom every way through the land and the floors has room for.
 pub const TRAVELLER_RADIUS_UNITS: u32 = 328;
 
+/// Sixteen metres, longer than anything alive that stands on one place of the land.
+pub const MOST_LONGEST_UNITS: u32 = 16 * 1024;
+
 /// How large it is, asked for three things apart. A flyer may be small to a blow and still need
 /// room for its wings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,8 +65,33 @@ pub struct Body {
     /// Half the width a blow finds. A weapon's reach is given for a body of 328, and is longer or
     /// shorter by the difference. At most a tile, for a blow asks whether the middle is in sight.
     pub struck_radius_units: Bounded<1, 1024>,
-    /// Whether it and the traveller stand in each other's way. If not, they pass through.
-    pub stops_traveller: bool,
+    /// The longest side of the body as it is drawn. From how far off it is noticed follows from
+    /// this and from nothing else. A client test holds it to the drawn body.
+    pub longest_units: Bounded<1, MOST_LONGEST_UNITS>,
+    /// Whether it and other solid bodies stand in each other's way. If not, they pass through.
+    pub solid: bool,
+}
+
+/// How a body comes round to another way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Turning {
+    /// How fast it turns at most.
+    pub degrees_per_second: Bounded<45, 6000>,
+    /// How fast it takes that up and gives it back.
+    pub degrees_per_second_squared: Bounded<90, 60_000>,
+}
+
+/// One of the things a body is made of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Layer {
+    /// The id of a material or of a substance.
+    pub of: Key,
+    /// How deep a blow has to go in it: the thickness of a shell.
+    pub depth_hundredths_mm: Bounded<1, 1_000_000>,
 }
 
 /// What it wears. Loot may draw another material by the place it lives in.
@@ -84,11 +116,15 @@ pub struct Remains {
     pub most_count: Count,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Attack {
+    /// All the force of the blow, of whatever it is made.
     pub power_points: Points,
+    pub form: Form,
+    /// The id of the material or substance that strikes.
+    pub of: Key,
     pub reach_units: Units,
     pub windup_ticks: Ticks,
     pub recovery_ticks: Ticks,
@@ -99,8 +135,13 @@ pub struct Attack {
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Pursuit {
-    /// How near its post an intruder is noticed.
+    /// How near anyone has to come for it to see them. Everything placed near its post, and every
+    /// arrival, is kept this far away.
     pub sight_units: Units,
+    /// How far from home it goes for anyone.
+    pub territory_units: Units,
+    /// How far off it hears what an ordinary ear hears at 1000. 0 for one without ears.
+    pub hearing_permille: Bounded<0, 10_000>,
     /// Of the walking speed.
     pub speed_permille: Bounded<1, 1000>,
 }
@@ -166,6 +207,9 @@ impl Enemy {
                 format!("{small} is more than {than}, {large}"),
             )),
         };
+        if self.layers.is_empty() {
+            return Err(Fault::new(format!("{at}.layers"), "a body of nothing"));
+        }
         if self.id.as_str() == "player" {
             return Err(Fault::new(format!("{at}.id"), "player is the traveller"));
         }
@@ -182,7 +226,7 @@ impl Enemy {
         // Held off at arm's length, it would never strike. The rest is what whole units may leave
         // between two bodies that touch.
         let held = self.body.walk_radius_units.get() + TRAVELLER_RADIUS_UNITS + 4;
-        if self.body.stops_traveller && reach.get() < held {
+        if self.body.solid && reach.get() < held {
             return Err(Fault::new(
                 format!("{at}.attack.reach_units"),
                 format!(

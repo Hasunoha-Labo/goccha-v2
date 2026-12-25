@@ -102,7 +102,7 @@ fn one_search_suffices_on_the_frontier() {
 fn south_fence_stops_the_body_but_preserves_tangential_motion() {
     let mut contacts = 0;
     for x in [0, 3] {
-        let mut w = World::new(frontier(), SEED);
+        let mut w = World::new(frontier(), SEED).at_once();
         let intent = MoveIntent::new(x, if x == 0 { 1000 } else { 999 });
         w.apply(Command::SetMove(intent)).unwrap();
         w.advance(TICK_MICROS);

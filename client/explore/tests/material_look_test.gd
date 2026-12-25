@@ -13,6 +13,8 @@ const UiStyle := preload("res://explore/ui/ui_style.gd")
 const METALS: Array[String] = ["silver", "bronze"]
 const SWORD := "未鑑定の剣"
 const ARMOUR := "未鑑定の鱗鎧"
+## A step off what lies under the character, still within their reach.
+const ASIDE := Vector2(-0.6, 0.0)
 const GOODS := """{"$schema": "../schemas/departure.schema.json", "version": 1, "goods": [
 	{"gear": {"item": "sword", "material": "%s", "worn_points": 0, "labelled": false}},
 	{"gear": {"item": "scale_armor", "material": "%s", "worn_points": 0, "labelled": false}},
@@ -143,6 +145,11 @@ func _through_every_place() -> String:
 		for id: int in [_sword, _armour]:
 			drive.view.port.bag_action(id, BagContract.DROP)
 			await _settle()
+		# How things lie comes from the very spot, so whether the one who stands on them hides them
+		# is chance. A step forward leaves them between the character and the camera.
+		failure = drive.walk_to(drive.here() + ASIDE, func() -> String: return "")
+		await _settle()
+	if failure == "":
 		failure = await _on_the_ground("known")
 	return failure
 
@@ -150,13 +157,10 @@ func _through_every_place() -> String:
 ## In sight, in the menu over the pile it lies in, on its card and in the window over what lies around.
 func _on_the_ground(known: String) -> String:
 	await _keep(known + " on the ground")
-	var at := _pixel(_sword)
-	if not at.is_finite():
-		return "the %s sword is not on screen" % known
 	for id: int in [_sword, _armour]:
 		var named := "%s %s" % [known, "sword" if id == _sword else "armour"]
-		drive.click(MOUSE_BUTTON_RIGHT, at)
-		await _step()
+		if not await _open_the_pile():
+			return "the pile is not on screen for the %s" % named
 		var written := _written(_person(id).name)
 		var opened := await _choose(_person(id).name)
 		await _keep(named + " in the world's menu")
@@ -168,14 +172,21 @@ func _on_the_ground(known: String) -> String:
 			return "%s is listed in %s, not in %s" % [named, written, ink]
 		await _keep(named + " on the world's card")
 		drive.tap(KEY_ESCAPE)
-	drive.click(MOUSE_BUTTON_RIGHT, at)
-	await _step()
-	if not await _choose("周囲の品を見る"):
+	if not await _open_the_pile() or not await _choose("周囲の品を見る"):
 		return "no window over the ground"
 	for id: int in [_sword, _armour]:
 		await _over_a_cell(drive.view.loot._hits.get_node("Loot%d" % id), "%s %s in the window" % [known, "sword" if id == _sword else "armour"])
 	drive.tap(KEY_ESCAPE)
 	return await _gathered()
+
+
+## In front of the pile, whose menu names all that lies in it.
+func _open_the_pile() -> bool:
+	var at := _pixel(_sword)
+	if at.is_finite():
+		drive.click(MOUSE_BUTTON_RIGHT, at)
+		await _step()
+	return at.is_finite()
 
 
 func _gathered() -> String:

@@ -5,11 +5,11 @@ extends Control
 
 const UiStyle := preload("res://explore/ui/ui_style.gd")
 const Wave2Widgets := preload("res://explore/ui/wave2_widgets.gd")
+const Actions := preload("res://explore/ui/actions.gd")
 const EDGE_MARGIN := 8.0
 
-## メニューがキーを受け取った。受け取ったキーはほかへ届かない。
-signal keyed
-
+## メニューの下へ通すキー（press_order.gd）。
+var passing: Array = Actions.BESIDE
 var _main_panel: PanelContainer
 var _main_box: VBoxContainer
 var _sub_panel: PanelContainer
@@ -48,7 +48,8 @@ func close() -> void:
 	_hotkeys.clear()
 
 
-## entries の各要素は label・callback（無ければ注記）・disabled・hint（キーの刻印）・hotkey・color・icon。
+## entries の各要素は label・callback（無ければ注記）・disabled・hint（キーの刻印）・hotkey（受け取る動作の名。刻印も
+## そのキーになる）・color・icon。
 ## kind が submenu の要素は entries に子の要素を持つ。子の hotkey もメニューが開いている間ずっと効く。
 func open(screen_pos: Vector2, title: String, subtitle: String, entries: Array, header_icon: Texture2D = null,
 		title_ink := UiStyle.WHEAT) -> void:
@@ -109,7 +110,8 @@ func _make_entry_button(entry: Dictionary) -> Button:
 	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	btn.custom_minimum_size = Vector2(204, 30)
 	btn.text = str(entry.get("label", ""))
-	var hint_text: String = str(entry.get("hint", ""))
+	var hint: Variant = entry.get("hotkey", entry.get("hint", ""))
+	var hint_text := Wave2Widgets.KeyNames.text(hint)
 	var color: Color = entry.get("color", UiStyle.PARCHMENT)
 	var hint_width := 28.0
 	var is_submenu: bool = entry.get("kind", "item") == "submenu"
@@ -122,7 +124,7 @@ func _make_entry_button(entry: Dictionary) -> Button:
 		chev.offset_bottom = 8
 		btn.add_child(chev)
 	elif hint_text != "":
-		var cap := Wave2Widgets.key_mark(hint_text, color)
+		var cap := Wave2Widgets.key_mark(hint, color)
 		cap.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
 		hint_width = maxf(hint_width, cap.get_combined_minimum_size().x)
 		cap.offset_left = -hint_width - 6
@@ -173,8 +175,8 @@ func _make_entry_button(entry: Dictionary) -> Button:
 
 
 func _bind_hotkey(entry: Dictionary) -> void:
-	var hotkey: int = entry.get("hotkey", 0)
-	if hotkey != 0 and not entry.get("disabled", false):
+	var hotkey: StringName = entry.get("hotkey", &"")
+	if hotkey != &"" and not entry.get("disabled", false):
 		_hotkeys[hotkey] = entry.callback
 
 
@@ -228,20 +230,21 @@ func holds(point: Vector2) -> bool:
 	return panel_rect().has_point(point) or (_sub_panel.visible and _sub_panel.get_global_rect().has_point(point))
 
 
-func _input(event: InputEvent) -> void:
+func keeps_keys() -> bool:
+	return visible
+
+
+func use(given: Array) -> bool:
 	if not visible:
-		return
-	var ke := event as InputEventKey
-	if ke == null or not ke.pressed or ke.echo or ke.ctrl_pressed or ke.alt_pressed or ke.meta_pressed:
-		return
-	if ke.physical_keycode == KEY_ESCAPE:
+		return false
+	if &"ui_cancel" in given:
 		close()
-		get_viewport().set_input_as_handled()
-		keyed.emit()
-	elif _hotkeys.has(ke.physical_keycode):
-		_choose(_hotkeys[ke.physical_keycode])
-		get_viewport().set_input_as_handled()
-		keyed.emit()
+		return true
+	for hotkey: StringName in _hotkeys:
+		if hotkey in given:
+			_choose(_hotkeys[hotkey])
+			return true
+	return false
 
 
 func _gui_input(event: InputEvent) -> void:

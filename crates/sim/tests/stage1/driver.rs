@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use goccha_sim::explore::{
     Cell, Command, EntityId, EntityKind, Event, Feature, Ground, LandView, Observation, Rejected,
-    SurfaceTuning, TICK_MICROS, TICKS_PER_SECOND, World,
+    SiteRole, SurfaceTuning, TICK_MICROS, TICKS_PER_SECOND, World,
 };
 
 type Land = BTreeMap<Cell, LandView>;
@@ -49,7 +49,7 @@ fn destination(o: &Observation, land: &Land, tried: &BTreeSet<Cell>) -> Option<C
             {
                 return Some(c);
             }
-            let road = matches!(tile.ground, Ground::Road | Ground::Dirt);
+            let road = tile.ground.is_road() || tile.ground == Ground::Dirt;
             let edge = neighbours(c).iter().any(|n| !land.contains_key(n));
             let distance = o
                 .entities
@@ -103,6 +103,7 @@ fn in_detail(land: &Land, eye: Cell, target: Cell, detail2: i64) -> bool {
 fn merge(
     land: &mut Land,
     seen_landmarks: &mut BTreeSet<EntityId>,
+    roles: &mut BTreeMap<EntityId, SiteRole>,
     delta: Vec<LandView>,
     o: &Observation,
     detail2: i64,
@@ -149,16 +150,16 @@ fn merge(
     }
     for e in &o.entities {
         assert_eq!(e.cell, e.position.cell());
-        if e.detail.is_some() {
-            assert!(
-                e.visible && in_detail(land, eye, e.cell, detail2),
-                "leaked detail {e:?}"
-            );
+        // A role is told by a close look, or by what stands there and is like nothing else, and
+        // stays as told whatever comes after.
+        let looks = matches!(e.detail, Some(SiteRole::Camp | SiteRole::Cairn));
+        if e.visible && (looks || in_detail(land, eye, e.cell, detail2)) {
+            roles.extend(e.detail.map(|role| (e.id, role)));
         }
+        assert_eq!(e.detail, roles.get(&e.id).copied(), "leaked or lost {e:?}");
         match e.kind {
             EntityKind::Site => {
                 assert_eq!(e.visible, land[&e.cell].visible);
-                assert_eq!(e.visible, e.detail.is_some());
             }
             EntityKind::Landmark => {
                 let l = land.get(&e.cell).expect("landmark on unperceived land");
@@ -176,14 +177,20 @@ fn merge(
                     assert!(e.last_seen_tick < o.tick);
                 }
             }
+            EntityKind::Stair => panic!("a stair on the surface {e:?}"),
             EntityKind::DungeonEntrance => {
                 let l = land.get(&e.cell).expect("entrance on unperceived land");
-                assert_eq!(l.tile.feature, Some(Feature::Entrance));
+                // A shaft is the back way into one.
+                let ways = [Some(Feature::Entrance), Some(Feature::Shaft)];
+                assert!(ways.contains(&l.tile.feature), "{e:?} on {:?}", l.tile);
                 assert_eq!(e.visible, l.visible);
                 if e.visible {
+                    // From further off the land between is not known here, so only the distance
+                    // can be checked.
+                    let d2 = eye.distance_squared(e.cell);
                     assert!(
-                        in_detail(land, eye, e.cell, detail2),
-                        "entrance beyond detail sight {e:?}"
+                        d2 <= far2 && (d2 > detail2 || in_detail(land, eye, e.cell, detail2)),
+                        "entrance beyond sight {e:?}"
                     );
                     assert_eq!(e.last_seen_tick, o.tick);
                 }
@@ -228,7 +235,9 @@ pub fn play(make: impl Fn() -> World, tuning: SurfaceTuning) -> Walk {
     let mut town_start = false;
     let mut noticed = BTreeSet::new();
     let mut seen_landmarks = BTreeSet::new();
+    let mut roles = BTreeMap::new();
     let mut discovered = BTreeSet::new();
+    let mut approached = BTreeSet::new();
     let mut walked = false;
     // A bounded search, allowing for detours. This is not a shortest-path test.
     let limit = TICKS_PER_SECOND * u64::from(tuning.max_spacing_seconds);
@@ -240,6 +249,7 @@ pub fn play(make: impl Fn() -> World, tuning: SurfaceTuning) -> Walk {
         merge(
             &mut result.land,
             &mut seen_landmarks,
+            &mut roles,
             delta,
             &o,
             detail2,
@@ -254,7 +264,7 @@ pub fn play(make: impl Fn() -> World, tuning: SurfaceTuning) -> Walk {
         if tick == 0 {
             // Until towns have boundaries, use a road by a house as the
             // outskirts and walking beyond the initial detail radius as departure.
-            town_start = result.land[&start].tile.ground == Ground::Road
+            town_start = result.land[&start].tile.ground.is_road()
                 && result
                     .land
                     .values()
@@ -298,12 +308,12 @@ pub fn play(make: impl Fn() -> World, tuning: SurfaceTuning) -> Walk {
         {
             if noticed.insert(e.id) {
                 assert!(e.visible, "first disclosed as memory");
-                if here != start {
-                    discovered.insert(e.id);
-                    result.discovered = true;
-                    new_goal = true;
-                }
+                discovered.insert(e.id);
+                result.discovered = true;
             }
+            // Only from here is the land around it known.
+            let close = here.distance_squared(e.cell) <= detail2;
+            new_goal |= close && approached.insert(e.id);
         }
         if o.player.destination.is_none() || new_goal {
             // A missing departure cue must fail even if an entrance is nearby.
@@ -328,6 +338,7 @@ pub fn play(make: impl Fn() -> World, tuning: SurfaceTuning) -> Walk {
             merge(
                 &mut result.land,
                 &mut seen_landmarks,
+                &mut roles,
                 delta,
                 &after,
                 detail2,

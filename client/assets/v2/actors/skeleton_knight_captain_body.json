@@ -1,0 +1,278 @@
+{
+  "schema": 1,
+  "asset_id": "skeleton_knight_captain",
+  "glb_file": "skeleton_knight_captain_body.glb",
+  "drawn_by": "tools/art/creatures/skeletons.py",
+  "axes": "godot: +x the side of hand_r, +y up, +z ahead",
+  "skeleton": "actor_player_wanderer_anim",
+  "leg": 1.5,
+  "bones": {
+    "pelvis": {
+      "parent": null,
+      "godot_head_m": [
+        0.0,
+        0.28125,
+        0.0
+      ]
+    },
+    "chest": {
+      "parent": "pelvis",
+      "godot_head_m": [
+        0.0,
+        0.42625,
+        0.0
+      ]
+    },
+    "head": {
+      "parent": "chest",
+      "godot_head_m": [
+        0.0,
+        0.64328,
+        0.03437
+      ]
+    },
+    "arm_l_up": {
+      "parent": "chest",
+      "godot_head_m": [
+        -0.17188,
+        0.56219,
+        0.0
+      ]
+    },
+    "arm_l_lo": {
+      "parent": "arm_l_up",
+      "godot_head_m": [
+        -0.17188,
+        0.39453,
+        0.00906
+      ]
+    },
+    "hand_l": {
+      "parent": "arm_l_lo",
+      "godot_head_m": [
+        -0.17188,
+        0.27219,
+        0.04078
+      ]
+    },
+    "arm_r_up": {
+      "parent": "chest",
+      "godot_head_m": [
+        0.17188,
+        0.56219,
+        0.0
+      ]
+    },
+    "arm_r_lo": {
+      "parent": "arm_r_up",
+      "godot_head_m": [
+        0.26313,
+        0.39453,
+        0.00906
+      ]
+    },
+    "hand_r": {
+      "parent": "arm_r_lo",
+      "godot_head_m": [
+        0.17188,
+        0.27219,
+        0.04078
+      ]
+    },
+    "leg_l": {
+      "parent": "pelvis",
+      "godot_head_m": [
+        -0.0625,
+        0.27187,
+        0.0
+      ]
+    },
+    "shin_l": {
+      "parent": "leg_l",
+      "godot_head_m": [
+        -0.0625,
+        0.16406,
+        0.00703
+      ]
+    },
+    "foot_l": {
+      "parent": "shin_l",
+      "godot_head_m": [
+        -0.0625,
+        0.04687,
+        0.0
+      ]
+    },
+    "leg_r": {
+      "parent": "pelvis",
+      "godot_head_m": [
+        0.0625,
+        0.27187,
+        0.0
+      ]
+    },
+    "shin_r": {
+      "parent": "leg_r",
+      "godot_head_m": [
+        0.0625,
+        0.16406,
+        0.00703
+      ]
+    },
+    "foot_r": {
+      "parent": "shin_r",
+      "godot_head_m": [
+        0.0625,
+        0.04687,
+        0.0
+      ]
+    },
+    "cape_0": {
+      "parent": "chest",
+      "godot_head_m": [
+        0.0,
+        0.57578,
+        -0.09375
+      ]
+    },
+    "cape_1": {
+      "parent": "cape_0",
+      "godot_head_m": [
+        0.0,
+        0.33562,
+        -0.125
+      ]
+    },
+    "ko_eyes": {
+      "parent": "head",
+      "godot_head_m": [
+        0.0,
+        0.82812,
+        0.0625
+      ]
+    }
+  },
+  "poses": {
+    "ready": [
+      "Idle_Ready",
+      0.2,
+      {
+        "arm_l_up": [
+          -15.0,
+          25.0
+        ],
+        "arm_l_lo": [
+          -50.0,
+          65.0
+        ],
+        "arm_r_lo": [
+          -40.0,
+          0.0
+        ]
+      }
+    ],
+    "runs": [
+      "Run_Forward",
+      0.1,
+      {
+        "arm_l_up": [
+          -15.0,
+          25.0
+        ],
+        "arm_l_lo": [
+          -50.0,
+          65.0
+        ],
+        "arm_r_lo": [
+          -40.0,
+          0.0
+        ]
+      }
+    ],
+    "strikes": [
+      "Attack_Slash",
+      0.45,
+      {
+        "arm_l_up": [
+          -15.0,
+          25.0
+        ],
+        "arm_l_lo": [
+          -50.0,
+          65.0
+        ]
+      }
+    ]
+  },
+  "gear": [
+    {
+      "model": "sword",
+      "bone": "hand_r",
+      "material": "iron",
+      "turn": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "only": [],
+      "godot_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "grip": [
+        0.0,
+        0.09375,
+        0.0
+      ]
+    },
+    {
+      "model": "kite_shield",
+      "bone": "arm_l_lo",
+      "material": "wood",
+      "turn": [
+        90.0,
+        90.0,
+        0.0
+      ],
+      "only": [],
+      "godot_position": [
+        -0.075,
+        -0.0625,
+        -0.28125
+      ]
+    },
+    {
+      "model": "crested_sallet",
+      "bone": "head",
+      "material": "iron",
+      "turn": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "only": [],
+      "godot_position": [
+        0.0,
+        0.07547,
+        -0.00312
+      ]
+    },
+    {
+      "model": "torn_cape",
+      "bone": "cape_0",
+      "material": "cloth",
+      "turn": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "only": [],
+      "godot_position": [
+        0.0,
+        -0.41953,
+        0.0
+      ]
+    }
+  ]
+}

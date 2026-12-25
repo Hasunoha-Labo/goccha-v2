@@ -10,6 +10,7 @@ const CharacterParts := preload("res://actor/character_parts.gd")
 const BrokenLook := preload("res://explore/broken_look.gd")
 const ItemLook := preload("res://explore/item_look.gd")
 const SkinContract := preload("res://actor/skin_contract.gd")
+const PosedBody := preload("res://actor/tests/posed_body.gd")
 const META_PATH := "res://assets/v1/actors/actor_player_wanderer_motion_meta.json"
 const DT := 1.0 / 60.0
 const VOXEL := 1.0 / 32.0
@@ -106,22 +107,28 @@ func _bare_look_rebuilds_the_baked_body_colour_by_colour() -> String:
 
 
 ## Posed in the middle of a run, the bare look's vertices land where the baked body's do: the
-## per-vertex weights follow the bake's rules. Compared as the bounds of each colour.
+## per-vertex weights follow the bake's rules. Compared as the bounds of each colour. The game
+## bends the elbow by a rule of its own (elbow_test.gd), so here it is the bake's; and it stands
+## the head higher, so here the head and the top of the neck are put back.
 func _bare_look_bends_like_the_baked_body() -> String:
 	var figure := _figure({"hand": "", "body": ""})
+	PosedBody.bend_for(figure, 0.0)
+	figure.body()._lift_head(-1.0)
 	var skeleton: Skeleton3D = figure.skeleton()
 	for i in 20:
 		figure.place(Vector3(0, 0, (i + 1) * 0.1), 0.0)
 		figure.advance(DT)
 	var baked := _baked(figure)
 	var drawn: MeshInstance3D = figure.body_mesh()
+	var doc := WornBody.data()
+	var neck_top: float = figure.body()._contract.fitted_height(doc.neck_plug.max[2]) * VOXEL
 	var theirs := {}
 	for surface in baked.mesh.get_surface_count():
 		theirs[baked.mesh.surface_get_material(surface).resource_name.trim_prefix("vox_")] = _posed_box(baked, skeleton, surface)
 	var compared := 0
 	for surface in drawn.mesh.get_surface_count():
 		var colour := (drawn.mesh as ArrayMesh).surface_get_name(surface).get_slice("/", 1)
-		var mine := _posed_box(drawn, skeleton, surface)
+		var mine := _posed_box(drawn, skeleton, surface, neck_top, doc.neck_rise * VOXEL)
 		var other: AABB = theirs[colour]
 		if mine.position.distance_to(other.position) > 2.0 * BEVEL or mine.end.distance_to(other.end) > 2.0 * BEVEL:
 			return _done(figure, "running, %s spans %s, baked %s" % [colour, mine, other])
@@ -382,8 +389,9 @@ static func _surface_box(mesh: Mesh, surface: int) -> AABB:
 	return box
 
 
-## CPU skinning of one surface in the skeleton's current pose, in skeleton space.
-static func _posed_box(part: MeshInstance3D, skeleton: Skeleton3D, surface: int) -> AABB:
+## CPU skinning of one surface in the skeleton's current pose, in skeleton space, with the points
+## at height `top` put `lower` down.
+static func _posed_box(part: MeshInstance3D, skeleton: Skeleton3D, surface: int, top := INF, lower := 0.0) -> AABB:
 	var arrays := part.mesh.surface_get_arrays(surface)
 	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
@@ -398,6 +406,8 @@ static func _posed_box(part: MeshInstance3D, skeleton: Skeleton3D, surface: int)
 	var box := AABB()
 	for i in points.size():
 		var at := Vector3.ZERO
+		if is_equal_approx(points[i].y, top):
+			points[i].y -= lower
 		for k in 4:
 			var w := weights[i * 4 + k]
 			if w > 0.0:

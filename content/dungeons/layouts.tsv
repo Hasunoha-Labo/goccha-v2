@@ -2,8 +2,11 @@ layouts	1	1
 # One row per kind of entrance: tiles wide and high, grid columns and rows, smallest room
 # (tiles), share of grid cells kept (permille), extra joins, corridor width (tiles), cavern,
 # most treasure rooms, rooms needed for a hall (0 never), floor, second floor and its share
-# (permille). Where the creature stands follows from pursuit in client/combat.tsv.
-style	crypt	44	34	5	3	4	4	820	2	1	0	2	7	dirt	stone	300
-style	ruins	44	34	4	3	5	5	900	3	1	0	2	7	stone	dirt	60
-style	abandoned_mine	44	34	3	3	8	6	1000	2	2	1	2	0	dirt	stone	120
-style	watchtower	44	34	4	3	5	5	1000	5	1	0	2	7	stone	stone	0
+# (permille), and when it is dug and its creatures come: at the start of a journey, or on the
+# first entry (start or entry). One dug on entry has no chest and no ring. Where the creature
+# stands follows from pursuit in client/combat.tsv.
+style	crypt	44	34	5	3	4	4	820	2	1	0	2	7	dirt	stone	300	start
+style	ruins	44	34	4	3	5	5	900	3	1	0	2	7	stone	dirt	60	start
+style	abandoned_mine	44	34	3	3	8	6	1000	2	2	1	2	0	dirt	stone	120	start
+style	watchtower	44	34	4	3	5	5	1000	5	1	0	2	7	stone	stone	0	start
+style	rock_cave	32	26	3	2	6	6	1000	1	2	1	1	0	dirt	stone	120	entry

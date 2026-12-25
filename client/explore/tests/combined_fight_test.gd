@@ -31,8 +31,11 @@ var drive: Driver
 var view: Node3D
 var fight: RealFight
 var bare: Mesh
-## The heading each windup committed to, and the first frame seen to leave it.
-var _committed := {}
+## Where the hero stood as each windup began, how far off that the creature still was when last
+## seen, by the rules and as drawn, the heading its strike has, and the first frame to go wrong.
+var _aim := NAN
+var _off := Vector2.INF
+var _struck := {}
 var _turned := ""
 ## Health the hero has lost so far. It also heals as it goes, so no two totals tell a blow.
 var _lost := 0
@@ -52,24 +55,39 @@ func _run() -> void:
 	fight = RealFight.new(drive)
 	fight.each = _watch
 	await CaseRunner.run(self, [_dresses, _charge_lands, _standing_hit_lands, _side_on_hit_lands, _stepping_out_is_missed,
-			_sidestep_is_missed, _walking_round_is_missed, _falls_whole, _holds_its_shell],
+			_sidestep_is_missed, _walking_round_is_missed, _turns_to_strike, _falls_whole, _holds_its_shell],
 			drive.dispose, func(ran: int) -> String: return "combined fight: %d cases" % ran)
 
 
-## Every frame: what the hero lost since the last is counted, and an opponent keeps the heading its windup committed to until the blow is done.
+## Every frame: what the hero lost since the last is counted, and an opponent comes round to where
+## the hero stood as its windup began, never after the hero, and keeps that heading in its strike.
 func _watch() -> void:
 	var hp: int = fight.me().hp
 	_lost += maxi(_hp - hp, 0)
 	_hp = hp
+	var shown: float = view.player.observe().heading
+	if _turned == "" and absf(angle_difference(shown, view.motion.heading())) > 0.001:
+		_turned = "the hero is shown at %.3f, the display clock has them at %.3f" % [shown, view.motion.heading()]
 	var foe := fight.foe()
 	if foe.is_empty() or not foe.phase in ["windup", "strike"]:
-		_committed = {}
+		_aim = NAN
+		_off = Vector2.INF
+		_struck = {}
 		return
 	var body: Node3D = view.combat.creatures[fight.foe_id]
-	if _committed.is_empty():
-		_committed = {"row": foe.heading, "drawn": body.rotation.y}
-	if _turned == "" and (foe.heading != _committed.row or not is_equal_approx(body.rotation.y, _committed.drawn)):
-		_turned = "turned from %s to %.4f, drawn %.4f, in its %s" % [_committed, foe.heading, body.rotation.y, foe.phase]
+	var ways := {"row": foe.heading, "drawn": body.rotation.y}
+	if is_nan(_aim):
+		_aim = atan2(fight.apart().x, fight.apart().y)
+	var off := Vector2(absf(angle_difference(_aim, ways.row)), absf(angle_difference(_aim, ways.drawn)))
+	if _turned == "" and (off.x > maxf(_off.x, NEARLY_ON) or off.y > maxf(_off.y, NEARLY_ON)):
+		_turned = "turned away from where it aimed, %.4f, to %s, in its %s" % [_aim, ways, foe.phase]
+	_off = off
+	if foe.phase != "strike":
+		return
+	if _struck.is_empty():
+		_struck = ways
+	if _turned == "" and (off.x > NEARLY_ON or ways.row != _struck.row or not is_equal_approx(ways.drawn, _struck.drawn)):
+		_turned = "struck along %s, now %s, aimed at %.4f" % [_struck, ways, _aim]
 
 
 func _dresses() -> String:
@@ -224,6 +242,33 @@ func _walking_round_is_missed() -> String:
 	if blow.range > fight.reach() or rad_to_deg(blow.bearing) < 60.0:
 		return "the hero did not get round it: %.0f deg, %.3f m" % [rad_to_deg(blow.bearing), blow.range]
 	return _misses(blow, lost)
+
+
+## With their back to it the hero comes round to it before the blow lands, as _watch() sees it drawn.
+func _turns_to_strike() -> String:
+	var port: RefCounted = view.port
+	var failure := await fight.approach(fight.reach() - 0.35)
+	if failure != "":
+		return failure
+	var away := fight.apart().normalized()
+	for i in 60:
+		if cos(fight.me().heading - atan2(away.x, away.y)) > 0.95:
+			break
+		port.set_move(away)
+		await fight.step()
+	port.set_move(Vector2.ZERO)
+	for i in 120:
+		if port.query_attack(fight.foe_id) == "":
+			break
+		await fight.step()
+	var from: float = fight.me().heading
+	drive.tap(KEY_J)
+	for i in 60:
+		await fight.step()
+		if fight.me().phase == "strike":
+			var turned := absf(angle_difference(from, fight.me().heading))
+			return _turned if turned > 1.5 else "the hero only turned %.2f to strike" % turned
+	return "the hero never struck: %s" % port.query_attack(fight.foe_id)
 
 
 ## Nothing comes off the body as it falls, neither from its picture nor as a thing on the ground.

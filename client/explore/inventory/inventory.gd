@@ -11,15 +11,18 @@ const Items := preload("item_text.gd")
 const Chrome := preload("folio_chrome.gd")
 const Tray := preload("bag_tray_3d.gd")
 const Vitruvian := preload("vitruvian_pane.gd")
+const StatsPage := preload("stats_page.gd")
 const Card := preload("item_card.gd")
 const Menu := preload("context_menu.gd")
 const Hotbar := preload("hotbar.gd")
 const Previews := preload("item_previews.gd")
 const ItemLook := preload("res://explore/item_look.gd")
+const Actions := preload("res://explore/ui/actions.gd")
 const JourneySave := preload("res://explore/journey_save.gd")
 const PickupHud := preload("res://explore/pickup_hud.gd")
 const WorldPort := preload("res://explore/world_port.gd")
 const EncumbranceView := preload("res://explore/ui/encumbrance_view.gd")
+const InspectionCard := preload("res://explore/ui/inspection_card.gd")
 const SelfVitals := preload("res://explore/ui/self_vitals.gd")
 const StatusPanel := preload("res://explore/ui/status_panel.gd")
 const UiStyle := preload("res://explore/ui/ui_style.gd")
@@ -43,7 +46,6 @@ const BAR_HEIGHT := 26.0
 ## 公開の部位で分ける。品の種類は観測に無いので、部位を持つかどうかだけを使う。
 const FILTERS := [["all", "すべて"], ["gear", "装備品"], ["other", "ほか"]]
 ## v1 の鞄のキーの帯のうち、v2 で実際に効く操作だけ（リングは v2 に無い）。
-const HINTS := [["Esc", "閉じる"], ["ダブルクリック", "使う/装備"], ["右クリック", "操作"], ["数字", "登録"], ["T", "回転"]]
 const NOTICE_SECONDS := 3.0
 ## 鑑定の結果がこの時間内に観測へ現れなければ、待っていたことだけを伝えて終える。
 const APPRAISAL_WAIT_MSEC := 4000
@@ -72,6 +74,8 @@ var journey: JourneySave
 var bag := Contract.Bag.new()
 var book := PanelContainer.new()
 var hotbar := Hotbar.new()
+## Whether another window keeps the quick slots out of use.
+var at_rest := func() -> bool: return false
 var card := Card.new()
 var menu := Menu.new()
 var notice := PanelContainer.new()
@@ -86,6 +90,8 @@ var reserve := 0.0:
 		if reserve != value:
 			reserve = value
 			_layout()
+## 開いている頁（Chrome.TABS の名前）。亡骸や店と並べるのは鞄の頁だけ。
+var page := "bag"
 ## 札で装備の頁を出しているか。鞄を開くたびに閉じた所から始める。両頁が並ばない幅では鞄の頁と入れ替わる。
 var gear_open := false
 ## 鞄と装備の両頁が並ぶか、並ぶ途中か、しまう途中か。
@@ -111,6 +117,9 @@ var _left_page: VBoxContainer
 var _drawer: Control
 var _right_page: Control
 var _spine: Chrome.Spine
+var _stats: StatsPage
+## 状態の頁に今出ている、世界の答え。
+var _person := {}
 var _filter_buttons: Array[Button] = []
 var _tray_stage: Control
 var _backdrop: Tray.Backdrop
@@ -185,7 +194,6 @@ func _init(world_port: WorldPort, pickup_hud: PickupHud, journey_save: JourneySa
 	_build_notice()
 	add_child(card)
 	add_child(menu)
-	menu.keyed.connect(journey.key_taken)
 	_cursor = Tray.DragCursor.new()
 	_cursor.hide_token()
 	add_child(_cursor)
@@ -219,7 +227,7 @@ func _build_book() -> void:
 	_column.mouse_filter = MOUSE_FILTER_PASS
 	_column.add_theme_constant_override("separation", ROW_GAP)
 	book.add_child(_column)
-	_tabs = Chrome.build_tabs(_close)
+	_tabs = Chrome.build_tabs(_turn_to, _close)
 	_column.add_child(_tabs.root)
 	var grip: Control = _tabs.grip
 	grip.gui_input.connect(_on_grip_input)
@@ -270,9 +278,16 @@ func _build_book() -> void:
 	_vitruvian.size_flags_horizontal = SIZE_SHRINK_BEGIN
 	_vitruvian.size_flags_vertical = SIZE_SHRINK_BEGIN
 	_right_page.add_child(_vitruvian)
+	_stats = StatsPage.new()
+	_stats.icon_for = previews.texture
+	_pages.add_child(_stats)
 
-	_hints = Wave2Widgets.key_hint_bar(HINTS)
+	_hints = Wave2Widgets.key_hint_bar([[&"ui_cancel", "閉じる"], ["ダブルクリック", "使う/装備"], ["右クリック", "操作"],
+			[Hotbar.keys_text, "登録"], [&"item_rotate", "回転"]])
 	_hints.name = "KeyHints"
+	_hints.minimum_size_changed.connect(func() -> void:
+		if _hints.visible:
+			_layout.call_deferred())
 	# 帯の上のクリックを下の地面への移動にしない。
 	_hints.mouse_filter = MOUSE_FILTER_STOP
 	_hints.hide()
@@ -380,12 +395,21 @@ func _process(delta: float) -> void:
 		gear_open = false
 		_slide = 0.0
 		spread = false
+		if not opened:
+			page = "bag"
+	if page != "bag" and _loot_rect().has_area():
+		_turn_to("bag")
 	var raw: Variant = port.objects.get("bag")
 	if reopened or raw != _raw:
 		_read(raw)
 	elif not _appraisal.is_empty():
 		_check_appraisal()
 	_refresh_weight()
+	if _opened and page == "stats" and port.kept_person() != _person:
+		_show_person()
+		_layout()
+	elif _opened and page == "stats":
+		_stats.show_body(port)
 	_rest_on_tag(delta)
 	_move_drawer(delta)
 	_tick_notice(delta)
@@ -400,6 +424,11 @@ func hotbar_state() -> Dictionary:
 	return hotbar.state(Contract.read(port.objects.get("bag")))
 
 
+## 状態の頁の能力は、左上の状態表示と同じ札で読む。
+func explain_abilities(with: InspectionCard) -> void:
+	_stats.card = with
+
+
 ## 再開した旅の登録。最初のコマを待たずに鞄を読み、直後の数字キーから効くようにする。
 func restore_hotbar(saved: Dictionary) -> void:
 	hotbar.restore(saved)
@@ -407,7 +436,9 @@ func restore_hotbar(saved: Dictionary) -> void:
 
 
 func _read(raw: Variant) -> void:
-	_raw = raw.duplicate(true) if raw is Dictionary else raw
+	# The game's own bag is read-only and stays the same instance until it changes, so comparing it takes
+	# no look at the rows. A stand-in's may be edited under us.
+	_raw = raw.duplicate(true) if raw is Dictionary and not raw.is_read_only() else raw
 	bag = Contract.read(raw)
 	if not bag.ok():
 		for error: String in bag.errors:
@@ -422,13 +453,12 @@ func _read(raw: Variant) -> void:
 	_rebuild()
 	if _drag_id:
 		# The held piece may have been turned: lift it as it lies now.
-		_lift(bag.row(_drag_id))
+		_lift(bag.row(_drag_id), bag.row(_drag_id).size)
 		_update_drag()
 
 
 func _rebuild() -> void:
 	book.visible = _opened
-	_tag.visible = _opened
 	hotbar.refresh(bag)
 	hotbar.visible = not bag.rows.is_empty() or _opened or hotbar.waits()
 	_refresh_weight()
@@ -471,12 +501,23 @@ func _rebuild_book() -> void:
 	var chosen := bag.row(selected_id)
 	_vitruvian.selected_slot = chosen.slot if chosen != null and chosen.equipped else ""
 	_vitruvian.refresh(bag)
+	if page == "stats":
+		_show_person()
+
+
+func _show_person() -> void:
+	_person = port.kept_person()
+	_stats.show_person(bag, _person)
+	_stats.show_body(port)
 
 
 func _show_pages() -> void:
+	Chrome.show_tab(_tabs, page)
+	_stats.visible = page == "stats"
+	_tag.visible = _opened and page == "bag"
 	_tag.show_side(gear_open)
-	_left_page.visible = spread or not gear_open
-	_drawer.visible = gear_open or _slide > 0.0
+	_left_page.visible = page == "bag" and (spread or not gear_open)
+	_drawer.visible = page == "bag" and (gear_open or _slide > 0.0)
 	_spine.visible = _left_page.visible
 	_drawer.custom_minimum_size.x = roundf(DRAWER_WIDTH * smoothstep(0.0, 1.0, _slide)) if _left_page.visible else RIGHT_PAGE_WIDTH
 
@@ -602,7 +643,11 @@ func _layout_book() -> void:
 	var high := book.get_combined_minimum_size().y
 	_hints.reset_size()
 	_hints.size = _hints.get_combined_minimum_size()
-	_hints.visible = _opened and _hints.size.x + EDGE * 2.0 <= size.x
+	# 帯は鞄の頁の操作だけを書いている。
+	_hints.visible = _opened and page == "bag" and _hints.size.x + EDGE * 2.0 <= size.x
+	if page == "stats":
+		_layout_stats(high)
+		return
 	var below := _hints.size.y + HINT_GAP if _hints.visible else 0.0
 	var top := _top
 	var bottom := hotbar.position.y - HOTBAR_GAP
@@ -657,6 +702,24 @@ func _layout_book() -> void:
 	).floor()
 
 
+## 状態の頁は手帳の幅が違うだけで、置き場所と縮め方は鞄の頁と同じ。
+func _layout_stats(high: float) -> void:
+	var wide := book.get_combined_minimum_size().x
+	var bottom := hotbar.position.y - HOTBAR_GAP
+	var across := (size.x - EDGE * 2.0) / wide
+	var top := _top
+	if minf(across, (bottom - top) / high) < MIN_ZOOM:
+		top = EDGE
+	var zoom := clampf(minf(across, (bottom - top) / high), 0.01, 1.0)
+	book.scale = Vector2.ONE * zoom
+	book.reset_size()
+	book.size = Vector2(wide, high)
+	var least := Vector2(LEFT_EDGE if size.x >= wide + LEFT_EDGE * 2.0 else 0.0, top)
+	var most := Vector2(size.x - wide * zoom, bottom - high * zoom).max(least)
+	_home = Vector2(minf(HOME_X, most.x), top)
+	book.position = (_home + _offset).clamp(least, most).floor()
+
+
 func _loot_rect() -> Rect2:
 	return loot.window.get_global_rect() if loot != null and loot.visible else Rect2()
 
@@ -672,10 +735,21 @@ func free_room() -> Rect2:
 
 
 func _close() -> void:
-	var event := InputEventKey.new()
-	event.pressed = true
-	event.physical_keycode = PickupHud.BAG_KEY
-	pickup.handle(event, port)
+	pickup.turn_bag(port)
+	# _process を待つと、その前に届いた次のキーが、閉じた頁に向けたものになる。
+	if not pickup.is_bag_open():
+		page = "bag"
+
+
+func _turn_to(to: String) -> void:
+	if page == to:
+		return
+	_cancel_drag()
+	menu.close()
+	notice.hide()
+	page = to
+	if _opened:
+		_rebuild()
 
 
 func _toggle_gear() -> void:
@@ -884,6 +958,18 @@ func _place_notice() -> void:
 	if _opened:
 		var shown := book.size * book.scale
 		at = book.position + Vector2((shown.x - notice.size.x) * 0.5, shown.y - notice.size.y - Chrome.FOLIO_PAD_BOTTOM * book.scale.y)
+		# 状態の頁は下まで埋まっているので、手帳の下、無ければ頁の上、無ければ右に逃がす。
+		if page == "stats":
+			var under := book.position.y + shown.y
+			var above := _stats.get_global_rect().position.y - notice.size.y
+			if under + notice.size.y <= hotbar.position.y:
+				at.y = under
+			elif above >= EDGE:
+				at.y = above
+			elif book.position.x + shown.x + EDGE + notice.size.x <= size.x - EDGE:
+				at = Vector2(book.position.x + shown.x + EDGE, book.position.y + (shown.y - notice.size.y) * 0.5)
+			else:
+				at.y = book.position.y
 	elif loadout.visible and Rect2(at, notice.size).intersects(Rect2(loadout.position, loadout.size).grow(8)):
 		at.y = loadout.position.y - notice.size.y - 8.0
 	notice.position = at.max(Vector2(EDGE, EDGE)).floor()
@@ -958,6 +1044,8 @@ func _on_socket_input(event: InputEvent, slot: String, worn: Contract.Row) -> vo
 func _on_hotbar_input(event: InputEvent, index: int) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		get_viewport().set_input_as_handled()
+		if at_rest.call():
+			return
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_activate(index)
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
@@ -1006,10 +1094,9 @@ func _open_context(row: Contract.Row) -> void:
 	var entries: Array = []
 	for action: String in Items.ACTIONS:
 		if row.offers(action):
-			var hotkey: int = Items.HOTKEYS.get(action, 0)
 			entries.append({
 				"label": Items.ACTIONS[action], "callback": _send.bind(row.id, action, Vector2i(-1, -1)),
-				"hint": OS.get_keycode_string(hotkey) if hotkey else "", "hotkey": hotkey,
+				"hotkey": Items.HOTKEYS.get(action, &""),
 				"color": UiStyle.WHEAT if action.begins_with(BagContract.IDENTIFY) else UiStyle.PARCHMENT,
 			})
 	if not row.identified and not row.offers(BagContract.IDENTIFY) and row.retry_tick >= 0:
@@ -1019,9 +1106,8 @@ func _open_context(row: Contract.Row) -> void:
 		var current := hotbar.slot_of(row)
 		var slots: Array = []
 		for index in Hotbar.SIZE:
-			var digit := (index + 1) % 10
 			slots.append({
-				"label": ("✓ " if index == current else "") + "スロット", "hint": str(digit), "hotkey": KEY_0 + digit,
+				"label": ("✓ " if index == current else "") + "スロット", "hotkey": Hotbar.ACTIONS[index],
 				"callback": _register.bind(index, row.id),
 			})
 		entries.append({"kind": "separator"})
@@ -1047,7 +1133,7 @@ func _pointed() -> Contract.Row:
 			var hit: Control = _hit_nodes[id]
 			if hit.mouse_filter != MOUSE_FILTER_IGNORE and hit.is_visible_in_tree() and hit.get_global_rect().has_point(_pointer):
 				return bag.row(id)
-		var slot := _slot_under_pointer()
+		var slot := _stats.slot_at(_pointer) if page == "stats" else _slot_under_pointer()
 		if slot != "":
 			return bag.worn(slot)
 	var index := hotbar.index_at(_pointer)
@@ -1073,13 +1159,6 @@ func _hover() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and not event.alt_pressed and not event.is_command_or_control_pressed():
-		if _key(event.physical_keycode):
-			get_viewport().set_input_as_handled()
-			# 手帳が受け取ったキーは保存側に届かない。届いたときと同じく確認を取り消す。
-			_journey_text = ""
-			journey.cancel_pending()
-		return
 	if not event is InputEventMouse:
 		return
 	_pointer = event.position
@@ -1104,38 +1183,55 @@ func _input(event: InputEvent) -> void:
 			_grip_from = Vector2(-1, -1)
 
 
-func _key(code: int) -> bool:
-	var digit := -1
-	if code >= KEY_1 and code <= KEY_9:
-		digit = code - KEY_1
-	elif code == KEY_0:
-		digit = 9
-	if digit >= 0:
-		# 開いているメニューは登録先の数字を先に受け取る。受け取らない数字で品を使わない。
-		if menu.visible:
-			return true
+## 窓を開いたまま使えるキー（press_order.gd）。足元の物は、鞄を見ながら拾える。
+var passing: Array = Actions.BESIDE + [&"take", &"take_next"]
+
+
+# Not _opened, which is a frame late: a key right after the one that opens the bag is for the bag.
+func keeps_keys() -> bool:
+	return pickup.is_bag_open()
+
+
+func use(given: Array) -> bool:
+	if not is_processing_input() or not _key(given):
+		return false
+	_journey_text = ""
+	return true
+
+
+func _key(given: Array) -> bool:
+	var place := Hotbar.ACTIONS.find_custom(func(action: StringName) -> bool: return action in given)
+	if place >= 0:
 		var hovered := _pointed() if _opened else null
 		if hovered != null:
-			_register(digit, hovered.id)
+			_register(place, hovered.id)
 		else:
-			_activate(digit)
+			_activate(place)
+		return true
+	if &"stats" in given and not _loot_rect().has_area():
+		if pickup.is_bag_open() and page == "stats":
+			_close()
+		elif pickup.is_bag_open() or pickup.turn_bag(port):
+			_turn_to("stats")
+		return true
+	if &"bag" in given and pickup.is_bag_open() and page == "stats":
+		_turn_to("bag")
 		return true
 	if not _opened:
 		return false
-	match code:
-		KEY_ESCAPE:
-			if _drag_id or _press_id:
-				_cancel_drag()
-			else:
-				_close()
-			return true
-		KEY_T:
-			var target := _drag_id
-			if not target:
-				var hovered := _pointed()
-				target = hovered.id if hovered != null else selected_id
-			_send(target, BagContract.ROTATE)
-			return true
+	if &"ui_cancel" in given:
+		if _drag_id or _press_id:
+			_cancel_drag()
+		else:
+			_close()
+		return true
+	if &"item_rotate" in given and page == "bag":
+		var target := _drag_id
+		if not target:
+			var hovered := _pointed()
+			target = hovered.id if hovered != null else selected_id
+		_send(target, BagContract.ROTATE)
+		return true
 	return false
 
 
@@ -1150,22 +1246,22 @@ func _start_drag() -> void:
 	_drag_id = row.id
 	card.hide_card()
 	menu.close()
-	_lift(row)
+	_lift(row, row.size)
 	_rebuild_tray()
 	_update_drag()
 
 
 ## Draws `row` in the hand, the way round it lies in the bag.
-func _lift(row: Contract.Row) -> void:
+func _lift(row: Contract.Row, cells: Vector2i) -> void:
 	_held.view_distance = _tray.camera_distance()
-	var drawn := _held.sync_entries(row.size.x, row.size.y, [{
-		"primary_id": row.id, "appearance": _look(row), "material": row.material, "broken": row.broken, "pos": Vector2i.ZERO, "size": row.size,
-		"shape": Tray.rect_shape(row.size), "dimmed": false, "selected": false,
+	var drawn := _held.sync_entries(cells.x, cells.y, [{
+		"primary_id": row.id, "appearance": _look(row), "material": row.material, "broken": row.broken, "pos": Vector2i.ZERO, "size": cells,
+		"shape": Tray.rect_shape(cells), "dimmed": false, "selected": false,
 	}], 0, _tray.shared_scale)
 	_held_name.text = row.name
 	_held_name.add_theme_color_override("font_color", Items.ink(row, UiStyle.WHEAT))
 	_held_name.visible = drawn.is_empty()
-	_held_name.size = Vector2(row.size * CELL)
+	_held_name.size = Vector2(cells * CELL)
 	_held.scale = book.scale
 	_held_name.scale = book.scale
 
@@ -1176,7 +1272,7 @@ func _update_drag() -> void:
 		_cancel_drag()
 		return
 	_grab = _grab.clamp(Vector2i.ZERO, row.size - Vector2i.ONE)
-	_hold(row, _grab, row.offers(BagContract.MOVE) and not row.equipped)
+	_hold(row.size, _grab, row.offers(BagContract.MOVE) and not row.equipped)
 	if row.slot != "" and not row.equipped and row.offers(BagContract.EQUIP):
 		_vitruvian.set_drop_highlight(row.slot, "" if _drawn_at.is_finite() else _slot_under_pointer())
 	_light_tag(row)
@@ -1184,13 +1280,13 @@ func _update_drag() -> void:
 
 
 ## 手の品をポインターの所に描き、鞄のマスの上なら置く先を示す。
-func _hold(row: Contract.Row, grab: Vector2i, places: bool) -> void:
+func _hold(cells: Vector2i, grab: Vector2i, places: bool) -> void:
 	_cursor.show_token(_pointer - (Vector2(grab) + Vector2.ONE * 0.5) * CELL * book.scale)
 	_held.scale = book.scale
 	_drag_preview = {}
 	if places and _over_tray():
 		var cell := Vector2i(((_tray_stage.get_global_transform().affine_inverse() * _pointer) / CELL).floor()) - grab
-		_drag_preview = {"pos": cell, "shape": Tray.rect_shape(row.size)}
+		_drag_preview = {"pos": cell, "shape": Tray.rect_shape(cells)}
 
 
 func _over_tray() -> bool:
@@ -1204,13 +1300,16 @@ func holds() -> bool:
 
 
 ## 亡骸や足もとの枠から引かれてきた品を、鞄の品と同じに描く。手帳が休んでいる間も枠が呼ぶ。
+## 鞄の行数より長い品は、規則がそのマスへ置くときと同じく横にして持つ。
 func carry(row: Contract.Row, grab: Vector2i, at: Vector2) -> void:
 	_pointer = at
+	var turned := row.size.y > bag.lines
+	var cells := Vector2i(row.size.y, row.size.x) if turned else row.size
 	if not _carrying:
 		_carrying = true
 		card.hide_card()
-		_lift(row)
-	_hold(row, grab, true)
+		_lift(row, cells)
+	_hold(cells, Vector2i(grab.y, grab.x) if turned else grab, true)
 	_sync_overlay()
 
 

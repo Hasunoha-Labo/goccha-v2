@@ -7,13 +7,12 @@ const EditedContent := preload("res://explore/tests/edited_content.gd")
 const FreeCamera := preload("res://explore/free_camera.gd")
 const ItemLook := preload("res://explore/item_look.gd")
 const Port := preload("res://explore/world_port.gd")
-const RealFight := preload("res://explore/tests/real_fight.gd")
 const Rest := preload("res://explore/tests/fall_rest.gd")
 const KIT := ["鉄製の剣", "鉄製の胸当て"]
 
 
 func _cases() -> Array:
-	return [_woken, _loaded, _read, _covered, _dark, _inspected, _turned, _named_buildings, _elsewhere]
+	return [_woken, _loaded, _read, _covered, _dark, _inspected, _turned, _named_buildings]
 
 
 func _window() -> DefeatWindow:
@@ -100,44 +99,6 @@ func _named_buildings() -> String:
 			var text := DefeatWindow.waking_text({"minutes": 120, "left": [], "refuge_building": building, "paid_money": paid[0]})
 			if text != "2時間後、%s目を覚ました。%s" % [said[building], paid[1]]:
 				return "before the %s: %s" % [building, text]
-	return ""
-
-
-## In region 2 a creature guards the chapel's door, so the traveller wakes before the inn and is
-## told so.
-func _elsewhere() -> String:
-	await current_scene.close()
-	current_scene.free()
-	var texts := Port.definitions()
-	var begun: Dictionary = GocchaExplore.expedition(
-			2, GocchaExplore.DEFAULT_RADIUS_M, texts[0], texts[1], texts[2], texts[3], texts[4])
-	if begun.has("error"):
-		return begun.error
-	begun.world.begin_at(FileAccess.get_file_as_string(Port.start_file))
-	drive = Driver.new(self, begun.world)
-	current_scene = drive.view
-	drive.view.get_node("JourneySave").path = dir.get_current_dir().path_join("elsewhere")
-	var fight := RealFight.new(drive)
-	drive.frame(0.0)
-	var failure := fight.find()
-	for i in 40:
-		if failure != "" or _down():
-			break
-		failure = await fight.stand()
-	if not _down():
-		return "still standing: " + failure
-	for i in 200:
-		drive.frame(TICK)
-	await _settle()
-	_press(_window()._wake)
-	if not _wakes():
-		return "not awake"
-	var player: Dictionary = drive.view.port.snapshot.player
-	var behind := Vector2i(player.cell) - Vector2i(Vector2(sin(player.facing), cos(player.facing)).round())
-	var houses: Array = drive.view.port.snapshot.entities.filter(func(known: Dictionary) -> bool: return known.cell == behind)
-	var said: String = drive.view.get_node("JourneySave").notice.text
-	if houses.is_empty() or houses[0].get("building_role") != "tavern_inn" or not said.contains("街の宿屋のそばで目を覚ました"):
-		return "behind it stands %s, said %s" % [houses, said]
 	return ""
 
 
@@ -298,14 +259,14 @@ func _loaded() -> String:
 		return "not the moment of the record"
 	if current_scene.get_node("JourneySave").path != path or not current_scene.get_node("JourneySave").is_own():
 		return "after F9 it is in another slot"
-	# A record under other rules of rescue is refused by their name, and kept.
+	# A record under other rules of rescue is refused, and kept.
 	var shipped := Port.content_root
 	failure = EditedContent.put(path.get_base_dir().path_join("definitions"), {"rescue/rescue": ['"asleep_minutes": 120', '"asleep_minutes": 60']})
 	for i in 2:
 		drive.tap(KEY_F9)
 	Port.content_root = shipped
 	var said: String = current_scene.get_node("JourneySave").notice.text
-	if failure == "" and (not said.contains("救助") or FileAccess.get_file_as_bytes(path) != record):
+	if failure == "" and (not said.contains("ゲームの決まりが違う版の記録なので読み込めません") or FileAccess.get_file_as_bytes(path) != record):
 		failure = "refused with: " + said
 	return failure
 

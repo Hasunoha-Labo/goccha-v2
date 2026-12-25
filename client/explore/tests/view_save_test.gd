@@ -2,10 +2,11 @@ extends "save_stage.gd"
 ## The view a journey is saved with: back as it was, refused when damaged, and
 ## v1's quarter view for a journey that has none.
 const FreeCamera := preload("res://explore/free_camera.gd")
+const Stream := preload("res://explore/tests/terrain_stream_test.gd")
 
 
 func _cases() -> Array:
-	return [_modes, _refused, _fresh]
+	return [_modes, _refused, _fresh, _back_from_afar]
 
 
 ## Following and free, at the ends of the tilt and the zoom, walking and paused. Nothing of the
@@ -100,3 +101,28 @@ func _fresh() -> String:
 	if failure != "":
 		return failure
 	return "" if drive.view.camera.state() == quarter else "an unrecorded view is %s" % drive.view.camera.state()
+
+
+## Gone on with while the view is far from the player, then sent back to them at once: the first
+## picture of the player has ground all over, as the first picture of the journey does.
+func _back_from_afar() -> String:
+	await _open("afar")
+	for by: Vector3 in [Vector3(128, 0, 0), Vector3(0, 0, 128), Vector3(-400, 0, 300)]:
+		var view: Dictionary = drive.view.view_state()
+		view.camera.look = drive.view.player.position + by
+		var slot := current_scene.get_node("JourneySave")
+		if drive.view.port.save_journey(slot.path, view) != "":
+			return "could not save a view %s away" % by
+		var failure := await _load()
+		if failure != "":
+			return failure
+		for step: String in ["gone on", "back"]:
+			if step == "back":
+				drive.tap(KEY_C)
+			drive.frame()
+			if drive.view.camera.attached != (step == "back"):
+				return "the view is not where it should be when %s" % step
+			failure = Stream.bare_on_screen(drive.view.camera, drive.view.terrain)
+			if failure != "":
+				return "%s, %s from %s" % [failure, step, by]
+	return ""

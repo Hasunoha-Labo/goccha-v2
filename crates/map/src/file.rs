@@ -11,8 +11,8 @@
 //!
 //! Each row starts with the cells east and south of the land's north-west corner; for a height it
 //! is the corner of the tile with that number. A map holds only what differs from the land.
-//! `standing` is what stands on a tile, `none` clears it. `buildings` is held free for buildings
-//! with rooms and must be empty until the game can show them.
+//! `standing` is what stands on a tile, `none` clears it. `buildings` are read by
+//! [`crate::Building`]; a map that has any is refused until the game can show them.
 use crate::tile::{PAINTED, PLACED};
 use crate::{Cell, Feature, Ground, MAX_HEIGHT_STEPS, Reason, Refusal, studio};
 use serde::de::value::MapAccessDeserializer;
@@ -77,7 +77,7 @@ struct Drawn {
 
 /// A value with names. The reader derived for `T` by itself also takes a list of the values
 /// without them. The file as a whole needs none of this: a list has no `version`.
-struct Object<T>(T);
+pub(crate) struct Object<T>(pub T);
 
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
     fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {

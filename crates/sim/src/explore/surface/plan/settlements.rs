@@ -37,7 +37,7 @@ impl Plan {
             .min(r as usize);
         roles.resize(count, House);
         let lots = count.div_ceil(2) as i32;
-        let pitch = T::LOT_PITCH.min((r / 2 / lots).max(1));
+        let pitch = T::HOUSE_PITCH.min((r / 2 / lots).max(1));
         let bank = r * T::BANK_RADIUS_PERCENT / 100;
         let gate = (lots / 2 * pitch).min((bank - self.t.sight_radius - 2).max(1));
         self.start = offset(self.town, d, gate, 0);
@@ -47,7 +47,7 @@ impl Plan {
         let range = (bank - gate - 1)
             .min(limit)
             .min(visible)
-            .min(self.t.far_sight_radius);
+            .min(self.t.planned_sight_radius);
         let low = self.t.sight_radius + 1;
         let distance = low + self.draw(self.start, (range - low).max(1) as usize) as i32;
         let crypt = offset(self.start, d, distance, 0);
@@ -69,7 +69,7 @@ impl Plan {
         }
         self.site(cemetery, SiteRole::Cemetery, None);
         self.entrance(crypt, EntranceKind::Crypt);
-        let marker = if distance == self.t.far_sight_radius {
+        let marker = if distance == self.t.planned_sight_radius {
             offset(cemetery, d, 0, 1)
         } else {
             offset(crypt, d, 0, 1)
@@ -99,9 +99,9 @@ impl Plan {
         let mut lots = Vec::new();
         for d in std::iter::once(preferred).chain(AXES) {
             let mut candidates = Vec::new();
-            for i in 0..=T::LOT_PITCH {
+            for i in 0..=T::HAMLET_LOTS {
                 for sign in [-1, 1] {
-                    let road = offset(c, d, -i * T::LOT_PITCH, 0);
+                    let road = offset(c, d, -i * T::HOUSE_PITCH, 0);
                     let at = offset(road, d, 0, sign * T::STREET_OFFSET);
                     let door = offset(road, d, 0, sign);
                     if self.free(at)

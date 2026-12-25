@@ -1,6 +1,8 @@
 mod shipped;
 
-use goccha_items::{Body, Catalog, CatalogError, Dice, GearKey, Item, Origin, Slot};
+use goccha_items::{
+    Catalog, CatalogError, Dice, EquipmentProfile, GearKey, Item, Layer, Origin, Stuff,
+};
 use goccha_sim::explore::definitions::{Value, json};
 use goccha_sim::explore::{Change, Content, Kind, catalog};
 use shipped::CONTENT;
@@ -10,21 +12,19 @@ use std::{collections::BTreeMap, sync::LazyLock};
 static CLAD: LazyLock<Content> = LazyLock::new(|| {
     let beetle = |field, value: Value| change(Kind::Enemy, "iron_beetle", field, value);
     CONTENT
-        .with(&[
-            beetle("/innate_protection_points", json!(26)),
-            beetle("/gear", json!({"item": "scale_armor", "material": "iron"})),
-        ])
+        .with(&[beetle(
+            "/gear",
+            json!({"item": "scale_armor", "material": "iron"}),
+        )])
         .unwrap_or_else(|refusal| panic!("{refusal}"))
 });
 
-/// The body of the enemy `id` and what its record says it wears.
-fn enemy(content: &Content, catalog: &Catalog, id: &str) -> (Body, GearKey) {
+/// What the record of the enemy `id` says it wears.
+fn worn_by(content: &Content, catalog: &Catalog, id: &str) -> GearKey {
     let enemy = content.enemies().iter().find(|e| e.id.as_str() == id);
-    let enemy = enemy.unwrap();
-    let innate = enemy.innate_protection_points.get() as u16;
-    let gear = enemy.gear.as_ref().expect("one that wears something");
-    let gear = catalog.key(gear.item.as_str(), gear.material.as_str());
-    (Body::new(Slot::Body, innate), gear)
+    let gear = enemy.unwrap().gear.as_ref();
+    let gear = gear.expect("one that wears something");
+    catalog.key(gear.item.as_str(), gear.material.as_str())
 }
 
 fn change(kind: Kind, id: &str, field: &str, value: impl Into<Value>) -> Change {
@@ -42,33 +42,40 @@ fn edited(changes: &[Change]) -> Content {
     content
 }
 
-fn stats(item: &Item) -> (u32, u32) {
-    (
-        item.weight_g(),
-        Body::new(Slot::Body, 0).protection(Some(item)),
-    )
+/// What a blow meets of this piece on the body of whoever wears it.
+fn worn(item: Option<&Item>) -> Option<Layer> {
+    EquipmentProfile::worn(None, item).plate
+}
+
+/// Its weight and, on a body, how thick its plate is in hundredths of a millimetre and how hard.
+fn stats(item: &Item) -> (u32, Option<(u32, u8)>) {
+    let plate = worn(Some(item)).map(|p| (p.depth, p.stuff.hardness()));
+    (item.weight_g(), plate)
 }
 
 #[test]
 fn one_piece_changes_wearer_without_reapplying_the_material() {
     let catalog = catalog(&CLAD);
-    let (beetle, gear) = enemy(&CLAD, &catalog, "iron_beetle");
+    let gear = worn_by(&CLAD, &catalog, "iron_beetle");
     let iron = catalog.resolve(&gear).unwrap();
     let armor = catalog.equipment("scale_armor", "adamantite").unwrap();
-    assert_eq!(stats(&iron), (6200, 12));
-    assert_eq!(stats(&armor), (11160, 20));
+    assert_eq!(stats(&iron), (6200, Some((219, 60))));
+    assert_eq!(stats(&armor), (11160, Some((219, 100))));
     assert_eq!(iron.name, armor.name); // material isn't revealed by an ordinary sighting
-    let player = Body::new(Slot::Body, 3);
-    let mut worn = Some(armor);
-    assert_eq!(player.protection(worn.as_ref()), 23);
-    let mut borrowed = worn.take();
-    assert_eq!(player.protection(worn.as_ref()), 3);
-    assert_eq!(beetle.protection(borrowed.as_ref()), 46);
-    assert_eq!(beetle.protection(borrowed.as_ref()), 46);
-    worn = borrowed.take();
-    assert_eq!(beetle.protection(borrowed.as_ref()), 26);
-    assert_eq!(player.protection(worn.as_ref()), 23);
-    assert_eq!(stats(worn.as_ref().unwrap()), (11160, 20));
+    let plate = Layer {
+        stuff: Stuff::new(100, 0).unwrap(),
+        depth: 219,
+    };
+    let (mut one, mut other) = (Some(armor), None);
+    for _ in 0..3 {
+        assert_eq!(worn(one.as_ref()), Some(plate));
+        assert_eq!(worn(other.as_ref()), None);
+        (one, other) = (other, one);
+        assert_eq!(worn(one.as_ref()), None);
+        assert_eq!(worn(other.as_ref()), Some(plate));
+        (one, other) = (other, one);
+    }
+    assert_eq!(stats(&one.unwrap()), (11160, Some((219, 100))));
 }
 
 #[test]
@@ -76,19 +83,22 @@ fn damage_is_local_and_a_broken_piece_still_has_mass_and_identity() {
     let catalog = catalog(&CLAD);
     let make = || catalog.equipment("scale_armor", "iron").unwrap();
     let (mut first, second) = (make(), make());
+    let whole = (6200, Some((219, 60)));
     let source = first.source().unwrap().clone();
-    assert_eq!(Body::new(Slot::Head, 7).protection(Some(&first)), 7);
-    first.damage(59);
-    assert_eq!(first.durability(), Some(1));
-    assert_eq!(stats(&first), (6200, 12));
-    first.damage(u16::MAX);
-    assert_eq!(first.durability(), Some(0));
+    // It covers the body and nothing in the hand.
+    let held = EquipmentProfile::worn(Some(&first), None);
+    assert_eq!(held, EquipmentProfile::default());
+    first.damage(5999);
+    assert_eq!(first.gauge().unwrap().left, 1);
+    assert_eq!(stats(&first), whole);
+    first.damage(u32::MAX);
+    assert_eq!(first.gauge().unwrap().left, 0);
     assert_eq!(first.source(), Some(&source));
-    assert_eq!(stats(&first), (6200, 0));
-    assert_eq!(stats(&second), (6200, 12));
+    assert_eq!(stats(&first), (6200, None));
+    assert_eq!(stats(&second), whole);
     assert_eq!(second, make());
     let plain = Item::plain("鱗鎧".into(), 6200);
-    assert_eq!(stats(&plain), (6200, 0));
+    assert_eq!(stats(&plain), (6200, None));
     assert_eq!(plain.source(), None);
 }
 
@@ -102,17 +112,15 @@ fn new_data_and_labels_do_not_reinterpret_existing_equipment() {
         change(Kind::Enemy, "iron_beetle", "/name", "影"),
     ]);
     let renamed = catalog(&labels);
-    let (beetle, gear) = enemy(&labels, &renamed, "iron_beetle");
+    let gear = worn_by(&labels, &renamed, "iron_beetle");
     let renamed_item = renamed.resolve(&gear).unwrap();
     assert_eq!(renamed.material("iron").unwrap().name, "薄紙製");
     assert_eq!(renamed_item.name, "布の服");
     assert_eq!(stats(&renamed_item), stats(&old));
-    assert_eq!(beetle.protection(Some(&renamed_item)), 38);
 
     let record = |value: Value| value.as_object().unwrap().clone();
     let mut moth = record(json!(CLAD.enemies()[0]));
     moth.insert("id".into(), json!("moth"));
-    moth.insert("innate_protection_points".into(), json!(2));
     moth.insert(
         "gear".into(),
         json!({"item": "scale_armor", "material": "silk"}),
@@ -121,59 +129,48 @@ fn new_data_and_labels_do_not_reinterpret_existing_equipment() {
     let mut silk = record(json!(is_iron.unwrap()));
     silk.insert("id".into(), json!("silk"));
     silk.insert("name".into(), json!("絹製"));
-    let half = |field: &str| {
-        let field = format!("/multipliers_permille/{field}");
-        change(Kind::Material, "silk", &field, 500)
-    };
     let content = edited(&[
         change(Kind::Item, "scale_armor", "/base_weight_grams", 6300),
         // Before the material it names: only the whole result is checked.
         change(Kind::Enemy, "moth", "", moth),
         change(Kind::Material, "silk", "", silk),
         change(Kind::Material, "silk", "/multipliers_permille/weight", 250),
-        half("protection"),
+        change(Kind::Material, "silk", "/properties_percent/hardness", 7),
     ]);
     let updated = catalog(&content);
-    let (moth, gear) = enemy(&content, &updated, "moth");
+    let gear = worn_by(&content, &updated, "moth");
     let light = updated.resolve(&gear).unwrap();
-    assert_eq!(stats(&light), (1575, 6));
-    assert_eq!(moth.protection(Some(&light)), 8);
+    // As thick as the iron one: a lighter material is no thinner.
+    assert_eq!(stats(&light), (1575, Some((222, 7))));
     assert_eq!(
         updated.resolve(old.source().unwrap()),
         Err(CatalogError::RevisionMismatch)
     );
     assert_eq!(original.resolve(&gear), Err(CatalogError::RevisionMismatch));
     let new = updated.equipment("scale_armor", "iron").unwrap();
-    assert_eq!(stats(&new), (6300, 12));
-    assert_eq!(stats(&old), (6200, 12));
+    assert_eq!(stats(&new), (6300, Some((222, 60))));
+    assert_eq!(stats(&old), (6200, Some((219, 60))));
     assert_ne!(new.source(), old.source());
 }
 
 /// One value per field, so that no two can trade places unnoticed.
 #[test]
-fn every_field_reaches_its_own_field_with_v1_values() {
+fn every_field_reaches_its_own_field() {
     let catalog = catalog(&CLAD);
     let read = |id: &str| {
         let m = catalog.material(id).unwrap();
         let p = &m.properties;
-        let multipliers = [
-            m.weight,
-            m.attack,
-            m.protection,
-            m.pv,
-            m.magic_power,
-            m.value,
-        ];
+        let multipliers = [m.weight, m.attack, m.pv, m.magic_power, m.value];
         let properties = [
             p.flammable,
             p.conductive,
             p.adhesive,
-            p.brittle,
+            m.stuff.brittle(),
             p.arcane_conduit,
             p.absorbent,
             p.sanctified,
             p.cursed,
-            p.hardness,
+            m.stuff.hardness(),
         ];
         (
             m.name.as_str(),
@@ -182,36 +179,36 @@ fn every_field_reaches_its_own_field_with_v1_values() {
             properties,
         )
     };
-    // v1 97d5acbc data/materials.
+    // As v1 97d5acbc has them in data/materials, but that crimsonite is harder and less brittle.
     for expected in [
-        ("iron", "鉄製", 1, [1000; 6], [0, 70, 0, 5, 10, 0, 0, 0, 60]),
+        ("iron", "鉄製", 1, [1000; 5], [0, 70, 0, 5, 10, 0, 0, 0, 60]),
         (
             "mithril",
             "ミスリル製",
             3,
-            [600, 1300, 1250, 1000, 1000, 2700],
+            [600, 1300, 1000, 1000, 2700],
             [0, 55, 0, 0, 70, 0, 20, 0, 80],
         ),
         (
             "adamantite",
             "アダマンタイト製",
             4,
-            [1800, 1350, 1700, 1800, 900, 4200],
+            [1800, 1350, 1800, 900, 4200],
             [0, 40, 0, 0, 15, 0, 0, 0, 100],
         ),
         (
             "wood",
             "木製",
             0,
-            [750, 800, 850, 1000, 1000, 650],
+            [750, 800, 1000, 1000, 650],
             [70, 5, 5, 15, 25, 30, 5, 0, 25],
         ),
         (
             "crimsonite",
             "血晶製",
             3,
-            [950, 1350, 1050, 1050, 1150, 2800],
-            [0, 20, 0, 25, 45, 0, 0, 35, 65],
+            [950, 1350, 1050, 1150, 2800],
+            [0, 20, 0, 10, 45, 0, 0, 35, 85],
         ),
     ] {
         let (id, name, tier, multipliers, properties) = expected;
@@ -237,12 +234,11 @@ fn scale_in_integer_units_without_overflow_or_weightless_gear() {
     };
     let content = edited(&[
         multiplier("weight", 1),
-        multiplier("protection", 65535),
         change(Kind::Item, "vest", "/base_weight_grams", 1),
-        change(Kind::Item, "vest", "/kind/armor/protection_points", 65535),
         // The heaviest piece there can be of the heaviest material.
         multiplier("attack", 65535),
-        change(Kind::Item, "sword", "/kind/weapon/attack_points", 65535),
+        change(Kind::Item, "sword", "/base_weight_grams", 65535),
+        change(Kind::Item, "sword", "/kind/weapon/striking_grams", 65535),
         change(Kind::Item, "scale_armor", "/base_weight_grams", 65_536_999),
         change(
             Kind::Material,
@@ -254,13 +250,14 @@ fn scale_in_integer_units_without_overflow_or_weightless_gear() {
     let catalog = catalog(&content);
     let heaviest = catalog.equipment("scale_armor", "gold").unwrap();
     assert_eq!(heaviest.weight_g(), 4_294_967_229);
-    assert!(catalog.equipment("sword", "iron").is_ok());
+    let hardest = catalog.equipment("sword", "iron").unwrap();
+    // A hundredth of a point for every gram and a half, times how well the material strikes.
+    let force = 65_535_u64 * 65_535 / 1500;
+    assert_eq!(u64::from(hardest.strike().unwrap().force), force);
     let coat = catalog.equipment("vest", "iron").unwrap();
     assert_eq!(coat.weight_g(), 1);
-    assert_eq!(
-        Body::new(Slot::Body, u16::MAX).protection(Some(&coat)),
-        65535 + 65535_u32 * 65535 / 1000
-    );
+    // Too thin to be told from nothing.
+    assert_eq!(coat.plate().unwrap().depth, 0);
     assert_eq!(Item::plain("羽".into(), 0).weight_g(), 0);
     assert_eq!(
         catalog.equipment("vest", "missing"),
@@ -323,7 +320,7 @@ impl Dice for EveryWay {
 /// How likely each material is for the beetle's armor, in parts per million.
 fn odds(content: &Content, danger: u32, depth: u32, kind: Option<&str>) -> BTreeMap<String, f64> {
     let catalog = catalog(content);
-    let (_, gear) = &enemy(content, &catalog, "iron_beetle");
+    let gear = &worn_by(content, &catalog, "iron_beetle");
     let origin = Origin {
         danger,
         depth,

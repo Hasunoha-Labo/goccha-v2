@@ -25,11 +25,11 @@ fn vitals_contract() {
         include_str!("../../../content/knowledge/appraisal.tsv"),
         include_str!("../../../client/combat.tsv"),
         include_str!("../../../content/vitals/metabolism.tsv"),
-        include_str!("../../../content/dungeons/layouts.tsv"),
+        goccha_sim::explore::Dungeons::built_in(),
     )
     .unwrap();
     let snapshot = GocchaExplore::live(world).snapshot();
-    assert_eq!(snapshot.len(), 8);
+    assert_eq!(snapshot.len(), 9);
     let vitals: VarDictionary = snapshot.get("vitals").unwrap().to();
     let keys = [
         "sp",
@@ -49,8 +49,114 @@ fn vitals_contract() {
     assert_eq!(threshold.to::<i64>(), 850);
 }
 
+/// A traveller who sets out at once, as the simulation's own budget has it (explore/tests/budget.rs).
+fn at_once(area: explore::Area) -> World {
+    let tuning = SurfaceTuning {
+        ramp_milliseconds: 0,
+        ..SurfaceTuning::STANDARD
+    };
+    World::with_tuning(area, SEED, tuning).unwrap()
+}
+
+/// What a view reads in every frame is always what a fresh look tells, and only what changed is
+/// copied for it: nothing at all in a frame without a tick, and the bag only when it is another.
+fn observation_contract() {
+    let world = World::expedition(
+        SEED,
+        &RegionInput::from_seed(SEED, SurfaceTuning::for_radius(64)),
+        &shipped().unwrap(),
+        include_str!("../../../content/knowledge/appraisal.tsv"),
+        include_str!("../../../client/combat.tsv"),
+        include_str!("../../../content/vitals/metabolism.tsv"),
+        explore::Dungeons::built_in(),
+    );
+    let mut client = GocchaExplore::live(world.unwrap());
+    for item in client.world.objects().items {
+        client.world.apply(PickUp(item.observed_id)).unwrap();
+    }
+    let mut last = client.world.objects().bag;
+    assert!(last.items.len() > 5);
+    client.observation();
+    let mut samples = [const { Vec::new() }; 3];
+    for turn in 0..400u64 {
+        match turn % 8 {
+            0 => client.world.apply(SetPaused(true)).unwrap(),
+            1 => {
+                use goccha_sim::explore::BagAction::{Drop, Rotate};
+                let row = &last.items[turn as usize / 8 % last.items.len()];
+                // Refused or not: the look is the same as a fresh one.
+                let action = [Drop(row.observed_id), Rotate(row.observed_id)];
+                let _ = client.world.bag_action(action[usize::from(turn > 32)]);
+            }
+            2 => client.world.apply(SetPaused(false)).unwrap(),
+            3 => client
+                .world
+                .apply(SetMove(MoveIntent::new(turn as i64 - 200, 300)))
+                .unwrap(),
+            _ => (),
+        }
+        client.advance((TICK_MICROS * (turn % 3)) as i64);
+        let seen = client.world.objects();
+        let start = Instant::now();
+        let fresh = vdict! {
+            "snapshot" => &client.snapshot(),
+            "objects" => &client.object_snapshot(),
+            "stairs" => &client.stairs_snapshot(),
+            "money" => &client.money(),
+        };
+        samples[0].push(start.elapsed().as_nanos());
+        COPIES.set(0);
+        let look = client.observation();
+        assert_eq!(look, fresh, "turn {turn}");
+        let copied = COPIES.get();
+        let rows = client.world.observe().entities.len()
+            + [
+                seen.combatants.len(),
+                seen.items.len(),
+                seen.residents.len(),
+            ]
+            .into_iter()
+            .chain([seen.chests.len(), seen.sacks.len(), seen.carts.len()])
+            .sum::<usize>();
+        let bag = if seen.bag == last {
+            0
+        } else {
+            seen.bag.items.len()
+        };
+        // No command and no tick: the look is still the last one.
+        let still = turn % 8 > 3 && turn % 3 == 0;
+        assert_eq!(copied, if still { 0 } else { rows + bag }, "turn {turn}");
+        last = seen.bag;
+        // So that there is one to time in every turn.
+        std::ops::DerefMut::deref_mut(&mut client.world);
+        COPIES.set(0);
+        let start = Instant::now();
+        let again = client.observation();
+        samples[1].push(start.elapsed().as_nanos());
+        assert_eq!(again, look, "turn {turn}");
+        assert_eq!(COPIES.get(), rows, "turn {turn}: the bag is the same");
+        COPIES.set(0);
+        assert!(client.advance(0).is_empty());
+        let start = Instant::now();
+        let same = client.observation();
+        samples[2].push(start.elapsed().as_nanos());
+        assert_eq!(same, look, "turn {turn}");
+        assert_eq!(COPIES.get(), 0, "turn {turn}: nothing changed");
+        assert_eq!(client.kept_ground(), client.query_ground());
+        assert_eq!(client.kept_person(), client.person());
+        COPIES.set(0);
+        client.kept_ground();
+        assert_eq!(COPIES.get(), 0, "turn {turn}: the same ground");
+    }
+    for (name, mut ns) in ["fresh", "changed", "unchanged"].into_iter().zip(samples) {
+        ns.sort_unstable();
+        println!("observation {name} {} ns", ns[ns.len() / 2]);
+    }
+}
+
 pub(super) fn run() {
     vitals_contract();
+    observation_contract();
     let mut late = GocchaExplore::live(crossed());
     let previous = late.world.observe().land_revision - 1;
     let remote = landmarks();
@@ -91,7 +197,7 @@ pub(super) fn run() {
                 }};
             }
             let input = area.clone();
-            let mut w = timed!("new", World::new(input, SEED));
+            let mut w = timed!("new", at_once(input));
             let rev = w.observe().land_revision;
             batch!("pause", 1024, w.apply(SetPaused(true)).unwrap());
             batch!(
@@ -113,9 +219,20 @@ pub(super) fn run() {
                 1
             );
             let snapshot = bridge!("snapshot", client.snapshot(), 1);
-            assert_eq!(snapshot.len(), 8);
+            assert_eq!(snapshot.len(), 9);
             assert!(snapshot.get("vitals").unwrap().is_nil(), "no laws, no body");
-            assert_eq!(bridge!("objects", client.object_snapshot(), 0).len(), 5);
+            let objects = bridge!("objects", client.object_snapshot(), 0);
+            let keys = [
+                "combatants",
+                "items",
+                "residents",
+                "chests",
+                "sacks",
+                "carts",
+                "bag",
+            ];
+            assert_eq!(objects.len(), keys.len());
+            assert!(keys.iter().all(|k| objects.contains_key(*k)));
             assert_eq!(bridge!("land_delta", client.land(rev as i64), 34).len(), 34);
             assert_eq!(bridge!("land_all", client.land(0), 214).len(), 214);
             assert_eq!(timed!("tick", w.advance(2 * TICK_MICROS)).len(), 1);
@@ -152,11 +269,24 @@ pub(super) fn run() {
                 .unwrap();
                 assert_eq!(
                     timed!("late_delta", late.world.land_since(previous)).len(),
-                    34
+                    46
                 );
                 timed!("late_all", late.world.land_since(0));
-                bridge!("late_land_delta", late.land(previous as i64), 34);
-                bridge!("late_land_all", late.land(0), 35219);
+                bridge!("late_land_delta", late.land(previous as i64), 46);
+                bridge!("late_land_all", late.land(0), 35217);
+                // This open route has no trees or cell features. The same journey must
+                // not copy its 35k bare tiles back into the view, only those in sight.
+                let seen = late
+                    .world
+                    .land_since(0)
+                    .iter()
+                    .filter(|l| l.visible)
+                    .count();
+                assert!((1..1000).contains(&seen), "{seen} tiles in sight");
+                assert_eq!(
+                    bridge!("late_to_draw", late.land_to_draw(), seen).len(),
+                    seen
+                );
             }
         }
         twins(field);
@@ -168,7 +298,7 @@ pub(super) fn run() {
 }
 
 fn twins(field: Field) {
-    let make = |twin| GocchaExplore::live(World::new(region(field, twin), SEED));
+    let make = |twin| GocchaExplore::live(at_once(region(field, twin)));
     let (mut a, mut b) = (make(false), make(true));
     assert_eq!(a.snapshot(), b.snapshot());
     assert_eq!(a.land(0), b.land(0));

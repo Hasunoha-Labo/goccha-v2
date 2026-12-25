@@ -29,7 +29,7 @@ fn region_work() {
     use Command::*;
     for field in FIELDS {
         let area = region(field, false);
-        let mut w = measure(field, "new", 9000, || World::new(area, SEED));
+        let mut w = measure(field, "new", 9000, || World::new(area, SEED).at_once());
         let before = w.observe().land_revision;
         for (name, command) in [
             ("pause", SetPaused(true)),
@@ -103,8 +103,8 @@ fn region_work() {
 fn region_twins_only_diverge_on_discovery() {
     use Command::*;
     for field in FIELDS {
-        let mut a = World::new(region(field, false), SEED);
-        let mut b = World::new(region(field, true), SEED);
+        let mut a = World::new(region(field, false), SEED).at_once();
+        let mut b = World::new(region(field, true), SEED).at_once();
         let compare = |a: &World, b: &World, rev| {
             assert_eq!(a.observe(), b.observe(), "{field:?}");
             assert_eq!(a.land_since(rev), b.land_since(rev), "{field:?}");
@@ -160,13 +160,13 @@ fn distant_landmarks_do_not_expand_the_perception_budget() {
 fn crossing_a_region_does_not_make_local_orders_search_the_interior() {
     let mut w = crossed();
     let rev = w.observe().land_revision;
-    let delta = measure(Field::Open, "late_delta", 34, || w.land_since(rev - 1));
+    let delta = measure(Field::Open, "late_delta", 46, || w.land_since(rev - 1));
     let all = measure(Field::Open, "late_all", 115000, || w.land_since(0));
     let known = all.len();
     assert_eq!(all.capacity(), all.len());
     assert_snapshot(&all);
-    assert_eq!(known, 35219);
-    assert_eq!(delta.len(), 34);
+    assert_eq!(known, 35217);
+    assert_eq!(delta.len(), 46);
     println!("crossed {known} entries");
     let click = Cell::new(1600, 1600).center();
     measure(Field::Open, "crossed", 90_000, || {
@@ -328,8 +328,8 @@ fn discovery_and_old_deltas_after_long_walks() {
             };
             (SIDE * SIDE) as usize
         ];
-        let fence = Cell::new(9, 9);
-        tiles[(9 * SIDE + 9) as usize].feature = Some(Feature::Fence);
+        let pond = Cell::new(9, 9);
+        tiles[(9 * SIDE + 9) as usize].ground = Ground::Water;
         let area = Area::new(
             SIDE,
             SIDE,
@@ -339,12 +339,12 @@ fn discovery_and_old_deltas_after_long_walks() {
             Cell::new(0, 0),
         )
         .unwrap();
-        let mut w = World::new(area, SEED);
+        let mut w = World::new(area, SEED).at_once();
         w.seed_walk(remembered_walk(end));
         let old = measure(Field::Open, "since1", delta_limit, || w.land_since(1));
         assert_eq!(old.len(), known);
         assert_snapshot(&old);
-        assert!(old.iter().all(|l| l.cell != fence));
+        assert!(old.iter().all(|l| l.cell != pond));
         let goal = Cell::new(end, end).center();
         let click = if end == 545 {
             goal
@@ -367,7 +367,7 @@ fn discovery_and_old_deltas_after_long_walks() {
         assert!(
             w.land_since(before.land_revision)
                 .iter()
-                .any(|l| l.cell == fence)
+                .any(|l| l.cell == pond)
         );
     }
 }
@@ -432,7 +432,7 @@ fn a_distant_exact_order_can_turn_at_a_blocked_horizontal_step() {
 fn cloning_shares_land_records_until_a_row_changes() {
     let mut rows = vec![".".repeat(192); 32];
     rows[8].replace_range(8..9, "S");
-    let mut w = World::new(super::support::build_owned(&rows), SEED);
+    let mut w = World::new(super::support::build_owned(&rows), SEED).at_once();
     w.seed_walk((0..32).flat_map(|y| (0..192).map(move |x| Cell::new(x, y))));
     let original = w.land_since(0);
     assert_eq!(original.len(), 32 * 192);

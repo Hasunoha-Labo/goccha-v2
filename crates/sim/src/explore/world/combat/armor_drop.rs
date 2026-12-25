@@ -2,6 +2,7 @@
 //! so the body does not cover it. Only the body, the land and what already
 //! lies there decide; no observer or camera does.
 use super::*;
+use crate::explore::EntityKind;
 
 /// Spots around the body as (ahead, right) of its facing, in Pos units, in
 /// order of preference. All are 640 units from the body. The first three stay
@@ -65,16 +66,15 @@ impl World {
     pub(super) fn armor_landing(&self, id: PersistentId) -> Pos {
         let plane = self.individuals.plane(id);
         let area = plane.area(&self.area).expect("live plane");
-        let stairs: Vec<_> = if plane.exit(&self.area).is_some() {
-            vec![area.start().center()]
-        } else {
-            area.places()
-                .iter()
-                .filter(|p| p.kind == crate::explore::EntityKind::DungeonEntrance)
-                .map(|p| p.position)
-                .collect()
-        };
-        let (body, facing) = self.individuals.read_character(id, |p, m, _| (p, m.facing));
+        let stairs: Vec<_> = area
+            .places()
+            .iter()
+            .filter(|p| matches!(p.kind, EntityKind::DungeonEntrance | EntityKind::Stair))
+            .map(|p| p.position)
+            .collect();
+        let (body, facing) = self
+            .individuals
+            .read_character(id, |p, m, _| (p, m.facing()));
         // Items and other fallen bodies stay where they lie. The living move on.
         let lying: Vec<_> = self
             .individuals
@@ -86,8 +86,8 @@ impl World {
             })
             .map(|(_, at)| at)
             .collect();
-        let chests = self.individuals.standing(id).solid;
-        let open = |cell| area.walkable(cell) && !chests.contains(&cell);
+        let standing = self.individuals.standing(id);
+        let open = |cell| area.walkable(cell) && !standing.stops(cell);
         landing(open, &stairs, &lying, body, facing)
     }
 }

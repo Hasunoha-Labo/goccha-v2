@@ -32,7 +32,7 @@ static func veil_of(view: Node3D) -> Image:
 ## do not, and the upper parts of the latter, uncut.
 static func read(view: Node3D, whole := false) -> Dictionary:
 	var veil := veil_of(view)
-	var jag: float = view.terrain.cave.walls._form.jag
+	var walls: RefCounted = view.terrain.cave.walls
 	var found := {}
 	var upper := {}
 	for chunk: Node3D in view.terrain.get_children():
@@ -41,6 +41,7 @@ static func read(view: Node3D, whole := false) -> Dictionary:
 			continue
 		var arrays := node.mesh.surface_get_arrays(0)
 		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 		var cells: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
 		var sides: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
 		var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
@@ -52,13 +53,14 @@ static func read(view: Node3D, whole := false) -> Dictionary:
 				found[cell] = PackedVector3Array()
 			var corner := [node.global_transform * points[i], node.global_transform * points[order[t + 1]],
 				node.global_transform * points[order[t + 2]]]
-			for point: Vector3 in corner:
-				found[cell].append(_placed(point, sides[i].y, Look.LOW if gone > 0.0 else 1.0, jag))
+			if Walls.stays(sides[i].x, normals[i], points[i].y - sides[i].y, gone > 0.0, walls._rock != null, walls.low()):
+				for point: Vector3 in corner:
+					found[cell].append(_placed(point, sides[i].y, gone > 0.0, walls))
 			if sides[i].x == 0.0 and gone > 0.0:
 				if not upper.has(cell):
 					upper[cell] = PackedVector3Array()
 				for point: Vector3 in corner:
-					upper[cell].append(_placed(point, sides[i].y, 1.0, jag))
+					upper[cell].append(_placed(point, sides[i].y, false, walls))
 	return {"solid": found, "upper": upper}
 
 
@@ -81,11 +83,13 @@ static func joined(by_cell: Dictionary) -> PackedVector3Array:
 	return out
 
 
-static func _placed(point: Vector3, ground: float, rise: float, jag: float) -> Vector3:
+static func _placed(point: Vector3, ground: float, cut: bool, walls: RefCounted) -> Vector3:
+	var rock: bool = walls._rock != null
 	var height := point.y - ground
-	height *= rise if height > 0.0 else 1.0
+	if cut:
+		height = Walls.lowered(height, rock, walls.low())
 	var from := Vector3(point.x, ground + height, point.z)
-	return from + Walls.stray(from, height, jag)
+	return from if rock else from + Walls.stray(from, height, Look.JAG)
 
 
 static func _gone(veil: Image, cell: Vector2i, other: float) -> float:

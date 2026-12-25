@@ -93,9 +93,21 @@ explore_pause={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"device":-1,"physical_keycode":32), Object(InputEventKey,"device":-1,"physical_keycode":80)]
 }
+chart={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":77)]
+}
 explore_aim={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"device":-1,"physical_keycode":4194325)]
+}
+explore_metrics={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":4194334)]
+}
+explore_crouch={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":86)]
 }
 journey_menu={
 "deadzone": 0.2,
@@ -112,6 +124,104 @@ journey_load={
 map_copy_remove={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"device":-1,"physical_keycode":4194312), Object(InputEventKey,"device":-1,"physical_keycode":4194308)]
+}
+bag={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":4194306)]
+}
+stats={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":75)]
+}
+attack_nearest={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":74)]
+}
+take={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":71)]
+}
+take_next={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":88)]
+}
+use_stairs={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"shift_pressed":true,"physical_keycode":44), Object(InputEventKey,"device":-1,"shift_pressed":true,"physical_keycode":46), Object(InputEventKey,"device":-1,"keycode":60), Object(InputEventKey,"device":-1,"keycode":62)]
+}
+show_takeable={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":4194328)]
+}
+wake={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":4194309), Object(InputEventKey,"device":-1,"physical_keycode":4194310)]
+}
+item_equip={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":69)]
+}
+item_use={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":85)]
+}
+item_rotate={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":84)]
+}
+loot_take_all={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":82)]
+}
+hotbar_1={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":49)]
+}
+hotbar_2={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":50)]
+}
+hotbar_3={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":51)]
+}
+hotbar_4={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":52)]
+}
+hotbar_5={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":53)]
+}
+hotbar_6={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":54)]
+}
+hotbar_7={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":55)]
+}
+hotbar_8={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":56)]
+}
+hotbar_9={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":57)]
+}
+hotbar_10={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":48)]
+}
+ui_cancel={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"device":-1,"physical_keycode":4194305), Object(InputEventKey,"device":-1,"keycode":4194305), Object(InputEventJoypadButton,"device":-1,"button_index":1)]
+}
+
+[shader_globals]
+see_through_rest={
+"type": "float",
+"value": 0.35
 }
 
 [rendering]

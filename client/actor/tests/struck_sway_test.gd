@@ -4,6 +4,7 @@ extends "res://actor/tests/creature_joins_test.gd"
 ## reach, near its place, and comes back; its own blow lands as the twin's; and whatever befalls it next, nothing jumps.
 
 const Figure := preload("res://actor/protagonist_figure.gd")
+const RigPose := preload("res://actor/rig_pose.gd")
 const StruckSway := preload("res://actor/struck_sway.gd")
 const Blow := preload("res://actor/fall_blow.gd")
 const FallGround := preload("res://actor/fall_ground.gd")
@@ -25,6 +26,7 @@ const DRAGGED := 0.14
 ## No part of one that is felled goes further into the ground [m].
 const FELLED_SUNK := 0.012
 const LASTS_TICKS := 46
+const CLOAK := ["cape_0", "cape_1"]
 ## What a body is at as it is struck, and once more later: [script, first tick a blow may land at,
 ## last, ticks to the next blow, or 0].
 const TAKEN := [
@@ -46,24 +48,31 @@ const WIELDED := ["sword", "spear"]
 const HOVERS := 0.002
 const HOVERED := 0.012
 
-## By who is struck (_find_hardest).
+## By who is struck (_find_hardest), and by who gives way (_kick).
 var _hardest := {}
+## By kind, once known (_ends_of).
+var _ends := {}
+var _kicks := {}
+## By who and what it does (_unstruck).
+var _alone := {}
+
+
+static func bodies() -> Array:
+	return Bodies.ROWS.keys() + [HERO]
 
 
 func _run() -> void:
-	var failures: Array[String] = []
 	_find_hardest()
-	for kind: String in Bodies.ROWS.keys() + [HERO]:
-		for check: Callable in [_goes_with_the_blow, _stays_out_of_the_ground, _lands_its_own_blow, _keeps_from_jumping, _falls_from_where_it_swung, _falls_clear_of_the_ground, _frames_do_not_matter]:
-			var failure: String = check.call(kind)
-			if failure != "":
-				failures.append("%s, %s: %s" % [kind, check.get_method(), failure])
-	if not failures.is_empty():
-		push_error("\n".join(failures))
-		quit(1)
-		return
-	print("GOCCHA_TEST_OK")
-	quit()
+	Shares.run(self, _trial)
+
+
+func _trial(kind: String) -> String:
+	var failures := PackedStringArray()
+	for check: Callable in [_goes_with_the_blow, _stays_out_of_the_ground, _lands_its_own_blow, _keeps_from_jumping, _falls_from_where_it_swung, _falls_clear_of_the_ground, _frames_do_not_matter]:
+		var failure: String = check.call(kind)
+		if failure != "":
+			failures.append("%s: %s" % [check.get_method(), failure])
+	return "\n".join(failures)
 
 
 func _body(kind: String) -> Node3D:
@@ -104,12 +113,39 @@ func _bones(body: Node3D) -> Skeleton3D:
 	return body.skeleton if body is Creature else body.skeleton()
 
 
+## Where its bones are, and of each thing that hangs from one, such as the lid of a chest, the end furthest from it.
 func _places(body: Node3D) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	var bones := _bones(body)
 	for bone in bones.get_bone_count():
 		out.append(bones.global_transform * bones.get_bone_global_pose(bone).origin)
+	if body is Creature:
+		for end: Array in _ends_of(body):
+			out.append(bones.global_transform * bones.get_bone_global_pose(end[0]) * (end[1] as Vector3))
 	return out
+
+
+## [bone, where in its frame] of what hangs from each.
+func _ends_of(body: Node3D) -> Array:
+	if not _ends.has(body.kind):
+		_ends[body.kind] = _hooks(body).map(func(hook: BoneAttachment3D) -> Array:
+			var end := Vector3.ZERO
+			for mesh: MeshInstance3D in hook.find_children("*", "MeshInstance3D", true, false):
+				for i in 8:
+					var at := RigPose.transform_under(mesh, hook) * mesh.get_aabb().get_endpoint(i)
+					end = at if at.length() > end.length() + 0.001 else end
+			return [_bones(body).find_bone(hook.bone_name), end])
+	return _ends[body.kind]
+
+
+func _hooks(body: Node3D) -> Array[Node]:
+	return _bones(body).find_children("*", "BoneAttachment3D", false, false) if body is Creature else ([] as Array[Node])
+
+
+## What the place of that number belongs to.
+func _place_name(body: Node3D, place: int) -> String:
+	var bones := _bones(body)
+	return bones.get_bone_name(place) if place < bones.get_bone_count() else "what hangs from " + str(_hooks(body)[place - bones.get_bone_count()].bone_name)
 
 
 ## Where the body itself is: the bone that carries it, or all of it.
@@ -153,7 +189,7 @@ func _find_hardest() -> void:
 func _goes_with_the_blow(kind: String) -> String:
 	var body := _body(kind)
 	var twin := _body(kind)
-	var points := _points_by_bone(body)
+	var points := Probe.corners(_bones(body))
 	var ticks := _ticks(body, [["idle", 4, 0], ["hurt", 10, 0], ["idle", 60, 0]])
 	var furthest := 0.0
 	var skated := 0.0
@@ -233,7 +269,7 @@ func _stays_out_of_the_ground(kind: String) -> String:
 		if kind == HERO:
 			for one: Node3D in [body, twin]:
 				one.wear({"hand": weapon, "body": ""})
-		var points := _points_by_bone(body)
+		var points := Probe.corners(_bones(body))
 		var own: Array = EnemyRecord.wielded(weapon) if kind == HERO else blows.back()
 		var fought := [["idle", 4, 0], ["windup", own[0], 0], ["strike", own[1], 0]]
 		var opened: int = 4 + own[0] + own[1]
@@ -272,61 +308,9 @@ func _stays_out_of_the_ground(kind: String) -> String:
 	return "%.4f m into the ground: %s" % deepest if deepest[0] > SUNK else ""
 
 
-## Every vertex once, by the bones that move it: {[bone, weight, ...]: [the box about them and they
-## themselves, in each bone's frame]}.
-func _points_by_bone(body: Node3D) -> Dictionary:
-	var bones := _bones(body)
-	var by := {}
-	for drawn in Probe._drawn(bones):
-		var binds: Array[int] = []
-		for bind in drawn.skin.get_bind_count():
-			var bone := drawn.skin.get_bind_bone(bind)
-			binds.append(bone if bone >= 0 else bones.find_bone(drawn.skin.get_bind_name(bind)))
-		for surface in drawn.mesh.get_surface_count():
-			var arrays := drawn.mesh.surface_get_arrays(surface)
-			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-			var per := (arrays[Mesh.ARRAY_BONES] as PackedInt32Array).size() / vertices.size()
-			for v in vertices.size():
-				var key := []
-				var at := PackedVector3Array()
-				for k in range(v * per, (v + 1) * per):
-					var weight: float = arrays[Mesh.ARRAY_WEIGHTS][k]
-					if weight > 0.0:
-						var bind: int = arrays[Mesh.ARRAY_BONES][k]
-						key.append_array([binds[bind], weight])
-						at.append(drawn.skin.get_bind_pose(bind) * vertices[v])
-				by.get_or_add(key, {})[at] = true
-	var out := {}
-	for key: Array in by:
-		var seen := []
-		for i in key.size() / 2:
-			var points := PackedVector3Array((by[key].keys() as Array).map(func(at: PackedVector3Array) -> Vector3: return at[i]))
-			seen.append([Probe._bounds(points), points])
-		out[key] = seen
-	return out
-
-
-## How deep the deepest part is, and which, if it is deeper than `known`.
-func _depth(body: Node3D, points: Dictionary, known: float) -> Array:
-	var bones := _bones(body)
-	var deepest := [known, ""]
-	for key: Array in points:
-		var rows: Array[Vector4] = []
-		var low := 0.0
-		for i in key.size() / 2:
-			var place := bones.global_transform * bones.get_bone_global_pose(key[2 * i])
-			var weight: float = key[2 * i + 1]
-			rows.append(Vector4(place.basis.x.y, place.basis.y.y, place.basis.z.y, place.origin.y) * weight)
-			low += (place * (points[key][i][0] as AABB)).position.y * weight
-		if low >= -deepest[0]:
-			continue
-		for v in (points[key][0][1] as PackedVector3Array).size():
-			var high := 0.0
-			for i in rows.size():
-				var at: Vector3 = points[key][i][1][v]
-				high += rows[i].dot(Vector4(at.x, at.y, at.z, 1.0))
-			if -high > deepest[0]:
-				deepest = [-high, bones.get_bone_name(key[0])]
+## How deep the deepest part is, and which, if it is deeper than `known`: what the hero holds too.
+func _depth(body: Node3D, corners: Array[Dictionary], known: float) -> Array:
+	var deepest := Probe.depth(_bones(body), corners, known)
 	var held: MeshInstance3D = null if body is Creature else body._gear.weapon()
 	if held != null:
 		var box := held.mesh.get_aabb()
@@ -338,14 +322,16 @@ func _depth(body: Node3D, points: Dictionary, known: float) -> Array:
 
 
 ## Struck at any moment of its windup or before, it strikes as one that was not: from the last of
-## the windup until its recovery is over. Struck in the tick its blow lands, that blow is met as is.
+## the windup until its recovery is over. Struck in the tick its blow lands, that blow is met as is,
+## but for the cloak, which gives way at once.
 func _lands_its_own_blow(kind: String) -> String:
 	for blow: Array in blows:
 		var before := 8
+		var script := [["idle", before, 0], ["windup", blow[0], 0], ["strike", blow[1], 0], ["recover", blow[2], 0]]
+		var twin: Array[PackedVector3Array] = _unstruck(kind, script).places
 		for struck in range(0, before + blow[0] + 1, 3):
 			var body := _body(kind)
-			var twin := _body(kind)
-			var ticks := _ticks(body, [["idle", before, 0], ["windup", blow[0], 0], ["strike", blow[1], 0], ["recover", blow[2], 0]])
+			var ticks := _ticks(body, script)
 			var lands: int = before + blow[0]
 			var sway := StruckSway.new()
 			var swung := 0.0
@@ -354,30 +340,31 @@ func _lands_its_own_blow(kind: String) -> String:
 					sway.take(tick, _blow(1.0, _hardest[kind]), 1.0)
 					sway.stop(tick, HELD)
 				_pose(body, ticks[tick], tick, sway if tick >= struck else null)
-				_pose(twin, ticks[tick], tick, null)
-				var apart := _furthest_apart(body, twin)
+				var apart := _furthest_apart(body, twin[tick], CLOAK if tick == struck else [])
 				swung = maxf(swung, apart)
 				if (tick == lands or (struck < lands and tick >= lands - 0.04 * blow[0])) and apart > 0.0001:
 					return "struck at tick %d of a windup of %d, it is %.4f m off at tick %d" % [struck - before, blow[0], apart, tick - before]
 			body.free()
-			twin.free()
 			if swung < 0.02 and struck < lands - 12:
 				return "struck at tick %d of a windup of %d, it did not give way" % [struck - before, blow[0]]
 	return ""
 
 
-func _furthest_apart(body: Node3D, twin: Node3D) -> float:
+func _furthest_apart(body: Node3D, other: PackedVector3Array, but_for: Array = []) -> float:
 	var one := _places(body)
-	var other := _places(twin)
 	var most := 0.0
 	for bone in one.size():
+		if _place_name(body, bone) in but_for:
+			continue
 		most = maxf(most, one[bone].distance_to(other[bone]))
 	return most
 
 
 ## How suddenly the hardest blow has a body that stands give way, from any side [m a tick].
 func _kick(kind: String) -> float:
-	return range(0, 9).map(func(tick: int) -> float: return _swung(kind, [["idle", 60, 0]], [tick], -1).jerk[false]).max()
+	if not _kicks.has(kind):
+		_kicks[kind] = range(0, 9).map(func(tick: int) -> float: return _swung(kind, [["idle", 60, 0]], [tick], -1).jerk[false]).max()
+	return _kicks[kind]
 
 
 func _keeps_from_jumping(kind: String) -> String:
@@ -452,6 +439,7 @@ func _falls_limp_from_where_it_swung(kind: String) -> String:
 func _falls_clear_of_the_ground(kind: String) -> String:
 	var body := _body(kind)
 	var limp: bool = not body is Creature or body.falls_limp()
+	var corners := Probe.corners(_bones(body))
 	body.free()
 	if limp:
 		return ""
@@ -469,7 +457,7 @@ func _falls_clear_of_the_ground(kind: String) -> String:
 						sway.stop(tick, FELLED)
 					_pose(body, ticks[tick], tick, sway if swings and tick >= walked else null)
 					if tick > walked + felled and tick % 2 == 0:
-						var deep := -float(Probe.lowest(body.skeleton, 0.0, []).all)
+						var deep: float = _depth(body, corners, deepest[0])[0]
 						if deep > deepest[0]:
 							deepest = [deep, "walked %d, felled after %d, swings %s, tick %d" % [walked, felled, swings, tick - walked - felled]]
 				body.free()
@@ -481,11 +469,7 @@ func _falls_clear_of_the_ground(kind: String) -> String:
 ## how far off its place the body is drawn. Each of `blows` is taken at its tick.
 func _swung(kind: String, script: Array, blows: Array, felled: int) -> Dictionary:
 	var body := _body(kind)
-	var twin := _body(kind)
-	# One more that is only where its joins have it, without its weight going to and fro.
-	var plain := _body(kind) if body is Creature and script.any(func(part: Array) -> bool: return part[0] == "move") else null
-	if plain != null:
-		plain._weight._row = {"shift": 0.0, "sink": 0.0, "lean": {}}
+	var alone := _unstruck(kind, script)
 	var sway := StruckSway.new()
 	var last := PackedVector3Array()
 	var pace := PackedVector3Array()
@@ -498,9 +482,8 @@ func _swung(kind: String, script: Array, blows: Array, felled: int) -> Dictionar
 		if tick == felled:
 			sway.stop(tick, FELLED)
 		_pose(body, ticks[tick], tick, sway)
-		_pose(twin, ticks[tick], tick, null)
 		var one := _places(body)
-		var other := _places(twin)
+		var other: PackedVector3Array = alone.places[tick]
 		var by := PackedVector3Array()
 		var gone := PackedVector3Array()
 		var stilled: bool = ticks[tick].phase == "windup" and tick >= ticks[tick].start + 0.7 * ticks[tick].ticks
@@ -511,18 +494,40 @@ func _swung(kind: String, script: Array, blows: Array, felled: int) -> Dictionar
 			if not pace.is_empty() and gone[bone].distance_to(pace[bone]) > seen.jerk[stilled]:
 				seen.jerk[stilled] = gone[bone].distance_to(pace[bone])
 				seen.when[stilled] = tick
-				seen.part[stilled] = _bones(body).get_bone_name(bone)
+				seen.part[stilled] = _place_name(body, bone)
 		last = by
 		pace = gone
+		if not alone.plain.is_empty():
+			var off: Vector3 = _middle(body) - alone.plain[tick]
+			seen.off = maxf(seen.off, Vector2(off.x, off.z).length())
+	body.free()
+	return seen
+
+
+## A twin at `script` that nothing strikes, tick by tick: where its parts are, and where it is that walks, only where
+## its joins have it, without its weight going to and fro. It does the same beside every blow, so it does it once.
+func _unstruck(kind: String, script: Array) -> Dictionary:
+	var key := [kind, script]
+	if _alone.has(key):
+		return _alone[key]
+	var twin := _body(kind)
+	var plain := _body(kind) if twin is Creature and script.any(func(part: Array) -> bool: return part[0] == "move") else null
+	if plain != null:
+		plain._weight._row = {"shift": 0.0, "sink": 0.0, "lean": {}}
+	var places: Array[PackedVector3Array] = []
+	var middles := PackedVector3Array()
+	var ticks := _ticks(twin, script)
+	for tick in ticks.size():
+		_pose(twin, ticks[tick], tick, null)
+		places.append(_places(twin))
 		if plain != null:
 			_pose(plain, ticks[tick], tick, null)
-			var off: Vector3 = _middle(body) - _middle(plain) + plain._model.global_position - plain.global_position
-			seen.off = maxf(seen.off, Vector2(off.x, off.z).length())
+			middles.append(_middle(plain) - plain._model.global_position + plain.global_position)
 	if plain != null:
 		plain.free()
-	body.free()
 	twin.free()
-	return seen
+	_alone[key] = {"places": places, "plain": middles}
+	return _alone[key]
 
 
 ## One frame a tick or four, and a second look at the same moment.
@@ -550,7 +555,7 @@ func _frames_do_not_matter(kind: String) -> String:
 			_pose(bodies[0], row, tick, sways[0])
 			_pose(bodies[1], row, tick, sways[1])
 			_pose(bodies[1], row, tick, sways[1])
-			var apart := _furthest_apart(bodies[0], bodies[1])
+			var apart := _furthest_apart(bodies[0], _places(bodies[1]))
 			if apart > SAME:
 				return "tick %d of %s is %.4f m elsewhere when slowed" % [tick, script, apart]
 		for body in bodies:

@@ -3,6 +3,7 @@ extends SceneTree
 
 const Driver := preload("res://explore/tests/driver.gd")
 const WorldPort := preload("res://explore/world_port.gd")
+const JourneyStart := preload("res://explore/tests/journey_start.gd")
 const NAMED := ["content/materials/materials.json: .: ", "content/knowledge/appraisal.tsv: ",
 	"client/combat.tsv: combat: ", "content/vitals/metabolism.tsv: ", "content/dungeons/layouts.tsv: "]
 
@@ -26,11 +27,16 @@ func _run() -> void:
 			world = begun.get("world")
 		elif begun.has("world") or not begun.get("error", "").begins_with(NAMED[i]):
 			failure = "definition %d was answered with %s" % [i, begun]
-	# The third land has no river. Named, it is still the one that begins.
+	# The third land has no river. Named, it is still the one that begins; asked for every dungeon,
+	# the first land from it on that has them all does, whichever that is in lands this small.
 	var named: Dictionary = GocchaExplore.expedition(3, 64, texts[0], texts[1], texts[2], texts[3], texts[4])
-	var whole: Dictionary = GocchaExplore.expedition_with_every_dungeon(3, 64, texts[0], texts[1], texts[2], texts[3], texts[4])
-	if failure == "" and (named.world.seed() != 3 or whole.world.seed() != 4):
-		failure = "from the third land: %s named, %s with every dungeon" % [named.world.seed(), whole.world.seed()]
+	var whole: Array[int] = []
+	while failure == "" and (whole.is_empty() or 2 + whole.size() < whole[0]):
+		var begun := GocchaExplore.set_out(3 + whole.size(), 64, true, texts[0], PackedStringArray(texts.slice(1)),
+				JourneyStart.text(8, 0))
+		whole.append(begun.under_way.arrive().world.seed() if begun.has("under_way") else -1)
+	if failure == "" and (named.world.seed() != 3 or whole[0] <= 3 or whole.count(whole[0]) != whole.size()):
+		failure = "from the third land: %s named, %s with every dungeon, by the land asked from" % [named.world.seed(), whole]
 	if world == null or failure != "":
 		push_error("invalid departure configuration: " + failure)
 		quit(1)
@@ -131,7 +137,7 @@ func _check(drive: Driver) -> String:
 		return "no weight order button"
 	await _step(drive)
 	var spear := _named_row(port, "鉄製の槍")
-	if spear.weight_g != 4200 or not _placed(port, spear.observed_id, 0, 0, 1, 4) or not _placed(port, id, 1, 0, 1, 3):
+	if spear.weight_g != 4200 or not _placed(port, spear.observed_id, 0, 0, 5, 1) or not _placed(port, id, 5, 0, 1, 3):
 		return "weight order was not reflected in the bag: " + str(port.objects.bag)
 	var weight: Label = ui.book.find_child("WeightText", true, false)
 	if weight.text != "%.1fs / %.1fs" % [port.objects.bag.weight_g / 1000.0, port.objects.bag.max_weight_g / 1000.0]:
@@ -263,7 +269,7 @@ func _appraise(drive: Driver, ui: Control) -> String:
 		return "appraisal result not reported: " + ui._footer.text
 	if drive.view._status.text.contains("受け付けられなかった操作"):
 		return "a bag refusal reached the status line as a raw code: " + drive.view._status.text
-	if not after.description.contains("間合い 1.5 m") or not after.description.contains("予備 0.16 秒 / 硬直 0.25 秒"):
+	if not after.description.contains("間合い 1.5 m") or not after.description.contains("予備 0.16 秒 / 硬直 0.23 秒"):
 		return "tooltip units: " + after.description
 	return ""
 
@@ -287,7 +293,7 @@ func _count(port: RefCounted, name: String) -> int:
 func _contract(port: RefCounted) -> String:
 	var vocabulary: Dictionary = GocchaExplore.bag_vocabulary()
 	for pair in [["row_actions", BagContract.ROW_ACTIONS], ["bag_actions", BagContract.BAG_ACTIONS],
-			["refusals", BagContract.REFUSALS]]:
+			["refusals", BagContract.REFUSALS], ["worn_slots", BagContract.WORN_SLOTS]]:
 		if str(vocabulary[pair[0]]) != str(pair[1]):
 			return "BagContract.%s differs from Rust: %s" % [pair[0], vocabulary[pair[0]]]
 	var row: Dictionary = port.objects.bag.items[0]

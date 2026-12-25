@@ -1,0 +1,77 @@
+{
+ "schema": "goccha.wildlife-motion",
+ "body": "frog",
+ "fps": 30,
+ "actions": {
+  "rest": {
+   "play_range": [
+    0,
+    431
+   ],
+   "duration_sec": 14.4,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
+  },
+  "move": {
+   "play_range": [
+    0,
+    19
+   ],
+   "duration_sec": 0.666667,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.9,
+     "share": 0.4
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.9,
+     "share": 0.4
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 0.42
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 0.42
+    }
+   ],
+   "stride_cycles": 1,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.36
+    ]
+   }
+  }
+ }
+}

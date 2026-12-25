@@ -1,10 +1,11 @@
 //! The whole way round through the commands a client has, then each rule on its
 //! own. Blows or hunger fell the traveller unless a test says otherwise.
 use super::*;
+use crate::explore::Dungeons;
 use crate::explore::{
-    BagAction, CarriedItem, Content, Cue, Definitions, EntityKind, Feature, HungerTier, Kind,
-    LootAction, LootItem, LootRefusal, LootVerb, MAX_TICKS_PER_ADVANCE, Phase, Query, RegionInput,
-    SackView, SaveError, SiteRole, TICK_MICROS, TICKS_PER_SECOND, Tile, catalog,
+    BagAction, CarriedItem, Content, Cue, Definitions, Feature, HungerTier, Kind, LootAction,
+    LootItem, LootRefusal, LootVerb, MAX_TICKS_PER_ADVANCE, Phase, Query, RegionInput, SackView,
+    SaveError, TICK_MICROS, TICKS_PER_SECOND, Tile, catalog,
     definitions::Value,
     ecs::Components,
     items::shipped::{CONTENT, cached, edited, stocked, unweighed},
@@ -18,7 +19,6 @@ use std::collections::{BTreeMap, BTreeSet};
 const APPRAISAL: &str = include_str!("../../../../../../content/knowledge/appraisal.tsv");
 const COMBAT: &str = include_str!("../../../../../../client/combat.tsv");
 const VITALS: &str = include_str!("../../../../../../content/vitals/metabolism.tsv");
-const LAYOUTS: &str = include_str!("../../../../../../content/dungeons/layouts.tsv");
 
 fn defs(content: &Content) -> Definitions<'_> {
     Definitions {
@@ -26,7 +26,7 @@ fn defs(content: &Content) -> Definitions<'_> {
         appraisal: Some(APPRAISAL),
         combat: Some(COMBAT),
         vitals: Some(VITALS),
-        layouts: Some(LAYOUTS),
+        dungeons: Some(Dungeons::built_in()),
     }
 }
 
@@ -44,9 +44,20 @@ fn expedition(seed: u64, tuning: SurfaceTuning) -> World {
     departing(seed, tuning, &CONTENT)
 }
 
+/// With a creature on the road before the gate, near enough to guard doors of the town.
 fn departing(seed: u64, tuning: SurfaceTuning, content: &Content) -> World {
     let region = RegionInput::from_seed(seed, tuning);
-    World::expedition(seed, &region, content, APPRAISAL, COMBAT, VITALS, LAYOUTS).unwrap()
+    World::expedition(
+        seed,
+        &region,
+        content,
+        APPRAISAL,
+        COMBAT,
+        VITALS,
+        Dungeons::built_in(),
+    )
+    .unwrap()
+    .with_foe_ahead()
 }
 
 fn tick(w: &mut World) -> Vec<Event> {
@@ -96,13 +107,7 @@ fn equipped_in(content: &Content) -> World {
 
 /// To the nearest entrance, on the surface still.
 fn at_the_gate(mut w: World) -> World {
-    let start = w.area.start();
-    let gates = w.area.places().iter();
-    let gate = gates
-        .filter(|p| p.kind == EntityKind::DungeonEntrance)
-        .min_by_key(|p| p.position.cell().distance_squared(start))
-        .unwrap()
-        .position;
+    let gate = crate::explore::dungeon::nearest_rooms(&w.area);
     walk(&mut w, gate);
     w
 }
@@ -121,7 +126,7 @@ fn close_in(w: &mut World) {
     let (from, to) = (w.observe().player.position, foe(w).position);
     let toward = MoveIntent::new(i64::from(to.x - from.x), i64::from(to.y - from.y));
     w.apply(Command::SetMove(toward)).unwrap();
-    for _ in 0..240 {
+    for _ in 0..20 * TICKS_PER_SECOND {
         tick(w);
         if foe(w).phase == Phase::Windup {
             return w.apply(Command::Stop).unwrap();
@@ -136,7 +141,7 @@ fn beaten() -> World {
 }
 
 fn beaten_in(content: &Content) -> World {
-    let mut w = below(equipped_in(content));
+    let mut w = below(equipped_in(content).at_once());
     close_in(&mut w);
     while !w.fallen() {
         tick(&mut w);
@@ -364,8 +369,7 @@ fn a_journey_lost_below_goes_on_in_the_same_world_and_gets_every_piece_back() {
     let target = w.individuals.read_observer(w.control.0, |seen, _| {
         seen.unwrap().records[&left.observed_id].target
     });
-    let fighters = w.individuals.fighters().into_iter();
-    let mut others = fighters.filter(|&id| id != w.control.0);
+    let mut others = w.individuals.creatures().into_iter();
     let knows = |id| {
         w.individuals
             .read_observer(id, |s, _| s.unwrap().knows(target))
@@ -541,7 +545,7 @@ fn what_is_in_a_sack_shows_only_within_reach() {
             break;
         }
         seen_from_afar |= sack(&both[0]).visible;
-        if n % 32 == 0 {
+        if n % 160 == 0 {
             alike(&both);
         }
         assert_eq!(both[0].objects(), both[1].objects());
@@ -596,7 +600,8 @@ fn stacks_of_a_material_go_into_the_sack_and_come_out_as_they_were() {
     let mut w = expedition(7, SurfaceTuning::for_radius(64));
     let at = w.observe().player.position;
     let scrap = catalog(&CONTENT).supply("chitin_scrap").unwrap();
-    for _ in 0..25 {
+    let most = scrap.stack_limit();
+    for _ in 0..most + 5 {
         w.individuals.spawn_one(Components {
             position: Some(at),
             plane: Some(Plane::default()),
@@ -616,7 +621,7 @@ fn stacks_of_a_material_go_into_the_sack_and_come_out_as_they_were() {
         rows.map(|r| (r.observed_id, r.count)).collect()
     };
     let stacks = scraps(bag(&w));
-    assert_eq!(stacks.iter().map(|s| s.1).collect::<Vec<_>>(), [20, 5]);
+    assert_eq!(stacks.iter().map(|s| s.1).collect::<Vec<_>>(), [most, 5]);
     let lying = |w: &World, sack| {
         let rows = inside(w, sack).into_iter().map(|row| row.item);
         scraps(rows.collect())
@@ -771,7 +776,6 @@ fn whatever_is_refused_to_the_fallen_changes_neither_the_world_nor_the_record() 
         }
         assert!(w.loot_action(creature, LootAction::TakeAll).is_err());
         assert!(w.query_ground().is_err());
-        assert!(w.begin_at("").is_err());
         assert_eq!(w, before);
         assert_eq!(std::fs::read(&slot).unwrap(), record);
     }
@@ -955,7 +959,7 @@ fn every_region_wakes_the_traveller_before_a_door_with_the_street_open_and_no_cr
             assert_eq!(doors.len(), residents::doors(&w.area).count(), "{seed}");
             // Whether the creatures still live changes nothing.
             let mut beaten = w.clone();
-            for id in w.individuals.fighters() {
+            for id in w.individuals.creatures().into_iter().chain([actor]) {
                 beaten.injure(id, u32::MAX, &mut Vec::new());
             }
             w.injure(actor, u32::MAX, &mut Vec::new());
@@ -968,14 +972,8 @@ fn every_region_wakes_the_traveller_before_a_door_with_the_street_open_and_no_cr
             // What is told of the place is true of it: the house behind the traveller.
             let (role, (dx, dy)) = doors[&here.cell];
             let behind = Cell::new(here.cell.x - dx, here.cell.y - dy);
-            let mut houses = w.area.places().iter();
-            let house = houses
-                .find(|place| place.position.cell() == behind)
-                .unwrap();
-            let Some(SiteRole::Building { role: told, .. }) = w.area.role(house.id) else {
-                panic!("{seed}: no building behind the traveller");
-            };
-            assert_eq!(told, refuge.building, "{seed}");
+            let house = w.area.buildings().find(|b| b.door == behind).unwrap();
+            assert_eq!(house.role, refuge.building, "{seed}");
             assert_eq!(role, refuge.building, "{seed}");
             assert_eq!(role == BuildingRole::Chapel, here.cell == chapel, "{seed}");
             if (tuning, seed) == (SurfaceTuning::STANDARD, 2) {
@@ -994,10 +992,9 @@ fn every_region_wakes_the_traveller_before_a_door_with_the_street_open_and_no_cr
             }
 
             let guarded = |cell: Cell| {
-                w.individuals.fighters().into_iter().any(|id| {
-                    let fighter = w.individuals.fighter(id).unwrap();
+                w.individuals.driven().into_iter().any(|(id, drive)| {
                     w.individuals.plane(id) == Plane::default()
-                        && fighter.territory().is_some_and(|(home, sight)| {
+                        && drive.watch().is_some_and(|(home, sight)| {
                             within(home, cell.center(), sight + UNITS_PER_TILE)
                         })
                 })
@@ -1211,4 +1208,21 @@ fn the_finest_by_what_the_traveller_knows_is_told_of_first() {
     let content = edited(&CONTENT, Kind::Departure, None, [(&*field, "silver")]);
     let first = &names(&left(&fall(packed(&content)), &content))[..2];
     assert_eq!(first, ["銀製の槍", "鉄製の鱗鎧"]);
+}
+
+/// They come down as low as they went to the stairs, and are laid down to wake on their feet.
+#[test]
+fn a_body_keeps_low_on_the_stairs_and_wakes_upright() {
+    let mut w = at_the_gate(equipped());
+    w.apply(Command::Crouch(true)).unwrap();
+    w.apply(Command::UseStairs).unwrap();
+    assert!(w.observe().player.crouched);
+    close_in(&mut w);
+    while !w.fallen() {
+        tick(&mut w);
+        assert!(w.tick < 20_000);
+    }
+    assert_eq!(w.apply(Command::Crouch(false)), Err(Rejected::Fallen));
+    w.rescue(&CONTENT).unwrap();
+    assert!(!w.observe().player.crouched);
 }

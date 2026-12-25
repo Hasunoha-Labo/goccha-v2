@@ -1,17 +1,21 @@
 //! Trades in the game's own land, on foot, with every individual and coin audited throughout.
 use super::*;
+use crate::explore::Dungeons;
 use crate::explore::ecs::Components;
-use crate::explore::items::shipped::{CONTENT, cached, circulating, edited, unweighed};
+use crate::explore::items::shipped::{
+    CONTENT, cached, cells_for, circulating, edited, every_shape, gather, holds_only, unweighed,
+};
+use crate::explore::spatial::Plane;
 use crate::explore::trade::{TRADE_REACH, Terms, TradeRow};
 use crate::explore::world::audit::Audit;
 use crate::explore::{
-    BagAction, CarriedItem, Change, Definitions, Kind, LootAction, Pos, Query, RegionInput,
-    SaveError, SurfaceTuning, TICK_MICROS, TICKS_PER_SECOND,
+    BagAction, Calling, CarriedItem, Change, Definitions, Kind, LootAction, PickupRefusal, Pos,
+    Query, RegionInput, Rejected, SaveError, SurfaceTuning, TICK_MICROS, TICKS_PER_SECOND,
 };
 use TradeAction::{Buy, BuyTo, Sell};
 use TradeRefusal::*;
 use goccha_definitions::json;
-use goccha_items::GearStats;
+use goccha_items::{GearStats, POINT};
 use std::{path::Path, sync::LazyLock};
 
 #[path = "caravan_tests.rs"]
@@ -20,11 +24,19 @@ mod caravan;
 const APPRAISAL: &str = include_str!("../../../../../content/knowledge/appraisal.tsv");
 const COMBAT: &str = include_str!("../../../../../client/combat.tsv");
 const VITALS: &str = include_str!("../../../../../content/vitals/metabolism.tsv");
-const LAYOUTS: &str = include_str!("../../../../../content/dungeons/layouts.tsv");
 
 fn journey(seed: u64, content: &Content) -> World {
     let region = RegionInput::from_seed(seed, SurfaceTuning::for_radius(64));
-    World::expedition(seed, &region, content, APPRAISAL, COMBAT, VITALS, LAYOUTS).unwrap()
+    World::expedition(
+        seed,
+        &region,
+        content,
+        APPRAISAL,
+        COMBAT,
+        VITALS,
+        Dungeons::built_in(),
+    )
+    .unwrap()
 }
 
 fn defs(content: &Content) -> Definitions<'_> {
@@ -33,7 +45,7 @@ fn defs(content: &Content) -> Definitions<'_> {
         appraisal: Some(APPRAISAL),
         combat: Some(COMBAT),
         vitals: Some(VITALS),
-        layouts: Some(LAYOUTS),
+        dungeons: Some(Dungeons::built_in()),
     }
 }
 
@@ -54,17 +66,13 @@ static MARKET: LazyLock<Content> = LazyLock::new(|| {
         ("salve", 12),
         ("whetstone", 16),
         ("scroll_identify", 41),
+        ("stone_chunk", 7),
     ];
     let worths = worths.map(|(item, money)| json!({"item": item, "worth_money": money}));
-    // Clay has no price here, which nobody may learn from a piece that is not identified.
-    let materials = [
-        ("iron", 1000, 1000),
-        ("mithril", 2700, 1900),
-        ("gold", 6000, 6000),
-    ];
-    let materials = materials.map(|(material, weapon, armor)| {
-        json!({"material": material, "weapon_permille": weapon, "armor_permille": armor})
-    });
+    // So little that gear goes by the `value` of its material alone: 1 for iron, 2.7 for mithril and
+    // 6 for gold. Clay is of tier 0 and has no price here, which nobody may learn from a piece that
+    // is not identified.
+    let tiers = [1, 2, 3].map(|tier| json!({"tier": tier, "scarcity_permille": 1}));
     let goods = json!([
         gear("sword", "iron", true),
         gear("spear", "iron", true),
@@ -92,7 +100,7 @@ static MARKET: LazyLock<Content> = LazyLock::new(|| {
             price("/unidentified_permille", json!(500)),
             price("/worn_out_permille", json!(500)),
             price("/items", json!(worths)),
-            price("/materials", json!(materials)),
+            price("/tiers", json!(tiers)),
             Change::new(Kind::Departure, None, "/goods", goods),
             Change::new(Kind::Shop, None, "/stock", stock),
             Change::new(Kind::Shop, None, "/money", 500),
@@ -118,7 +126,7 @@ impl Visit {
     fn begun(mut world: World) -> Self {
         let mut audit = world.audit().unwrap();
         for item in world.objects().items {
-            world.apply(Command::PickUp(item.observed_id)).ok();
+            gather(&mut world, item.observed_id).ok();
             audit.check(&world).unwrap();
         }
         let store = store(&mut world);
@@ -126,9 +134,7 @@ impl Visit {
         for _ in 0..20 * TICKS_PER_SECOND {
             world.advance(TICK_MICROS);
             audit.check(&world).unwrap();
-            let there = world.objects().residents.into_iter().next();
-            let there = there.filter(|r| r.visible && r.position == store);
-            if let Some(keeper) = there.map(|r| r.observed_id)
+            if let Some(keeper) = shown_at(&world, store)
                 && world.query_trade(keeper).is_ok()
             {
                 world.apply(Command::Stop).unwrap();
@@ -140,6 +146,23 @@ impl Visit {
             }
         }
         panic!("no trade at the store");
+    }
+
+    /// Back at the counter. Whoever went out of sight is known by nothing from before.
+    fn meet_again(&mut self) {
+        let store = store(&mut self.world);
+        self.keeper = shown_at(&self.world, store).unwrap();
+    }
+
+    /// With the iron sword and the vest worn, and the rest packed to one side.
+    fn dressed(mut self) -> Self {
+        for name in ["鉄製の剣", "鉄製の胸当て"] {
+            let id = named(&self.view().bag, name).item.observed_id;
+            self.world.bag_action(BagAction::Equip(id)).unwrap();
+        }
+        self.world.bag_action(BagAction::Pack).unwrap();
+        self.audit = self.world.audit().unwrap();
+        self
     }
 
     fn view(&self) -> TradeView {
@@ -235,6 +258,12 @@ fn ids(rows: &[TradeRow]) -> Vec<ObservedId> {
     rows.iter().map(|r| r.item.observed_id).collect()
 }
 
+fn shown_at(world: &World, place: Pos) -> Option<ObservedId> {
+    let people = world.objects().residents.into_iter();
+    let mut there = people.filter(|r| r.visible && r.position == place);
+    there.next().map(|r| r.observed_id)
+}
+
 fn store(world: &mut World) -> Pos {
     let keeper = world.individuals.residents()[0];
     let (x, y) = world
@@ -318,16 +347,16 @@ fn a_price_follows_from_the_type_the_material_and_what_is_known() {
     assert_eq!(unknown(&visit.view().shop).price_money, Some(30));
 }
 
-/// A weapon goes by the one number of its material, an armor by the other.
+/// Where being rare is worth nothing, gear goes by what its material is worth by itself.
 #[test]
-fn gear_goes_by_what_its_material_is_worth_for_its_kind() {
+fn gear_is_worth_no_less_than_its_substance() {
     let prices = Prices::new(&MARKET);
     let catalog = crate::explore::catalog(&MARKET);
     for (item, iron, mithril) in [
         ("sword", 60, 162),
         ("spear", 92, 248),
-        ("vest", 66, 125),
-        ("scale_armor", 132, 250),
+        ("vest", 66, 178),
+        ("scale_armor", 132, 356),
     ] {
         for (material, asked) in [("iron", iron), ("mithril", mithril)] {
             let piece = catalog.equipment(item, material).unwrap();
@@ -337,19 +366,22 @@ fn gear_goes_by_what_its_material_is_worth_for_its_kind() {
     }
 }
 
-/// The numbers the owner agreed to (#124), as the shipped files give them: they are to change
-/// there and here together.
+/// The numbers of iron the owner agreed to (#124), and what the others are worth beside it by what
+/// they do (#283), as the shipped files give them: they are to change there and here together.
 #[test]
 fn shipped_gear_is_worth_what_was_agreed() {
     let prices = Prices::new(&CONTENT);
     let catalog = crate::explore::catalog(&CONTENT);
-    for (material, sword) in [("iron", 240), ("steel", 1025), ("mithril", 4100)] {
+    for (material, expected) in [
+        ("iron", [240, 240, 120, 480]),
+        ("steel", [1156, 1291, 522, 2745]),
+        ("mithril", [4746, 4915, 2157, 10549]),
+    ] {
         let asked = ["sword", "vest", "spear", "scale_armor"].map(|item| {
             let piece = catalog.equipment(item, material).unwrap();
             prices.ask(&piece, true).unwrap()
         });
-        // A steel spear, half of 1,025, is rounded down.
-        assert_eq!(asked, [sword, sword, sword / 2, sword * 2], "{material}");
+        assert_eq!(asked, expected, "{material}");
     }
     // What the shop opens with to pay for it all, and the gear on its shelf.
     let mut visit = Visit::new(&CONTENT);
@@ -362,8 +394,8 @@ fn shipped_gear_is_worth_what_was_agreed() {
     let agreed = [
         ("鉄製の剣", 240),
         ("鉄製の胸当て", 240),
-        ("鋼製の剣", 1025),
-        ("鋼製の胸当て", 1025),
+        ("鋼製の剣", 1156),
+        ("鋼製の胸当て", 1291),
     ];
     assert_eq!(gear, agreed);
     // The unlabelled sword of the departure, unknown and known.
@@ -378,7 +410,7 @@ fn shipped_gear_is_worth_what_was_agreed() {
         .bag_action(BagAction::IdentifyScroll(id))
         .unwrap();
     let known = named(&visit.view().bag, "銀製の剣").clone();
-    assert_eq!((known.item.observed_id, known.price_money), (id, Some(445)));
+    assert_eq!((known.item.observed_id, known.price_money), (id, Some(396)));
 }
 
 /// The owner (#120): 「傷みに応じて値が下がる」, 「半分まで」. What is left of the
@@ -388,7 +420,7 @@ fn the_price_of_a_known_piece_falls_with_its_wear_to_half() {
     let catalog = crate::explore::catalog(&CONTENT);
     let priced = |prices: &Prices, item, material, wear, known| {
         let mut piece = catalog.equipment(item, material).unwrap();
-        piece.damage(wear);
+        piece.damage(wear * POINT);
         (
             prices.ask(&piece, known).unwrap(),
             prices.pay(&piece, known).unwrap(),
@@ -402,10 +434,10 @@ fn the_price_of_a_known_piece_falls_with_its_wear_to_half() {
         ("sword", "iron", 12, (204, 102)),
         ("sword", "iron", 39, (123, 61)),
         ("sword", "iron", 40, (120, 60)),
-        ("sword", "iron", u16::MAX, (120, 60)),
-        // 1,012.19 and 512.5 are left of 1,025, 236.57 of 240.
-        ("sword", "steel", 1, (1013, 506)),
-        ("sword", "steel", 40, (513, 256)),
+        ("sword", "iron", 41, (120, 60)),
+        // 1,141.55 and 578 are left of 1,156, 236.57 of 240.
+        ("sword", "steel", 1, (1142, 571)),
+        ("sword", "steel", 40, (578, 289)),
         ("vest", "iron", 1, (237, 118)),
         ("vest", "iron", 35, (120, 60)),
     ] {
@@ -440,19 +472,23 @@ fn a_worn_piece_is_never_dearer_nor_worth_mending_for_the_shop() {
         let prices = Prices::new(content);
         let catalog = crate::explore::catalog(content);
         for item in ["sword", "spear", "vest", "scale_armor"] {
-            for made_of in content.prices().materials.iter() {
-                let mut piece = catalog.equipment(item, made_of.material.as_str()).unwrap();
-                let whole = prices.pay(&piece, true).unwrap();
+            for made_of in content.materials() {
+                let mut piece = catalog.equipment(item, made_of.id.as_str()).unwrap();
+                let Some(whole) = prices.pay(&piece, true) else {
+                    continue;
+                };
                 let (mut asked, mut paid) = (u64::MAX, u64::MAX);
-                for wear in 0..=piece.durability().unwrap() {
+                // Hundredths of a point, down to the last.
+                let gauge = piece.gauge().unwrap();
+                for wear in (0..gauge.whole).step_by(7).chain([gauge.whole]) {
                     let ask = prices.ask(&piece, true).unwrap();
                     let pay = prices.pay(&piece, true).unwrap();
-                    let what = format!("{} {item} worn by {wear}", made_of.material);
+                    let what = format!("{} {item} worn by {wear}", made_of.id);
                     assert!(ask <= asked && pay <= paid, "{what}");
                     assert!(whole <= ask, "{what}: {whole} for {ask}");
                     (asked, paid) = (ask, pay);
                     seen += 1;
-                    piece.damage(1);
+                    piece.damage(7);
                 }
             }
         }
@@ -513,7 +549,7 @@ fn buying_a_kit_to_mend_what_is_bought_never_pays() {
     let kits = json!({"supply": {"item": "repair_kit", "count": 2}});
     let stock = json!([gear("sword", 39), gear("vest", 34), kits]);
     let content = edited(&CONTENT, Kind::Shop, None, [("/stock", stock)]);
-    let mut visit = Visit::new(&content);
+    let mut visit = Visit::new(&content).dressed();
     visit.earn(1000);
     for (name, asked, paid) in [("鉄製の剣", 123, 105), ("鉄製の胸当て", 124, 105)] {
         let before = visit.purses().0;
@@ -617,8 +653,7 @@ fn scraps_off_a_body_sell_one_by_one_and_come_back() {
     }
 }
 
-/// The things made without an item definition are named by the table all the same, and the table
-/// names no other.
+/// Nor from the item definitions, which give each its size and its name.
 #[test]
 fn nothing_in_the_world_is_missing_from_the_prices() {
     let prices = Prices::new(&CONTENT);
@@ -627,13 +662,12 @@ fn nothing_in_the_world_is_missing_from_the_prices() {
         for (_, parts) in journey(seed, &CONTENT).individuals.projection().1 {
             let Some(item) = parts.item else { continue };
             assert!(prices.names(&item), "{}", item.appearance());
-            if item.plain_key().is_some() {
-                finds.insert(item.appearance().to_owned());
-            }
+            finds.insert(item.appearance().to_owned());
         }
     }
-    let table = CONTENT.prices().finds.iter();
-    assert_eq!(finds, table.map(|f| f.find.to_string()).collect());
+    for lying in ["stone_chunk", "silver_ring"] {
+        assert!(finds.contains(lying), "{lying}");
+    }
 }
 
 #[test]
@@ -675,7 +709,7 @@ fn trading_all_one_can_both_ways_keeps_every_coin_and_piece() {
 /// As from a body: onto the stack there or into free cells, or not at all.
 #[test]
 fn a_purchase_for_one_cell_goes_there_or_nowhere() {
-    let mut visit = Visit::new(&MARKET);
+    let mut visit = Visit::new(&MARKET).dressed();
     visit.earn(200);
     let bag = visit.view().bag;
     let corner = |r: &TradeRow| (r.item.x as u8, r.item.y as u8);
@@ -703,6 +737,7 @@ fn a_purchase_for_one_cell_goes_there_or_nowhere() {
     let (width, height) = shape(named(&visit.view().shop, "鉄製の胸当て"));
     let free = |x: u8, y: u8| {
         let mut taken = visit.view().bag;
+        taken.retain(|r| !r.item.equipped);
         taken.retain(|r| {
             let (at, (w, h)) = (corner(r), shape(r));
             x < at.0 + w && at.0 < x + width && y < at.1 + h && at.1 < y + height
@@ -723,6 +758,62 @@ fn a_purchase_for_one_cell_goes_there_or_nowhere() {
     };
     assert_eq!(lies(&visit), (x, y));
     assert_ne!(lies(&anywhere), (x, y));
+}
+
+/// Off the ground and out of the shop, by itself and to every cell.
+#[test]
+fn whatever_an_empty_bag_holds_goes_into_it_off_the_ground_and_over_the_counter() {
+    let mut visit = Visit::new(&MARKET);
+    visit.earn(10_000);
+    for row in visit.view().bag {
+        let id = row.item.observed_id;
+        visit.world.bag_action(BagAction::Drop(id)).unwrap();
+    }
+    let here = visit.world.observe().player.position;
+    for (item, cells) in every_shape() {
+        let mut visit = visit.clone();
+        let piece = visit.world.individuals.spawn_one(Components {
+            item: Some(item.clone()),
+            position: Some(here),
+            plane: Some(Plane::default()),
+            ..Components::default()
+        });
+        visit.world.refresh_objects();
+        let known = visit
+            .world
+            .individuals
+            .read_observer(visit.world.control.0, |seen, _| {
+                let mut records = seen.unwrap().records.iter();
+                records.find(|(_, k)| k.target == piece).map(|(&id, _)| id)
+            });
+        let id = known.unwrap();
+        let [free, not] = cells_for(cells);
+        let lying = visit.world.clone();
+        visit.world.apply(Command::PickUp(id)).unwrap();
+        holds_only(&visit.world, id, &item, cells, None);
+        visit.audit = visit.world.audit().unwrap();
+        visit.trade(Sell(id)).unwrap();
+        let mut bought = visit.clone();
+        bought.trade(Buy(id)).unwrap();
+        holds_only(&bought.world, id, &item, cells, None);
+        for (x, y) in free {
+            let mut w = lying.clone();
+            w.apply(Command::PickUpTo(id, x, y)).unwrap();
+            holds_only(&w, id, &item, cells, Some((x, y)));
+            let mut w = visit.world.clone();
+            w.trade(visit.keeper, BuyTo(id, x, y)).unwrap();
+            holds_only(&w, id, &item, cells, Some((x, y)));
+        }
+        for (x, y) in not {
+            let mut w = lying.clone();
+            let refused = Err(Rejected::Pickup(PickupRefusal::NoSpace));
+            assert_eq!(w.apply(Command::PickUpTo(id, x, y)), refused);
+            assert!(w == lying);
+            let mut w = visit.world.clone();
+            assert_eq!(w.trade(visit.keeper, BuyTo(id, x, y)), Err(NoSpace));
+            assert!(w == visit.world);
+        }
+    }
 }
 
 /// v1 `reputation_tests.gd`: no round trip leaves the traveller richer.
@@ -1022,7 +1113,7 @@ fn an_exchange_is_refused_for_what_is_amiss_with_it() {
     let stock = Change::new(Kind::Shop, None, "/stock", json!(vec![armor; 8]));
     for (grams, full) in [(8000, TooHeavy), (100, NoSpace)] {
         let weight = Change::new(Kind::Item, Some("scale_armor"), "/base_weight_grams", grams);
-        let mut visit = Visit::new(&MARKET.with(&[stock.clone(), weight]).unwrap());
+        let mut visit = Visit::new(&MARKET.with(&[stock.clone(), weight]).unwrap()).dressed();
         visit.earn(10_000);
         let shelf = ids(&visit.view().shop);
         let refused = shelf.iter().find_map(|&id| visit.trade(Buy(id)).err());
@@ -1050,28 +1141,32 @@ fn what_is_chosen_goes_into_the_bag_the_largest_first() {
         json!({"gear": gear})
     };
     let supply = |item, count| json!({"supply": {"item": item, "count": count}});
-    // Six of the bag's eight columns.
-    let mut goods = vec![gear("spear"); 6];
+    // Five of the bag's eight columns.
+    let mut goods = vec![gear("spear"); 4];
     goods.push(supply("salve", 2));
     let stock = json!([supply("whetstone", 1), gear("vest")]);
     let content = MARKET.with(&[
         Change::new(Kind::Departure, None, "/goods", json!(goods)),
         Change::new(Kind::Shop, None, "/stock", stock),
         Change::new(Kind::Item, Some("spear"), "/base_weight_grams", 100),
+        Change::new(
+            Kind::Item,
+            Some("spear"),
+            "/kind/weapon/striking_grams",
+            100,
+        ),
     ]);
     let mut visit = Visit::new(&content.unwrap());
     visit.earn(100);
     let salve = named(&visit.view().bag, "薬草軟膏").item.observed_id;
-    // The first two columns are what is left. The block of stone picked up on the way is at their
-    // top, and without it there are two free rows above the salves and one below.
-    let block = named(&visit.view().bag, "石材").item.clone();
-    assert_eq!((block.x, block.y), (0, 0));
-    let block = block.observed_id;
-    let spears = visit.view().bag;
-    let spear = spears.iter().find(|r| (r.item.x, r.item.y) == (1, 0));
-    let spear = spear.unwrap().item.observed_id;
-    for (piece, x, y) in [(salve, 0, 2), (spear, 7, 0)] {
-        let to = BagAction::Move(piece, x, y);
+    // The last three columns are what is left. The block of stone picked up on the way is at their
+    // top, and without it there are two free rows above the salves, the only place for the vest.
+    let block = named(&visit.view().bag, "石材").item.observed_id;
+    for to in [
+        BagAction::Pack,
+        BagAction::Move(salve, 6, 2),
+        BagAction::Move(block, 5, 0),
+    ] {
         visit.world.bag_action(to).unwrap();
     }
     visit.audit = visit.world.audit().unwrap();
@@ -1082,7 +1177,8 @@ fn what_is_chosen_goes_into_the_bag_the_largest_first() {
     let mut small_first = visit.clone();
     small_first.trade(Sell(block)).unwrap();
     small_first.trade(Buy(stone)).unwrap();
-    assert_eq!(small_first.trade(Buy(vest)), Err(NoSpace));
+    // Bought one by one the vest still goes in: what lies in its way moves.
+    small_first.trade(Buy(vest)).unwrap();
     let mut other = visit.clone();
     visit.exchange(block, &[stone, vest]).unwrap();
     other.exchange(block, &[vest, stone]).unwrap();
@@ -1109,10 +1205,31 @@ fn an_exchange_is_kept_by_a_save() {
     assert_eq!((back.price_money, back.goods_money), (30, 132));
 }
 
+/// Whoever keeps the shop looks like it, the same after a save, and only while in view.
+#[test]
+fn a_shopkeeper_is_known_by_sight() {
+    for seed in [7, 11, 42] {
+        let mut w = Visit::begun(journey(seed, &MARKET)).world;
+        let look = |w: &World| w.objects().residents[0].look;
+        let seen = look(&w).unwrap();
+        assert_eq!(seen.calling, Some(Calling::Shopkeeper));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("journey");
+        w.save_with(&path, defs(&MARKET)).unwrap();
+        let back = World::resume_with(&path, defs(&MARKET)).unwrap();
+        assert_eq!(look(&back), Some(seen));
+        let keeper = w.individuals.residents()[0];
+        w.individuals
+            .move_character(keeper, |p, _, _| *p = Pos { x: 512, y: 512 });
+        w.refresh_objects();
+        assert_eq!(w.objects().residents, []);
+    }
+}
+
 /// Of a piece that is not identified, only its type and the weight one feels are told.
 #[test]
 fn trade_tells_nothing_of_what_an_unidentified_piece_is() {
-    let told = |content: &Content, wear: u16| {
+    let told = |content: &Content, wear: u32| {
         let mut visit = Visit::new(content);
         let id = unknown(&visit.view().bag).item.observed_id;
         let piece = visit.target(id);
@@ -1144,12 +1261,12 @@ fn trade_tells_nothing_of_what_an_unidentified_piece_is() {
     };
     let shipped = told(&MARKET, 0);
     for (material, wear) in [
-        ("mithril", 7),
-        ("mithril", u16::MAX),
+        ("mithril", 700),
+        ("mithril", u32::MAX),
         ("gold", 0),
-        ("clay", 3),
+        ("clay", 300),
         ("iron", 0),
-        ("iron", u16::MAX),
+        ("iron", u32::MAX),
     ] {
         assert!(circulating().iter().any(|m| m == material));
         let content = if material == "mithril" {
@@ -1161,18 +1278,16 @@ fn trade_tells_nothing_of_what_an_unidentified_piece_is() {
     }
 }
 
-/// Two alike would share a row if they were labelled. Sharing one would tell they are alike, and
-/// so would an order: of one weight, two of a material read as two of different ones, to the last
-/// field.
 #[test]
 fn a_broken_piece_counts_as_the_bare_hand_on_both_sides_of_the_counter() {
     let mut visit = Visit::new(&MARKET);
     let sword = named(&visit.view().bag, "鉄製の剣").item.observed_id;
     let target = visit.target(sword);
-    visit.world.individuals.wear_item(target, u16::MAX);
+    visit.world.individuals.wear_item(target, u32::MAX);
     visit.fund(visit.keeper, 500);
     let bare = GearStats::Weapon {
-        attack: 0,
+        force: 18,
+        hardness: 40,
         reach: 1440,
         windup_ticks: 16,
         recovery_ticks: 28,
@@ -1183,6 +1298,9 @@ fn a_broken_piece_counts_as_the_bare_hand_on_both_sides_of_the_counter() {
     assert_eq!(shown(&visit.view().shop), Some(bare));
 }
 
+/// Two alike would share a row if they were labelled. Sharing one would tell they are alike, and
+/// so would an order: of one weight, two of a material read as two of different ones, to the last
+/// field.
 #[test]
 fn unidentified_pieces_never_share_a_row_in_the_shop() {
     let told = |made_of: [&str; 2]| {
@@ -1347,7 +1465,7 @@ fn what_the_bag_cannot_take_is_not_sold() {
     for (grams, expected) in [(8000, TooHeavy), (100, NoSpace)] {
         let weight = Change::new(Kind::Item, Some("scale_armor"), "/base_weight_grams", grams);
         let content = MARKET.with(&[stock.clone(), weight]);
-        let mut visit = Visit::new(&content.unwrap());
+        let mut visit = Visit::new(&content.unwrap()).dressed();
         let me = visit.world.control.0;
         visit.world.individuals.fund(me, 10_000);
         visit.audit = visit.world.audit().unwrap();
@@ -1525,6 +1643,7 @@ fn goods_of_a_trade_go_into_the_sack_of_a_fall_and_back_through_a_save() {
     visit.audit.check(&visit.world).unwrap();
 
     // The same shopkeeper still has the one and takes the other back.
+    visit.meet_again();
     let view = visit.view();
     let (mut now, mut then) = (ids(&view.bag), bag);
     now.sort();
@@ -1549,8 +1668,7 @@ fn a_record_under_other_prices_is_refused_and_kept() {
         ("/unidentified_permille", 499),
         ("/worn_out_permille", 501),
         ("/items/0/worth_money", 61),
-        ("/materials/0/weapon_permille", 1001),
-        ("/materials/0/armor_permille", 1001),
+        ("/tiers/0/scarcity_permille", 2),
     ] {
         let other = edited(&MARKET, Kind::Prices, None, [(field, value)]);
         let read = World::resume_with(&path, defs(&other)).err();

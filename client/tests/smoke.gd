@@ -8,6 +8,7 @@ extends SceneTree
 const Driver := preload("res://explore/tests/driver.gd")
 const WorldPort := preload("res://explore/world_port.gd")
 const JourneySlots := preload("res://explore/journey_slots.gd")
+const Title := preload("res://title/title.gd")
 const TITLE := "res://title/title.tscn"
 ## Where the click sends the protagonist, in metres east and south of the start.
 const GOAL := Vector2(-7.0, 0.0)
@@ -23,6 +24,7 @@ const EMPTY_BRIGHTNESS := 0.06
 var drive: Driver
 var capture := "--capture" in OS.get_cmdline_user_args()
 var _empty: Image
+var _chunks_added := 0
 var _dir := DirAccess.create_temp("smoke")
 
 
@@ -47,10 +49,12 @@ func _play() -> String:
 	var main: String = ProjectSettings.get_setting("application/run/main_scene")
 	if main != TITLE:
 		return "the main scene is %s, not the title %s" % [main, TITLE]
+	# The same world each time, so that the walk and the pictures can be compared.
+	Title.pick = func() -> int: return WorldPort.SEED
 	change_scene_to_file(main)
 	if not await _shown(TITLE):
 		return "the title did not open"
-	# A new game, in the usual world.
+	# A new game, in a generated world.
 	_tap(KEY_ENTER)
 	_tap(KEY_ENTER)
 	if not await _shown(Driver.SCENE):
@@ -58,10 +62,8 @@ func _play() -> String:
 	var view: Node3D = current_scene
 	drive = Driver.new(self, null, null, view)
 	var port: RefCounted = view.port
-	var region := GocchaExplore.seeded(WorldPort.SEED, GocchaExplore.DEFAULT_RADIUS_M)
-	var size: Vector2i = region.area_size()
-	if port.area_size() != size or port.terrain(Rect2i(Vector2i.ZERO, size)) != region.terrain(Vector2i.ZERO, size):
-		return "the game did not start on the seeded region"
+	if port.number() != WorldPort.SEED:
+		return "the game started in world %d" % port.number()
 	# The owner's choice (#115): a new journey opens in the morning.
 	if port.snapshot.tick != 0 or port.snapshot.clock != {"year": 1, "month": 1, "day": 1, "hour": 8, "minute": 0}:
 		return "the game opened at %s, tick %d" % [port.snapshot.clock, port.snapshot.tick]
@@ -82,12 +84,15 @@ func _play() -> String:
 	if order.size() != 1 or order[0][2] != "":
 		return "the click on %s did not order one walk: %s" % [goal, order]
 	# The order shows in the observation that follows it.
-	drive.frame()
+	var walk := PackedInt64Array()
+	var steady := PackedInt64Array()
+	view.terrain.child_entered_tree.connect(func(_chunk: Node) -> void: _chunks_added += 1)
+	_walk_sample(walk, steady)
 	if port.snapshot.player.destination == null:
 		return "the world dropped the walk to %s" % goal
 	var left := WALK_SECONDS
 	while port.snapshot.player.destination != null and left > 0.0:
-		drive.frame()
+		_walk_sample(walk, steady)
 		left -= Driver.DT
 	if left <= 0.0:
 		return "still walking to %s after %d s" % [goal, WALK_SECONDS]
@@ -99,7 +104,62 @@ func _play() -> String:
 	print("walked from %s to %s on the seeded region" % [start, drive.here()])
 	if capture:
 		return await _shoot("after")
+	_report("walk", walk)
+	if not steady.is_empty():
+		_report("walk_without_new_chunks", steady)
+	print("terrain chunks added during walk: %d" % _chunks_added)
+	var failure := _measure_camera()
+	if failure != "":
+		return failure
 	return await _goes_on()
+
+
+func _walk_sample(walk: PackedInt64Array, steady: PackedInt64Array) -> void:
+	var before := _chunks_added
+	var elapsed := _timed_frame()
+	walk.append(elapsed)
+	if _chunks_added == before:
+		steady.append(elapsed)
+
+
+## Only the synchronous game update, without drawing or waiting for the engine.
+## Check that the pan actually builds terrain. Host timings are diagnostic only.
+func _measure_camera() -> String:
+	var idle := PackedInt64Array()
+	for i in 90:
+		idle.append(_timed_frame())
+	_report("idle", idle)
+	var pan := PackedInt64Array()
+	var building := PackedInt64Array()
+	_chunks_added = 0
+	drive.hold(KEY_W, true)
+	for i in 180:
+		var before := _chunks_added
+		var elapsed := _timed_frame()
+		pan.append(elapsed)
+		if _chunks_added > before:
+			building.append(elapsed)
+	drive.hold(KEY_W, false)
+	if drive.view.camera.attached or building.is_empty():
+		return "camera pan did not stream terrain"
+	_report("pan", pan)
+	_report("pan_with_new_chunks", building)
+	print("terrain chunks added during pan: %d" % _chunks_added)
+	return ""
+
+
+func _timed_frame() -> int:
+	var start := Time.get_ticks_usec()
+	drive.frame()
+	return Time.get_ticks_usec() - start
+
+
+static func _report(phase: String, times: PackedInt64Array) -> void:
+	times.sort()
+	var n := times.size()
+	print("explore-tick %s n=%d p50=%.3fms p95=%.3fms p99=%.3fms max=%.3fms" % [
+		phase, n, times[ceili(n * 0.5) - 1] / 1000.0, times[ceili(n * 0.95) - 1] / 1000.0,
+		times[ceili(n * 0.99) - 1] / 1000.0, times[-1] / 1000.0])
 
 
 ## Recorded, left for the title by the menu Esc opens, and gone on with from there.
@@ -108,7 +168,7 @@ func _goes_on() -> String:
 	var left: Dictionary = drive.view.port.snapshot
 	drive = null
 	# The menu's last button, then leaving as it is: the record is a moment old.
-	for code: Key in [KEY_ESCAPE, KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_ENTER, KEY_DOWN, KEY_ENTER]:
+	for code: Key in [KEY_ESCAPE, KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_ENTER, KEY_DOWN, KEY_ENTER]:
 		_tap(code)
 	if not await _shown(TITLE):
 		return "the title did not come back"

@@ -9,7 +9,7 @@ use crate::explore::identity::PersistentId;
 use crate::explore::time::{TICKS_PER_GAME_MINUTE, TICKS_PER_SECOND};
 use crate::explore::{MILLIMETRES_PER_TILE, motion::WALK_DENOMINATOR};
 use goccha_definitions::rescue::Waking;
-use goccha_vitals::{Laws, Load, Tier, Units, Vitals};
+use goccha_vitals::{Laws, Load, Pace, Tier, Units, Vitals};
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -67,19 +67,27 @@ pub struct VitalsView {
 
 /// Net accepted displacement of one tick, in exact position units. A route
 /// corner turned within the tick counts as its chord.
-fn walked(v: Velocity) -> u64 {
+pub(super) fn walked(v: Velocity) -> u64 {
     let square = u128::from(v.x.unsigned_abs()).pow(2) + u128::from(v.y.unsigned_abs()).pow(2);
     // One tick moves less than a tile (Motion::valid_for), so this fits.
     u64::try_from(square.isqrt()).expect("sub-tile step")
 }
 
+/// The protagonist's body as `laws` begin it.
+pub(super) fn born(laws: &str) -> Option<Metabolism> {
+    let laws = Arc::new(Laws::parse(laws, UNITS).ok()?);
+    let state = laws.spawn(laws.protagonist())?;
+    Metabolism::restore(laws, state)
+}
+
 impl World {
+    /// For worlds staged by tests and the lab, as [`World::prepared`] is.
     /// Gives a new game's traveller the laws' protagonist body. Refuses an
     /// invalid table, a started world, a traveller without HP (starvation
     /// must reach it) or one that already has a body: a restored world
     /// carries its own and is never re-issued.
     pub fn with_vitals(mut self, laws: &str) -> Option<Self> {
-        let laws = Arc::new(Laws::parse(laws, UNITS).ok()?);
+        let body = born(laws)?;
         let actor = self.control.0;
         if self.tick != 0
             || self.individuals.fighter(actor).is_none()
@@ -87,8 +95,6 @@ impl World {
         {
             return None;
         }
-        let state = laws.spawn(laws.protagonist())?;
-        let body = Metabolism::restore(laws, state)?;
         self.individuals.make_metabolism(actor, body);
         Some(self)
     }
@@ -139,9 +145,10 @@ impl World {
         for id in self.individuals.metabolisers() {
             let alive = self.individuals.fighter(id).is_some_and(|f| f.alive());
             let tick = self.tick;
+            let pace = self.individuals.recovery(id);
             let out = self
                 .individuals
-                .with_metabolism(id, |laws, v| laws.elapse(v, tick, alive));
+                .with_metabolism(id, |laws, v| laws.elapse(v, tick, alive, pace));
             if out.hp_gain > 0 {
                 self.individuals.heal(id, out.hp_gain);
             }
@@ -157,7 +164,7 @@ impl World {
         if self.individuals.has_metabolism(id) {
             let tick = self.tick;
             self.individuals
-                .with_metabolism(id, |laws, v| laws.elapse(v, tick, true));
+                .with_metabolism(id, |laws, v| laws.elapse(v, tick, true, Pace::ORDINARY));
         }
     }
 

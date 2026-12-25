@@ -5,12 +5,12 @@
 use super::inventory::{Means, Placement, Stack};
 use crate::explore::{
     BagAction, LootAction, LootItem, LootRefusal, LootVerb, LootView, ObservedId, PickupRefusal,
-    Rejected,
+    Pos, SourceView,
     ecs::Individuals,
     identity::PersistentId,
     observation::PICKUP_REACH,
     spatial::within,
-    step::{Seen, Sightings, at_hand},
+    step::{Known, Seen, Sightings, at_hand},
 };
 use LootRefusal::{Closed, OutOfReach, Pulled, Unavailable};
 
@@ -30,61 +30,99 @@ impl Stack {
     }
 }
 
+/// Something that holds goods, as its observer last saw it.
+struct Source {
+    target: PersistentId,
+    position: Pos,
+    visible: bool,
+    in_reach: bool,
+    /// The neighbouring cell from which it is opened, as a step from its own, if it has such a side.
+    faces: Option<(i8, i8)>,
+    /// Nothing covers what is in it.
+    opened: bool,
+    /// Somebody has it in their hands.
+    pulled: bool,
+}
+
+impl Source {
+    /// Why nobody can look into it from where they are.
+    fn refusal(&self) -> Option<LootRefusal> {
+        if !self.visible {
+            Some(Unavailable)
+        } else if self.pulled {
+            Some(Pulled)
+        } else if !self.in_reach {
+            Some(OutOfReach)
+        } else {
+            (!self.opened).then_some(Closed)
+        }
+    }
+}
+
 impl Individuals {
-    /// The body's, the chest's, the sack's or the cart's own distance decides for everything on it.
-    /// What fell off a body lies just beside, perhaps on the far side.
+    /// What `known` is to `observer` as something to look into, or none for what holds nothing that
+    /// can be. This alone tells what holds goods: whatever is told of here can be searched and is
+    /// among the [`Self::sources`].
+    fn source(&self, observer: PersistentId, known: &Known) -> Option<Source> {
+        let (sight, chest, pulled) = match &known.state {
+            Seen::Combatant(body) => {
+                // Nobody is told of a fall they did not see. What fell off a body lies just beside,
+                // perhaps on the far side, so its own distance decides for everything on it.
+                let fallen = self.fighter(known.target).is_some_and(|f| !f.alive());
+                let sight = Some(body).filter(|body| body.visible && fallen)?;
+                (sight, None, false)
+            }
+            Seen::Chest(sight, chest) => (sight, Some(chest), false),
+            Seen::Sack(sight) => (sight, None, false),
+            Seen::Cart(sight, look) => (sight, None, look.pulled),
+            Seen::Item(_) | Seen::Resident(_) | Seen::Carried | Seen::Held(_) => return None,
+        };
+        let in_reach = match known.state {
+            Seen::Combatant(_) => {
+                let at = self.read_character(observer, |position, _, _| position);
+                within(at, sight.position, PICKUP_REACH)
+            }
+            _ => sight.in_reach,
+        };
+        (sight.plane == self.plane(observer)).then_some(Source {
+            target: known.target,
+            position: sight.position,
+            visible: sight.visible,
+            in_reach,
+            faces: chest.map(|chest| chest.facing),
+            opened: chest.is_none_or(|chest| chest.opened),
+            pulled,
+        })
+    }
+
     fn source_in_reach(
         &self,
         observer: PersistentId,
         source: ObservedId,
     ) -> Result<PersistentId, LootRefusal> {
-        let known = self
-            .read_observer(observer, |seen, _| seen?.records.get(&source).cloned())
-            .ok_or(Unavailable)?;
-        let body = match known.state {
-            Seen::Combatant(body) => body,
-            Seen::Chest(..) => {
-                let found = self.read_observer(observer, |seen, _| {
-                    self.chest_in_reach(observer, seen, source)
-                });
-                return match found {
-                    Ok((target, chest)) if chest.opened => Ok(target),
-                    Ok(_) => Err(Closed),
-                    Err(Rejected::OutOfReach) => Err(OutOfReach),
-                    Err(_) => Err(Unavailable),
-                };
-            }
-            Seen::Sack(sack) => {
-                return if !sack.visible || sack.plane != self.plane(observer) {
-                    Err(Unavailable)
-                } else if sack.in_reach {
-                    Ok(known.target)
-                } else {
-                    Err(OutOfReach)
-                };
-            }
-            Seen::Cart(cart, look) => {
-                return if !cart.visible || cart.plane != self.plane(observer) {
-                    Err(Unavailable)
-                } else if look.pulled {
-                    Err(Pulled)
-                } else if cart.in_reach {
-                    Ok(known.target)
-                } else {
-                    Err(OutOfReach)
-                };
-            }
-            _ => return Err(Unavailable),
-        };
-        let fallen = self.fighter(known.target).is_some_and(|f| !f.alive());
-        if !body.visible || body.plane != self.plane(observer) || !fallen {
-            return Err(Unavailable);
-        }
-        let at = self.read_character(observer, |position, _, _| position);
-        if !within(at, body.position, PICKUP_REACH) {
-            return Err(OutOfReach);
-        }
-        Ok(known.target)
+        let source = self.read_observer(observer, |seen, _| {
+            self.source(observer, seen?.records.get(&source)?)
+        });
+        let source = source.ok_or(Unavailable)?;
+        source.refusal().map_or(Ok(source.target), Err)
+    }
+
+    /// Everything `observer` sees that can be looked into, near or far, in its own handle order.
+    /// What somebody has in their hands cannot.
+    pub(in crate::explore) fn sources(&self, observer: PersistentId) -> Vec<SourceView> {
+        self.read_observer(observer, |seen, _| {
+            let records = seen.into_iter().flat_map(|s| &s.records);
+            let known =
+                records.filter_map(|(&id, known)| Some((id, self.source(observer, known)?)));
+            let open = known.filter(|(_, source)| source.visible && !source.pulled);
+            open.map(|(observed_id, source)| SourceView {
+                observed_id,
+                position: source.position,
+                faces: source.faces,
+                opened: source.opened,
+            })
+            .collect()
+        })
     }
 
     /// Only through `observer`'s current sightings, in its own handle order.
@@ -180,7 +218,7 @@ impl Individuals {
         let change = self.load(observer);
         let mut first = None;
         for stack in found {
-            first.get_or_insert(change.fits(&stack.item).err()?);
+            first.get_or_insert(change.fits(stack).err()?);
         }
         first.map(Into::into)
     }

@@ -16,7 +16,8 @@ const WEIGHTS := [[3600, "3.6s"], [6120, "6.1s"]]
 ## Together with the vest a load that leaves room for an iron sword and not for a golden one.
 const BALLAST := """  "records": [
     {"id": "lead", "name": "鉛", "base_weight_grams": 22000,
-      "kind": {"supply": {"stack_limit": 1, "effect": {"heal": {"hp_points": 1}}}}},"""
+      "size": {"width_units": 192, "height_units": 192, "thickness_units": 192},
+      "kind": {"supply": {"effect": {"heal": {"hp_points": 1}}}}},"""
 const LYING := """  "goods": [
     {"supply": {"item": "lead", "count": 1}},"""
 const UNTRADED := """  "items": [

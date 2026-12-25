@@ -1,6 +1,8 @@
 extends RefCounted
 ## Adapted from v1 ba6af630 src/view/building_exterior.gd (_bell). The entrance's flight is
 ## v1 assets/models/stairs_down.glb as v1 src/view/zone_terrain_chunk_3d.gd placed it.
+const Shaft := preload("res://explore/v1_look/shaft.gd")
+const CaveMouth := preload("res://explore/v1_look/cave_mouth.gd")
 const Blocks := preload("res://explore/v1_look/blocks.gd")
 const Buildings := preload("res://explore/v1_look/buildings.gd")
 const StairView := preload("res://explore/stair_view.gd")
@@ -57,6 +59,17 @@ static func entrance(b: Blocks, heights: Vector4i, step: float) -> void:
 		b.voxel(Vector3(32-w, y, 1), Vector3(32, y + 4, 8), STONE[i])
 	b.voxel(Vector3(12, 61, 0), Vector3(20, 70, 9), STONE[3])
 	b.voxel(Vector3(14, 63, 9), Vector3(18, 67, 10), Color("397579"))
+
+
+## The shaft (shaft.gd) in a cell whose ground is open, with walls up to the ground about it.
+static func shaft(b: Blocks, heights: Vector4i, step: float) -> void:
+	Shaft.build(b)
+	_edges(b, heights, step)
+
+
+## The mouth of a small cave (cave_mouth.gd), closed to the ground on every slope.
+static func cave_mouth(b: Blocks, variant: int, ground: String, heights: Vector4i, step: float) -> void:
+	CaveMouth.build(b, variant, CaveMouth.GROUND.get(ground, CaveMouth.EARTH), heights, step)
 
 
 ## Depth of v1's pit floor under its frame.

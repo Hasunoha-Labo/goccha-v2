@@ -154,6 +154,23 @@ fn carriage_requires_a_live_character_bag_and_matching_local_record_both_ways() 
     assert!(rows.rebuild(&area, 0).is_some());
 }
 
+/// Somebody said to be in view who is out of sight: nothing is ever kept of whoever moves and is not.
+#[test]
+fn a_record_of_somebody_in_view_who_is_not_is_refused() {
+    let (area, mut people, control) = scene();
+    let body = people.residents()[0];
+    let hidden = Cell::new(4, 28);
+    people.move_character(body, |at, _, knowledge| {
+        *at = hidden.center();
+        knowledge.perceive(&area, hidden, 0);
+    });
+    let mut rows = people.save_rows(control);
+    assert!(rows.clone().rebuild(&area, 0).is_none());
+    let Associations { rows: seen, .. } = associations(&mut rows);
+    seen.retain(|(_, _, state)| !matches!(state, Seen::Resident(_)));
+    assert!(rows.rebuild(&area, 0).is_some());
+}
+
 #[test]
 fn pruned_local_numbers_stay_reserved_and_reach_is_recomputed() {
     let (area, people, control) = scene();
@@ -181,11 +198,11 @@ fn pruned_local_numbers_stay_reserved_and_reach_is_recomputed() {
         Default::default(),
     );
     resumed.perceive_objects(&area, 1);
-    let view = step::observe(&resumed, control.0, 0);
+    let view = step::observe(&resumed, control.0, 0, 0);
     assert_eq!(view.items[1].observed_id.0.get(), 92);
     let witness = resumed.residents()[0];
     assert_eq!(
-        step::observe(&resumed, witness, 0).items[1]
+        step::observe(&resumed, witness, 0, 0).items[1]
             .observed_id
             .0
             .get(),
@@ -210,7 +227,7 @@ fn absent_and_configured_empty_bags_remain_distinct() {
         let (resumed, _) = input.rebuild(&area, 0).unwrap();
         resumed.read_observer(control.0, |_, actual| assert_eq!(actual, bag.as_ref()));
         if bag.is_some() {
-            let view = step::observe(&resumed, control.0, 0).bag;
+            let view = step::observe(&resumed, control.0, 0, 0).bag;
             assert!(view.items.is_empty());
             assert_eq!((view.max_slots, view.max_weight_g), (13, 12345));
         }
@@ -227,6 +244,7 @@ fn a_piece_in_a_chest_needs_that_chest_and_a_chest_needs_its_floor() {
         chest: Some(Chest {
             opened: false,
             facing: (0, 1),
+            blocks: true,
         }),
         ..Components::default()
     });
@@ -330,6 +348,7 @@ fn a_sack_is_rebuilt_only_on_the_ground_and_with_something_in_it() {
     });
     reject("a sack that is a chest", |sack, _| {
         sack.chest = Some(Chest {
+            blocks: true,
             opened: true,
             facing: (0, 1),
         });
@@ -585,4 +604,68 @@ fn a_rescuer_is_rebuilt_whole_or_refused() {
         p.high += 1;
         p.rows.push((p.high, p.rows[at].1.clone()));
     });
+}
+
+/// Every row says where a thing is, what it is a piece of and who knows of it.
+#[test]
+fn things_that_cannot_be_there_or_be_known_so_are_rejected() {
+    let (area, mut people, control) = scene();
+    let things = crate::explore::items::shipped::CONTENT.things();
+    let table = |facing| {
+        let piece = things
+            .records
+            .iter()
+            .find(|t| t.id.as_str() == "long_table");
+        let piece = Arc::new(piece.unwrap().into());
+        Placed { piece, facing }
+    };
+    let [near, far] = [Cell::new(8, 35), Cell::new(40, 2)];
+    let both = [(near, table((0, 1))), (far, table((1, 0)))];
+    people.put_down(&area, Plane::default(), both).unwrap();
+    people.perceive_objects(&area, 0);
+    let original = people.save_rows(control);
+    let (again, _) = original.clone().rebuild(&area, 0).unwrap();
+    assert_eq!(again, people);
+    assert_eq!(original.pieces.len(), 1);
+    let reject = |change: fn(&mut Population)| {
+        let mut input = original.clone();
+        change(&mut input);
+        assert_ne!(input, original);
+        assert!(input.rebuild(&area, 0).is_none());
+    };
+    let known = |p: &mut Population| std::mem::take(&mut associations(p).things);
+    assert_eq!(known(&mut original.clone()).len(), 1);
+    // One in sight that is not known, one known twice, one known that was never seen, and one
+    // that is no thing.
+    reject(|p| associations(p).things.clear());
+    reject(|p| {
+        let own = associations(p).things[0];
+        associations(p).things.push(own);
+    });
+    reject(|p| associations(p).things[0].1 += 1);
+    reject(|p| associations(p).things[0].1 = 2);
+    reject(|p| associations(p).things[0].0 = 1);
+    reject(|p| associations(p).things[0].0 = u32::MAX - 1);
+    let place = |p: &mut Population| p.rows[3].1.placed.as_mut().unwrap().1 = (0, 0);
+    reject(place);
+    reject(|p| p.rows[3].1.placed.as_mut().unwrap().0 = "table".into());
+    reject(|p| p.rows[3].1.position.as_mut().unwrap().x += 1);
+    reject(|p| p.rows[4].1.position = p.rows[3].1.position);
+    reject(|p| p.rows[3].1.position = Some(Cell::new(3, 5).center()));
+    reject(|p| p.rows[3].1.plane = None);
+    reject(|p| p.rows[3].1.purse = Some(1));
+    reject(|p| p.rows[3].1.chest = original_chest());
+    reject(|p| p.pieces.clear());
+    reject(|p| p.pieces.push(p.pieces[0].clone()));
+    reject(|p| p.pieces[0].cells = vec![(1, 0)]);
+    reject(|p| p.pieces[0].cells = vec![(0, 0), (0, 0)]);
+    reject(|p| p.pieces[0].cells = vec![(0, 0), (i8::MIN, 0)]);
+}
+
+fn original_chest() -> Option<Chest> {
+    Some(Chest {
+        opened: false,
+        facing: (0, 1),
+        blocks: true,
+    })
 }

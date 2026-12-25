@@ -10,7 +10,7 @@ fn supplied_schedule_changes_departure_at_the_same_walkable_frontage() {
             kind: EntityKind::Site,
             position: Cell::new(x, y).center(),
         };
-        let site = SiteRole::Building {
+        let site = crate::explore::SiteRole::Building {
             settlement: Settlement::Town,
             role,
             frontage: (0, dy),
@@ -73,4 +73,37 @@ fn supplied_schedule_changes_departure_at_the_same_walkable_frontage() {
         Cell::new(0, 0),
     );
     assert!(settle(&wild.unwrap(), shipped).is_empty());
+}
+
+/// Neighbours in the order they were made, over many worlds: everybody has a number of their own,
+/// it stays the same, and the calling does not change it.
+#[test]
+fn a_number_belongs_to_one_person_of_one_world() {
+    let ids = crate::explore::identity::Ids::restore(200, 1..=200).unwrap();
+    let ids: Vec<_> = (1..=200).map(|raw| ids.issued_id(raw).unwrap()).collect();
+    let mut worlds = std::collections::BTreeSet::new();
+    let mut bits = [0; 32];
+    for seed in (0..64).chain([u64::MAX, 1 << 63]) {
+        let numbers: Vec<_> = ids
+            .iter()
+            .map(|&id| PersonLook::new(seed, id, None).number)
+            .collect();
+        for (&id, &number) in ids.iter().zip(&numbers) {
+            let keeper = PersonLook::new(seed, id, Some(Calling::Shopkeeper));
+            assert_eq!(keeper.number, number);
+            for (bit, count) in bits.iter_mut().enumerate() {
+                *count += (number >> bit) & 1;
+            }
+        }
+        let each: std::collections::BTreeSet<_> = numbers.iter().collect();
+        assert_eq!(each.len(), ids.len(), "seed {seed}");
+        worlds.insert(numbers);
+    }
+    assert_eq!(worlds.len(), 66);
+    // Every bit is as often set as not: the number tells no order.
+    let all = 66 * 200;
+    assert!(
+        bits.iter().all(|&n| n.abs_diff(all / 2) < all / 25),
+        "{bits:?}"
+    );
 }

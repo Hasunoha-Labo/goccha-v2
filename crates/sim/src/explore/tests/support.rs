@@ -5,6 +5,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use super::super::*;
 
+/// What the traveller takes to turn right about from a stand, a third of a second.
+pub(super) const TURN_TICKS: u64 = 22;
+
 pub const SEED: u64 = 7;
 pub const FULL: i64 = MOVE_FULL as i64;
 
@@ -570,13 +573,65 @@ pub fn seen_within(area: &Area, eye: Cell, radius: i32) -> BTreeSet<Cell> {
     seen
 }
 
-/// Landmark tiles whose silhouette shows from `eye`, over anything between.
-pub fn silhouettes(area: &Area, eye: Cell) -> BTreeSet<Cell> {
-    let r = i64::from(FAR_SIGHT_RADIUS);
+/// The longest side of what stands on `cell` and is told of only once it is seen, in millimetres,
+/// by this test's own table.
+fn drawn_length(area: &Area, cell: Cell) -> i64 {
+    let feature = match area.tile(cell).unwrap().feature {
+        Some(Feature::House) => 2375,
+        Some(Feature::Fence) => 1000,
+        Some(Feature::Stones) => 918,
+        Some(Feature::Landmark) => 8875,
+        Some(Feature::Entrance) => 2187,
+        Some(Feature::Shaft) => 1200,
+        Some(Feature::CaveMouth) => 1000,
+        _ => 0,
+    };
+    let places = area.places().iter().filter(|p| p.position.cell() == cell);
+    let sites = places.map(|p| match area.role(p.id) {
+        Some(SiteRole::Camp) => 1188,
+        Some(SiteRole::Cairn) => 1406,
+        _ => 0,
+    });
+    sites.max().unwrap_or(0).max(feature)
+}
+
+/// Whether nothing between the two hides, by this test's own ray.
+fn clear_line(area: &Area, eye: Cell, cell: Cell) -> bool {
+    let hidden = |c: &Cell| hides(area.tile(*c).unwrap());
+    let (between, beside) = crossing(eye, cell);
+    !between.iter().any(hidden) && !beside.iter().any(|(a, b)| hidden(a) && hidden(b))
+}
+
+/// Tiles noticed for what stands on them, by its size alone: within 73 times its longest side and
+/// 160 tiles, along a clear line, or over anything between for a landmark. What is so near that
+/// everything there is seen is left to that look.
+pub fn noticed_by_size(area: &Area, eye: Cell) -> BTreeSet<Cell> {
+    let far = i64::from(FAR_SIGHT_RADIUS);
     all_cells(area)
-        .filter(|c| eye.distance_squared(*c) <= r * r)
-        .filter(|c| area.tile(*c).unwrap().feature == Some(Feature::Landmark))
+        .filter(|&c| {
+            let length = drawn_length(area, c);
+            let tall = area.tile(c).unwrap().feature == Some(Feature::Landmark);
+            let reach = (73 * length).min(1000 * far);
+            length > 0
+                && (tall || eye.distance_squared(c) > i64::from(SIGHT_RADIUS).pow(2))
+                && eye.distance_squared(c) * 1_000_000 <= reach * reach
+                && (tall || clear_line(area, eye, c))
+        })
         .collect()
+}
+
+/// Whether the character notices `place`, given the cells it sees everything on and those it
+/// notices for what stands there. Over the trees only the landmark itself is noticed.
+pub fn notices_place(
+    area: &Area,
+    eye: Cell,
+    place: &Place,
+    detail: &BTreeSet<Cell>,
+    far: &BTreeSet<Cell>,
+) -> bool {
+    let cell = place.position.cell();
+    let landmark = place.kind == EntityKind::Landmark;
+    detail.contains(&cell) || far.contains(&cell) && (landmark || clear_line(area, eye, cell))
 }
 
 /// Land as a client holds it after merging every delta it was sent.
@@ -718,8 +773,8 @@ impl Trip {
     pub fn end(&self) -> Option<(usize, Event)> {
         self.events
             .iter()
-            .copied()
             .find(|(_, e)| matches!(e, Event::Reached { .. } | Event::Unreachable { .. }))
+            .cloned()
     }
 
     pub fn ended(&self) -> bool {

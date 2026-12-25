@@ -5,8 +5,7 @@ use crate::explore::trade::{
 use crate::explore::{Content, ObservedId, content, residents};
 
 impl World {
-    /// New games only, after everyone else is made, so that no piece in the shop changes the
-    /// number of anything outside it. The traveller begins with an empty purse, as in v1. A
+    /// New games only, after everyone else above ground is made. The traveller begins with an empty purse, as in v1. A
     /// land without a store has no shop, and no caravan comes there.
     ///
     /// v1 traded at any hour, so `content/residents/shopkeeper.json` keeps its shopkeeper at the

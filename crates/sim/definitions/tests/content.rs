@@ -1,4 +1,5 @@
 //! What one set of definitions refuses, by file, field and reason, and what names it.
+use goccha_definitions::ability::TRAVELLER;
 use goccha_definitions::content::{Change, Content, Kind};
 use goccha_definitions::departure::Good;
 use goccha_definitions::{Value, json, to_value};
@@ -21,8 +22,14 @@ fn refused(changes: &[Change]) -> (String, String, String) {
 }
 
 const ENEMIES: &str = "content/enemies/enemies.json";
+const PEOPLE: &str = "content/people/people.json";
+const ABILITIES: &str = "content/people/abilities.json";
+const SHOPKEEPER: &str = "content/residents/shopkeeper.json";
 const DWELLERS: &str = "content/dungeons/dwellers.json";
 const CHESTS: &str = "content/dungeons/chests.json";
+const THINGS: &str = "content/things/things.json";
+const SUBSTANCES: &str = "content/materials/substances.json";
+const ITEMS: &str = "content/items/items.json";
 const LOOT: &str = "content/loot/loot.json";
 const DEPARTURE: &str = "content/departure/departure.json";
 const PRICES: &str = "content/trade/prices.json";
@@ -53,6 +60,10 @@ fn a_broken_reference_is_named_by_file_field_and_reason() {
         |item: &str, material: &str| beetle("/gear", json!({"item": item, "material": material}));
     let loot = |field: &str, value: Value| change(Kind::Loot, None, field, value);
     let chests = |field: &str, value: Value| change(Kind::Chests, None, field, value);
+    let dish = |field: &str, value: Value| change(Kind::Thing, Some("clay_dish"), field, value);
+    let mut things = SHIPPED.things().records.iter();
+    let nth = things.position(|thing| thing.id.as_str() == "clay_dish");
+    let dish_material = format!("records[{}].body.material", nth.unwrap());
     let goods = |at: usize, field: &str, value: Value| {
         change(
             Kind::Departure,
@@ -103,12 +114,7 @@ fn a_broken_reference_is_named_by_file_field_and_reason() {
             "salve is no resource",
         ),
         (
-            change(
-                Kind::Item,
-                Some("chitin_scrap"),
-                "/kind/resource/stack_limit",
-                1,
-            ),
+            change(Kind::Item, Some("chitin_scrap"), "/base_weight_grams", 1500),
             ENEMIES,
             "records[0].remains.most_count",
             "2 is more than a stack of chitin_scrap holds, 1",
@@ -141,6 +147,12 @@ fn a_broken_reference_is_named_by_file_field_and_reason() {
             CHESTS,
             "contents.gear.kinds[0].material",
             "adamantite is of tier 4, above circulating_tier 3",
+        ),
+        (
+            dish("/body/material", json!("absent")),
+            THINGS,
+            &dish_material,
+            "no material has the id absent",
         ),
         (
             chests("/contents/gear/scarce/from_tier", json!(1)),
@@ -176,7 +188,34 @@ fn a_broken_reference_is_named_by_file_field_and_reason() {
             chests("/contents/supplies/kinds/0/at_most", json!(20)),
             CHESTS,
             "contents.supplies.kinds[0].at_most",
-            "a stack holds 10",
+            "a stack holds 5",
+        ),
+        (
+            chests(
+                "/shelves/holds/2/contents/gear/kinds/0/material",
+                json!("steel"),
+            ),
+            CHESTS,
+            "shelves.holds[2].contents.gear.kinds[0].material",
+            "steel is scarce here",
+        ),
+        (
+            chests("/shelves/holds/1/contents/supplies/kinds", json!([])),
+            CHESTS,
+            "shelves.holds[1].contents.supplies.kinds",
+            "nothing to draw from",
+        ),
+        (
+            chests("/shelves/per_dungeon", json!([])),
+            CHESTS,
+            "shelves.per_dungeon",
+            "nothing to draw from",
+        ),
+        (
+            chests("/shelves/holds/1/contents", json!(null)),
+            CHESTS,
+            "shelves.holds[1].contents",
+            "given twice",
         ),
         (
             chests("/per_dungeon", json!([])),
@@ -300,20 +339,6 @@ fn a_shop_that_does_not_add_up_is_refused() {
                 {"item": "spear", "worth_money": 9},
             ]),
         ),
-        price(
-            "/materials",
-            json!([
-                {"material": "iron", "weapon_permille": 1000, "armor_permille": 1000},
-                {"material": "gold", "weapon_permille": 9, "armor_permille": 9},
-            ]),
-        ),
-        price(
-            "/finds",
-            json!([
-                {"find": "stone_chunk", "worth_money": 9},
-                {"find": "silver_ring", "worth_money": 9},
-            ]),
-        ),
         shop("/stock", stock),
         house("/supplies", json!([{"item": "salve", "count": 1}])),
     ];
@@ -332,28 +357,10 @@ fn a_shop_that_does_not_add_up_is_refused() {
             "given twice",
         ),
         (
-            price("/materials/0/material", json!("tin")),
+            price("/tiers/1/tier", json!(0)),
             PRICES,
-            "materials[0].material",
-            "no material has the id tin",
-        ),
-        (
-            price("/materials/1/material", json!("iron")),
-            PRICES,
-            "materials[1].material",
+            "tiers[1].tier",
             "given twice",
-        ),
-        (
-            price("/finds/1/find", json!("stone_chunk")),
-            PRICES,
-            "finds[1].find",
-            "given twice",
-        ),
-        (
-            price("/finds/0/find", json!("sword")),
-            PRICES,
-            "finds[0].find",
-            "sword is an item and priced under items",
         ),
         (
             price("/shop_pays_permille", json!(1001)),
@@ -490,34 +497,82 @@ fn repriced(edit: impl Fn(&mut Value)) -> Result<Content, (String, String, Strin
     read.map_err(|refusal| (refusal.file, refusal.field, refusal.reason))
 }
 
-/// Whatever the world hands out has a price once it is identified. A tier above that may have
-/// none, which is how the files say that no shop deals in it yet.
+/// Whatever the world hands out has a price once it is identified. A tier above that may be left
+/// out, which is how the files say that no shop deals in it yet.
 #[test]
-fn a_circulating_material_the_files_forget_to_price_is_named() {
-    let highest = SHIPPED.loot().circulating_tier;
-    let row = |prices: &Value, id: &str| {
-        let rows = prices["materials"].as_array().unwrap();
-        rows.iter().position(|row| row["material"] == json!(id))
+fn a_circulating_tier_the_files_forget_to_price_is_named() {
+    let highest = SHIPPED.loot().circulating_tier.get();
+    let left_out = |tier: u32| {
+        repriced(|prices| {
+            let rows = prices["tiers"].as_array_mut().unwrap();
+            rows.retain(|row| row["tier"] != json!(tier));
+        })
     };
     let (mut handed_out, mut above) = (0, 0);
-    for material in SHIPPED.materials() {
-        let id = material.id.as_str();
-        if material.tier > highest {
+    for tier in 0..=5 {
+        let mut of_it = SHIPPED.materials().iter().filter(|m| m.tier.get() == tier);
+        let Some(first) = of_it.next() else {
+            continue;
+        };
+        if tier > highest {
             above += 1;
-            let absent = repriced(|prices| assert_eq!(row(prices, id), None, "{id}"));
-            assert!(absent.is_ok());
+            assert!(left_out(tier).is_ok());
             continue;
         }
         handed_out += 1;
-        let forgotten = repriced(|prices| {
-            let at = row(prices, id).unwrap();
-            prices["materials"].as_array_mut().unwrap().remove(at);
-        });
-        let reason =
-            format!("{id} is missing: it is in circulation, so give what gear of it is worth");
-        assert_eq!(forgotten, Err((PRICES.into(), "materials".into(), reason)));
+        let id = first.id.as_str();
+        let reason = format!(
+            "{tier} is missing: {id} is in circulation, so give what being so rare is worth"
+        );
+        assert_eq!(
+            left_out(tier).unwrap_err(),
+            (PRICES.into(), "tiers".into(), reason)
+        );
     }
-    assert_eq!((handed_out, above), (24, 5));
+    assert_eq!((handed_out, above), (4, 2));
+}
+
+/// What everything else is measured by has to be there.
+#[test]
+fn a_measure_nobody_knows_is_named() {
+    for (field, reason) in [
+        ("material", "no material has the id absent"),
+        ("enemy", "no enemy has the id absent"),
+    ] {
+        let edit = change(Kind::Prices, None, &format!("/measure/{field}"), "absent");
+        let (file, at, why) = refused(&[edit]);
+        assert_eq!((&*file, at), (PRICES, format!("measure.{field}")));
+        assert_eq!(why, reason);
+    }
+}
+
+/// A material and a substance are looked up by one id, and what a body or a blow is of has to be one
+/// of them.
+#[test]
+fn whatever_something_is_of_is_one_thing_only() {
+    let mut flesh = to_value(&SHIPPED.substances()[0]).unwrap();
+    flesh["id"] = json!("iron");
+    let twice = refused(&[change(Kind::Substance, Some("iron"), "", flesh)]);
+    assert_eq!(
+        &*twice.0,
+        goccha_definitions::content::SUBSTANCES,
+        "{}",
+        twice.2
+    );
+    let bodies = [
+        (Kind::Enemy, "iron_beetle", ENEMIES),
+        (Kind::Person, "grown", PEOPLE),
+    ];
+    for (kind, id, list) in bodies {
+        for field in ["layers/0/of", "attack/of"] {
+            let edit = change(kind, Some(id), &format!("/{field}"), "absent");
+            let (file, at, _) = refused(&[edit]);
+            let named = field.replace("/0/", "[0].").replace('/', ".");
+            assert_eq!((&*file, at), (list, format!("records[0].{named}")));
+        }
+    }
+    let bare = change(Kind::Enemy, Some("iron_beetle"), "/layers", json!([]));
+    assert_eq!(refused(&[bare]).1, "records[0].layers");
 }
 
 #[test]
@@ -526,10 +581,13 @@ fn numbers_out_of_range_or_at_odds_are_named() {
     for (field, value) in [
         ("/hp_points", 0),
         ("/pursuit/speed_permille", 1001),
+        ("/pursuit/territory_units", 0),
         ("/ram/speed_mm_per_second", 43_501),
         ("/attack/contact/near_units", 0),
         ("/attack/contact/far_half_width_units", 0),
-        ("/innate_protection_points", -1),
+        ("/layers/0/depth_hundredths_mm", 0),
+        ("/attack/form/width_mm", 0),
+        ("/attack/form/thickness_mm", 0),
         ("/body/walk_radius_units", 0),
         // No way through the land is planned for anyone wider than the traveller.
         ("/body/walk_radius_units", 329),
@@ -537,7 +595,8 @@ fn numbers_out_of_range_or_at_odds_are_named() {
         ("/body/struck_radius_units", 1025),
     ] {
         let (file, at, _) = refused(&[beetle(field, value)]);
-        assert_eq!((&*file, at), ("change 1", field[1..].replace('/', ".")));
+        let named = field[1..].replace("/0/", "[0].").replace('/', ".");
+        assert_eq!((&*file, at), ("change 1", named));
     }
     // Two fields of one record that do not fit.
     for (field, value) in [
@@ -563,7 +622,7 @@ fn numbers_out_of_range_or_at_odds_are_named() {
     let through = change(
         Kind::Enemy,
         Some("iron_beetle"),
-        "/body/stops_traveller",
+        "/body/solid",
         json!(false),
     );
     assert!(
@@ -589,14 +648,7 @@ fn numbers_out_of_range_or_at_odds_are_named() {
         let refusal = refused(&[bat(field, value)]);
         assert_eq!((&*refusal.0, &*refusal.1), (file, at), "{}", refusal.2);
     }
-    for field in [
-        "weight",
-        "attack",
-        "protection",
-        "pv",
-        "magic_power",
-        "value",
-    ] {
+    for field in ["weight", "attack", "pv", "magic_power", "value"] {
         for value in [json!(0), json!(-1), json!(65_536), json!("1"), json!(1.5)] {
             let field = format!("/multipliers_permille/{field}");
             let (_, at, _) = refused(&[change(Kind::Material, Some("iron"), &field, value)]);
@@ -613,11 +665,12 @@ fn numbers_out_of_range_or_at_odds_are_named() {
             json!(101),
         ),
         (Kind::Item, "sword", "/base_weight_grams", json!(0)),
+        (Kind::Item, "sword", "/size/width_units", json!(0)),
         (
             Kind::Item,
             "sword",
-            "/kind/weapon/bag_size/width_cells",
-            json!(9),
+            "/kind/weapon/broken_size/thickness_units",
+            json!(65_536),
         ),
         (
             Kind::Item,
@@ -734,7 +787,7 @@ fn a_set_is_named_by_its_values_and_not_by_how_the_files_spell_them() {
         if let Some(records) = file.get_mut("records").and_then(Value::as_array_mut) {
             records.reverse();
         }
-        for list in ["items", "materials", "finds"] {
+        for list in ["items", "tiers"] {
             if let Some(worths) = file.get_mut(list).and_then(Value::as_array_mut) {
                 worths.reverse();
             }
@@ -745,6 +798,18 @@ fn a_set_is_named_by_its_values_and_not_by_how_the_files_spell_them() {
     assert_eq!(turned.text(), text);
     assert_eq!(turned.gear_text(), SHIPPED.gear_text());
     let stones = format!("/goods/{}/supply/count", departing(whetstones));
+    // The next lower number, which an ability and what it is worth can have.
+    let besides = |now: u32| now.checked_sub(1).filter(|&less| less > 0).unwrap_or(2);
+    let people = SHIPPED.people().iter().map(|person| person.id.as_str());
+    let able = people.chain([TRAVELLER]).map(|id| {
+        let mut own = to_value(SHIPPED.born(id).unwrap()).unwrap();
+        if id == TRAVELLER {
+            own["vitality_points"] =
+                json!(besides(own["vitality_points"].as_u64().unwrap() as u32));
+        }
+        own
+    });
+    let frailer: Value = able.collect();
     for start in [
         change(Kind::Dwellers, None, "/places/crypt", json!([])),
         change(Kind::Chests, None, "/contents/gear/count", 2),
@@ -765,6 +830,15 @@ fn a_set_is_named_by_its_values_and_not_by_how_the_files_spell_them() {
         ),
         (change(Kind::Material, Some("clay"), "/name", "泥製"), true),
         (
+            change(
+                Kind::Substance,
+                Some("soil"),
+                "/properties_percent/hardness",
+                26,
+            ),
+            false,
+        ),
+        (
             change(Kind::Enemy, Some("iron_beetle"), "/hp_points", 45),
             false,
         ),
@@ -774,15 +848,11 @@ fn a_set_is_named_by_its_values_and_not_by_how_the_files_spell_them() {
             false,
         ),
         (
-            change(Kind::Prices, None, "/finds/0/worth_money", 999_983),
+            change(Kind::Prices, None, "/tiers/0/scarcity_permille", 7),
             false,
         ),
         (
-            change(Kind::Prices, None, "/materials/0/weapon_permille", 7),
-            false,
-        ),
-        (
-            change(Kind::Prices, None, "/materials/0/armor_permille", 7),
+            change(Kind::Prices, None, "/measure/material", "steel"),
             false,
         ),
         (
@@ -798,6 +868,16 @@ fn a_set_is_named_by_its_values_and_not_by_how_the_files_spell_them() {
             change(Kind::Prices, None, "/unidentified_permille", 499),
             false,
         ),
+        (
+            change(
+                Kind::Abilities,
+                None,
+                "/effects/load_per_strength_g",
+                besides(SHIPPED.ability_effects().load_per_strength_g.get()),
+            ),
+            false,
+        ),
+        (change(Kind::Abilities, None, "/records", frailer), false),
         (change(Kind::Rescue, None, "/asleep_minutes", 121), false),
         (change(Kind::Rescue, None, "/paid_permille", 49), false),
         (
@@ -818,17 +898,132 @@ fn a_set_is_named_by_its_values_and_not_by_how_the_files_spell_them() {
     }
 }
 
+/// A body is a record of its own, which a save names like an enemy's.
+#[test]
+fn a_person_is_known_by_an_id_that_no_enemy_has() {
+    let own = &SHIPPED.people()[0];
+    let person = |id: &str, field: &str, value: Value| change(Kind::Person, Some(id), field, value);
+    let named = |id: &str| {
+        let mut other = to_value(own).unwrap();
+        other["id"] = json!(id);
+        person(id, "", other)
+    };
+    let lives_as = |id: &str| change(Kind::Shopkeeper, None, "/person", json!(id));
+    let grown = own.id.as_str();
+    for (changes, file, field, reason) in [
+        (
+            vec![named("player")],
+            PEOPLE,
+            "records[1].id",
+            "player is the traveller",
+        ),
+        (
+            vec![named("cave_bat")],
+            PEOPLE,
+            "records[1].id",
+            "cave_bat is an enemy",
+        ),
+        (
+            vec![lives_as("child")],
+            SHOPKEEPER,
+            "person",
+            "no person has the id child",
+        ),
+        (
+            vec![lives_as("cave_bat")],
+            SHOPKEEPER,
+            "person",
+            "no person has the id cave_bat",
+        ),
+        (
+            vec![person(grown, "/sight_units", json!(1439))],
+            PEOPLE,
+            "records[0].attack.reach_units",
+            "1440 is more than sight_units, 1439",
+        ),
+        (
+            // Their body would hold anyone off beyond their own blow.
+            vec![person(grown, "/attack/reach_units", json!(659))],
+            PEOPLE,
+            "records[0].attack.reach_units",
+            "659 does not reach whoever their body stops 660 away",
+        ),
+        (
+            vec![person(grown, "/body/walk_radius_units", json!(329))],
+            "change 1",
+            "body.walk_radius_units",
+            "329 is not from 1 to 328",
+        ),
+    ] {
+        let (at, found, why) = refused(&changes);
+        assert_eq!((&*at, &*found), (file, field), "{why}");
+        assert!(why.starts_with(reason), "{why}");
+    }
+    let short = person(grown, "/attack/reach_units", json!(659));
+    let through = person(grown, "/body/solid", json!(false));
+    assert!(SHIPPED.with(&[through, short]).is_ok());
+    let records = |ids: &[&str]| {
+        let mut own = to_value(SHIPPED.born("grown").unwrap()).unwrap();
+        let of = |id: &&str| {
+            own["id"] = json!(id);
+            own.clone()
+        };
+        let all: Value = ids.iter().map(of).collect();
+        change(Kind::Abilities, None, "/records", all)
+    };
+    // Everybody is born able to do something, and nobody but them.
+    for (changes, field, reason) in [
+        (vec![named("child")], "records", "child is missing"),
+        (vec![records(&["grown"])], "records", "player is missing"),
+        (
+            vec![records(&["player", "grown", "child"])],
+            "records[2].id",
+            "no person has the id child",
+        ),
+        (
+            vec![records(&["player", "grown", "player"])],
+            "records[2].id",
+            "given twice",
+        ),
+    ] {
+        let expected = (ABILITIES.into(), field.into(), reason.into());
+        assert_eq!(refused(&changes), expected);
+    }
+    // The weakest there can be, with a strength of 1, carries something.
+    for (load, taken) in [(28, true), (27, false)] {
+        let effects = json!({
+            "ordinary_points": 10,
+            "ordinary_load_g": load,
+            "load_per_strength_g": 3,
+        });
+        let one = change(Kind::Abilities, None, "/effects", effects);
+        assert_eq!(SHIPPED.with(&[one]).is_ok(), taken, "{load}");
+    }
+    let able = records(&["player", "grown", "child"]);
+    let named = |id: &str| [named(id), able.clone()];
+    let mut lives = named("child").to_vec();
+    lives.push(lives_as("child"));
+    let other = SHIPPED.with(&lives).unwrap();
+    assert_ne!(other.text(), SHIPPED.text());
+    // Who has the body only starts a journey.
+    let same = SHIPPED.with(&named("child")).unwrap();
+    assert_eq!(other.text(), same.text());
+}
+
 #[test]
 fn a_file_that_is_absent_is_named() {
     for missing in [
         "content/materials/materials.json",
+        SUBSTANCES,
         "content/items/items.json",
         ENEMIES,
+        PEOPLE,
+        ABILITIES,
         DWELLERS,
         CHESTS,
         LOOT,
         DEPARTURE,
-        "content/residents/shopkeeper.json",
+        SHOPKEEPER,
         PRICES,
         SHOP,
         CARAVAN,
@@ -842,4 +1037,149 @@ fn a_file_that_is_absent_is_named() {
         let refusal = refusal.unwrap_err();
         assert_eq!((&*refusal.file, &*refusal.field), (missing, "."));
     }
+}
+
+/// Whatever lies on the ground is one substance or material, and no id is of two.
+#[test]
+fn every_ground_is_of_one_known_substance() {
+    let with = |change: &dyn Fn(&mut Value)| {
+        Content::read(|file| {
+            let text = fs::read_to_string(root().join(file))?;
+            if file != SUBSTANCES {
+                return Ok(text);
+            }
+            let mut table: Value = serde_json::from_str(&text).unwrap();
+            change(&mut table);
+            Ok(table.to_string())
+        })
+    };
+    let grounds = SHIPPED.grounds().by_name();
+    for (ground, id) in grounds {
+        assert!(SHIPPED.properties(id.as_str()).is_some(), "{ground}");
+        let at = |refused: Result<Content, goccha_definitions::Refusal>| {
+            let refused = refused.unwrap_err();
+            assert_eq!(refused.file, SUBSTANCES);
+            refused.field
+        };
+        let unknown = with(&|table| table["grounds"][ground] = json!("nothing"));
+        assert_eq!(at(unknown), format!("grounds.{ground}"));
+        let missing = with(&|table| {
+            table["grounds"].as_object_mut().unwrap().remove(ground);
+        });
+        assert!(at(missing).starts_with("grounds"), "{ground}");
+    }
+    for material in SHIPPED.materials() {
+        let double = with(&|table| table["records"][0]["id"] = json!(material.id.as_str()));
+        let refused = double.unwrap_err();
+        assert_eq!(
+            (&*refused.file, &*refused.field),
+            (SUBSTANCES, "records[0].id")
+        );
+    }
+}
+
+/// Over sizes and weights drawn at random: a piece sticks out of its cells by no more than the
+/// overhang and has not a cell too many, a stack stays within the room and the weight of its cells
+/// and has not one too few, and what goes into no bag, or grows as it breaks, is refused.
+#[test]
+fn cells_and_stacks_follow_from_size_and_weight() {
+    let cell = *SHIPPED.bag_cell();
+    let (side, over) = (cell.side_units.get(), cell.overhang_units.get());
+    let mut state = 7u64;
+    let mut below = |n: u32| -> u32 {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        ((state >> 33) % u64::from(n)) as u32
+    };
+    let (mut taken, mut refused_whole, mut refused_broken) = (0, 0, 0);
+    for _ in 0..400 {
+        // Mostly what goes into a bag, and the edges of a cell as often as the rest.
+        let mut length = |most: u32| -> u32 {
+            match below(3) {
+                0 => (side * (1 + below(most)) + over + below(3)).saturating_sub(1),
+                _ => 1 + below(side * most + over),
+            }
+        };
+        let whole = [length(9), length(5), length(3)];
+        let broken = whole.map(|side| match below(12) {
+            0 => side + 1,
+            _ => 1 + below(side),
+        });
+        let grams = 1 + below(4000);
+        let size = |[w, h, t]: [u32; 3]| json!({"width_units": w, "height_units": h, "thickness_units": t});
+        let fits = |[w, h, _]: [u32; 3]| {
+            let within = |a: u32, b: u32| a <= 8 * side + over && b <= 4 * side + over;
+            within(w, h) || within(h, w)
+        };
+        let of = |id: &'static str, field: &str, value| change(Kind::Item, Some(id), field, value);
+        let after = SHIPPED.with(&[
+            of("spear", "/size", size(whole)),
+            of("spear", "/kind/weapon/broken_size", size(broken)),
+            of("whetstone", "/size", size(whole)),
+            of("whetstone", "/base_weight_grams", json!(grams)),
+            // Nothing lies about in fewer than three.
+            change(
+                Kind::Chests,
+                None,
+                "/contents/supplies/kinds/2/at_most",
+                json!(1),
+            ),
+        ]);
+        let grows = broken
+            .iter()
+            .zip(whole)
+            .any(|(&broken, whole)| broken > whole);
+        let after = match after {
+            Err(refusal) => {
+                assert!(!fits(whole) || grows, "{whole:?} {broken:?}: {refusal}");
+                assert_eq!(refusal.file, ITEMS);
+                refused_whole += u32::from(refusal.field.ends_with("].size"));
+                refused_broken += u32::from(refusal.field.ends_with("broken_size"));
+                continue;
+            }
+            Ok(after) => after,
+        };
+        assert!(fits(whole) && !grows, "{whole:?} {broken:?}");
+        taken += 1;
+        let item = |id: &str| {
+            after
+                .items()
+                .iter()
+                .find(|item| item.id.as_str() == id)
+                .unwrap()
+        };
+        let stone = item("whetstone");
+        let (width, height) = after.bag_cell().cells(&stone.size);
+        for (cells, long) in [(width, whole[0]), (height, whole[1])] {
+            assert!(
+                cells >= 1 && cells * side + over >= long,
+                "{cells} for {long}"
+            );
+            assert!(
+                cells == 1 || (cells - 1) * side + over < long,
+                "{cells} for {long}"
+            );
+        }
+        let cells = u64::from(width * height);
+        let (room, load) = (
+            cells * u64::from(side).pow(3),
+            cells * u64::from(cell.most_grams.get()),
+        );
+        let each: u64 = whole.iter().map(|&side| u64::from(side)).product();
+        let holds = |n: u64| n * each <= room && n * u64::from(grams) <= load;
+        let limit = u64::from(after.bag_cell().stack(stone));
+        assert!(
+            limit == 1 || holds(limit),
+            "{limit} of {whole:?}, {grams} g"
+        );
+        assert!(
+            limit >= 1 && !holds(limit + 1),
+            "{limit} of {whole:?}, {grams} g"
+        );
+    }
+    assert!(
+        taken > 100 && refused_whole > 30 && refused_broken > 30,
+        "{taken} {refused_whole} {refused_broken}"
+    );
 }

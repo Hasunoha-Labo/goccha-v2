@@ -3,10 +3,10 @@ extends CanvasLayer
 ## title, where a journey is chosen. The world stands still meanwhile. The exploration scene adds
 ## one and knows nothing else of it.
 
+const GraphicsWindow := preload("res://explore/graphics/graphics_window.gd")
 const Question := preload("res://explore/ui/question.gd")
 const MapWindow := preload("res://explore/maps/map_window.gd")
 const Widgets := preload("res://explore/ui/wave2_widgets.gd")
-const KeyNames := preload("res://explore/ui/key_names.gd")
 const UiStyle := preload("res://explore/ui/ui_style.gd")
 const TITLE := "res://title/title.tscn"
 ## Above the scene's windows and the journey's line.
@@ -32,9 +32,11 @@ const WORDS := {
 	"record_and_go": "記録してタイトルへ戻る",
 	"go": "記録せずにタイトルへ戻る",
 	"stay": "やめる",
+	"world": "世界 %d",
 	"maps": "地図は、タイトル画面の「ニューゲーム」で選べます",
 }
 
+var settings := GraphicsWindow.new()
 var menu := Control.new()
 var leaving := Question.new()
 var _view: Node3D
@@ -48,6 +50,8 @@ var _at := 0
 var _going := false
 ## The journey's own line, which lies behind this menu.
 var _told: Label
+## Which world this is, to name it by later. A drawn map's number would not give its land.
+var _world: Label
 
 
 func _init(view: Node3D) -> void:
@@ -64,24 +68,31 @@ func _ready() -> void:
 	menu.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var rows := UiStyle.vbox(Widgets.modal_stele(menu, WIDTH, 0.6), 9)
 	rows.add_child(Widgets.stone_banner(WORDS.menu))
-	_button(rows, WORDS.back, KeyNames.of("journey_menu"), "cta_brass", _rest)
-	_save = _button(rows, WORDS.save, KeyNames.of("journey_save"), "slab_stone", _journey.request_save)
-	_load = _button(rows, WORDS.load, KeyNames.of("journey_load"), "slab_stone", _journey.request_load)
-	_button(rows, WORDS.title, "", "slab_stone", _ask)
+	_button(rows, WORDS.back, &"journey_menu", "cta_brass", _rest)
+	_save = _button(rows, WORDS.save, &"journey_save", "slab_stone", _journey.request_save)
+	_load = _button(rows, WORDS.load, &"journey_load", "slab_stone", _journey.request_load)
+	_button(rows, "設定", "", "slab_stone", _settings)
+	_button(rows, WORDS.title, "", "slab_stone", _ask).name = "Title"
 	_told = UiStyle.label("", UiStyle.WHEAT, 12)
 	_told.custom_minimum_size = Vector2(WIDTH - 50.0, 36.0)
 	_told.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_told.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_told.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	rows.add_child(_told)
+	_world = UiStyle.label("", UiStyle.PARCHMENT_DIM, 12)
+	_world.name = "World"
+	_world.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rows.add_child(_world)
 	add_child(menu)
 	add_child(leaving)
+	add_child(settings)
+	settings.closed.connect(menu.show)
 	_journey.notice_changed.connect(_tell)
 	leaving.answered.connect(_answered)
 	get_window().files_dropped.connect(_dropped)
 
 
-func _button(rows: Control, text: String, key: String, slab: String, action: Callable) -> Button:
+func _button(rows: Control, text: String, key: Variant, slab: String, action: Callable) -> Button:
 	var button := Widgets.keycap_slab_button(text, key, slab, action, 38.0)
 	button.gui_input.connect(_pointed.bind(_buttons.size()))
 	rows.add_child(button)
@@ -114,7 +125,7 @@ func _dropped(_paths: PackedStringArray) -> void:
 
 
 func busy() -> bool:
-	return menu.visible or leaving.visible or _under_way()
+	return menu.visible or settings.visible or leaving.visible or _under_way()
 
 
 ## To the title, or back to the record: this scene is being left, and nothing is asked any more.
@@ -125,11 +136,20 @@ func _under_way() -> bool:
 func _open() -> void:
 	get_tree().paused = true
 	_told.text = ""
+	_world.visible = _journey.kind == "usual"
+	if _world.visible:
+		_world.text = WORDS.world % _view.port.number()
 	_save.disabled = _view._fallen()
 	_load.disabled = not _journey.has_record()
 	_journey.get_node("JourneyNotice").hide()
 	_mark(0)
 	menu.show()
+
+
+func _settings() -> void:
+	_journey.cancel_pending()
+	menu.hide()
+	settings.open()
 
 
 func _rest() -> void:
@@ -143,37 +163,50 @@ func _tell(text: String) -> void:
 	_load.disabled = not _journey.has_record()
 
 
-func _input(event: InputEvent) -> void:
-	if not busy() or not event is InputEventKey:
-		return
-	get_viewport().set_input_as_handled()
-	if _under_way() or not event.pressed or event.is_command_or_control_pressed() or event.alt_pressed:
-		return
-	if leaving.visible:
-		leaving.key(event)
-	elif event.is_action("ui_up"):
+## Nothing goes on to the world, which stands still behind it (press_order.gd).
+var passing := []
+
+
+func keeps_keys() -> bool:
+	return busy()
+
+
+func use(given: Array) -> bool:
+	if not busy():
+		return false
+	if settings.visible:
+		if settings.keys.clash.visible:
+			settings.keys.clash.use(given)
+			return true
+		if settings.keys.waiting != &"" or &"ui_cancel" not in given:
+			# To whatever has the focus there, or to the key-capture leaf.
+			return false
+		settings.close()
+	elif _under_way():
+		pass
+	elif leaving.visible:
+		leaving.use(given)
+	elif &"ui_up" in given:
 		_step(-1)
-	elif event.is_action("ui_down"):
+	elif &"ui_down" in given:
 		_step(1)
-	elif not event.echo:
-		if event.is_action("ui_accept"):
-			_buttons[_at].pressed.emit()
-		elif event.is_action("journey_menu") or event.is_action("ui_cancel"):
-			_rest()
-		elif event.is_action("journey_save"):
-			_journey.request_save()
-		elif event.is_action("journey_load"):
-			_journey.request_load()
+	elif &"ui_accept" in given:
+		_buttons[_at].pressed.emit()
+	elif &"ui_cancel" in given:
+		_rest()
+	elif &"journey_save" in given:
+		_journey.request_save()
+	elif &"journey_load" in given:
+		_journey.request_load()
+	return true
 
 
-## Only a key no window of the scene had a use for arrives here.
-func _unhandled_input(event: InputEvent) -> void:
-	var key := event as InputEventKey
-	if key == null or busy() or not key.pressed or key.echo or key.alt_pressed or key.is_command_or_control_pressed():
-		return
-	if key.is_action("journey_menu"):
-		get_viewport().set_input_as_handled()
-		_open()
+## The world's end of it: no window had a use for the key.
+func use_behind(given: Array) -> bool:
+	if &"journey_menu" not in given:
+		return false
+	_open()
+	return true
 
 
 ## What becomes of the journey, told before it happens. Enter alone never throws anything away.

@@ -62,6 +62,8 @@ const Figure := preload("res://actor/protagonist_figure.gd")
 const CharacterParts := preload("res://actor/character_parts.gd")
 const PosedBody := preload("res://actor/tests/posed_body.gd")
 const WornBody := preload("res://actor/worn_body.gd")
+const PartsContract := preload("res://actor/parts_contract.gd")
+const PartsSway := preload("res://actor/parts_sway.gd")
 const ItemLook := preload("res://explore/item_look.gd")
 const SkinContract := preload("res://actor/skin_contract.gd")
 const StruckSway := preload("res://actor/struck_sway.gd")
@@ -133,6 +135,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	bodies.contract = PartsContract.bound(bodies.contract)
 	body_id = CharacterParts.catalog().body
 	var only := _asked()
 	if not failures.is_empty():
@@ -300,9 +303,10 @@ func _colours_leave_the_shape() -> void:
 	var chosen := {}
 	for channel: Dictionary in CharacterParts.catalog().channels:
 		chosen[channel.channel] = channel.choices[-1].id
-	var first := WornBody.cells(CharacterParts.look(one.values()))
-	var second := WornBody.cells(CharacterParts.look(one.values(), chosen))
-	var names: Array = WornBody.data().materials
+	var plain := CharacterParts.look(one.values())
+	var coloured := CharacterParts.look(one.values(), chosen)
+	var first := WornBody.cells(plain)
+	var second := WornBody.cells(coloured)
 	var recoloured := 0
 	if first.size() != second.size():
 		failures.append("colour choices changed the cell count: %d, %d" % [first.size(), second.size()])
@@ -311,7 +315,7 @@ func _colours_leave_the_shape() -> void:
 		if not second.has(cell) or second[cell][1] != first[cell][1]:
 			failures.append("colour choices moved %s" % cell)
 			return
-		if names[second[cell][0]] != names[first[cell][0]]:
+		if WornBody.materials(coloured)[second[cell][0]] != WornBody.materials(plain)[first[cell][0]]:
 			recoloured += 1
 	print("colours: %d of %d cells take another colour, none moves" % [recoloured, first.size()])
 	if recoloured == 0:
@@ -350,7 +354,7 @@ func _the_character_stays_through_gear() -> void:
 		{"hand": "", "body": ""},
 	]:
 		figure.wear(look)
-		figure.advance(DT)
+		_move(figure)
 		if figure.body_mesh().mesh != composed or _surface_paints(figure.body_mesh()) != paints:
 			failures.append("wearing %s changes the character" % look)
 		var held: Mesh = figure.weapon().mesh if figure.weapon() != null else null
@@ -374,7 +378,7 @@ func _the_character_stays_through_gear() -> void:
 	if bodies.cells(figure).is_empty():
 		failures.append("the character is drawn at rest, off the skeleton")
 	rig.show_character("")
-	figure.advance(DT)
+	_move(figure)
 	if rig.drawn != "" or figure.body_mesh().mesh != wanderer:
 		failures.append("the wanderer did not come back: %s" % rig.drawn)
 	for surface in rig._face.mesh.get_surface_count():
@@ -424,7 +428,7 @@ func _a_blink_covers_the_eyes() -> void:
 	var open := _lid_faces(figure)
 	var shut := []
 	for i in BLINK_FRAMES:
-		figure.advance(DT)
+		_move(figure)
 		if is_equal_approx(figure.observe().blink, 1.0):
 			shut = _lid_faces(figure)
 			break
@@ -605,7 +609,8 @@ func _controls() -> void:
 			failures.append("the recoloured body differs from the body at %s: through %d, slip %.2f" % [sample.label, sample.through, sample.slip])
 
 
-## A tail two cells wide that leaves the hips backwards and stands up `off` cells behind them.
+## A tail two cells wide that leaves the hips backwards and stands up `off` cells behind them, as
+## high as the head begins.
 func _upright_tail(base: Dictionary, off: int) -> Dictionary:
 	var back := 0
 	for cell: Vector3i in base:
@@ -615,7 +620,7 @@ func _upright_tail(base: Dictionary, off: int) -> Dictionary:
 	for x in [-1, 0]:
 		for reach in range(1, off + 1):
 			out[Vector3i(x, back + reach, 5)] = ["hair", SkinContract.REGION_TAIL]
-		for z in range(5, 13):
+		for z in range(5, 13 + int(WornBody.data().neck_rise)):
 			out[Vector3i(x, back + off, z)] = ["hair", SkinContract.REGION_TAIL]
 	return out
 
@@ -774,21 +779,22 @@ func _samples(ids: Array, part: String) -> Array[Dictionary]:
 		for i: int in pace[2]:
 			at += Vector3(0, 0, 1) * float(pace[1]) * DT
 			figure.place(at, 0.0)
-			figure.advance(DT)
+			_move(figure)
 			if i % int(pace[3]) == int(pace[3]) - 1:
 				out.append(_measure(figure, plan, "%s %d" % [pace[0], i]))
 	for i in 30:
-		figure.advance(DT)
+		_move(figure)
 	if not figure.throw():
 		failures.append("%s: the throw did not start" % [ids])
 	for i in ceili(float(figure.throw_timeline().duration) / DT):
-		figure.advance(DT)
+		_move(figure)
 		if i % 8 == 7:
 			out.append(_measure(figure, plan, "throw %d" % i))
 	for phase in PHASES:
 		for step in PHASE_STEPS + 1:
 			var progress := float(step) / PHASE_STEPS
 			figure.present_combat({"observed_id": 0, "heading": 0.0, "phase": phase}, progress, true)
+			figure.body().sway.advance(DT)
 			out.append(_measure(figure, plan, "%s %.2f" % [phase, progress]))
 	_sway(figure, func(label: String) -> void: out.append(_measure(figure, plan, label)))
 	_sway(figure, func(label: String) -> void: out.append(_measure(figure, plan, label)), true)
@@ -821,9 +827,16 @@ func _sway(figure: Node3D, seen: Callable, on := false) -> void:
 				figure.place(at, 0.0)
 			if not figure.present_combat(row, float(tick) / HURT_TICKS, tick == 0):
 				figure.advance(1.0 / TPS)
+			figure.body().sway.advance(1.0 / TPS)
 			if tick in ticks:
 				seen.call("%s from %d, tick %d" % [RUNS_ON if on else "struck", side * 360 / SIDES_STRUCK, tick])
 		figure.struck = null
+
+
+## One frame of a figure and of what hangs from it, as the engine moves both.
+static func _move(figure: Node3D) -> void:
+	figure.advance(DT)
+	figure.body().sway.advance(DT)
 
 
 func _figure(key: String) -> Node3D:
@@ -832,7 +845,7 @@ func _figure(key: String) -> Node3D:
 	root.add_child(figure)
 	figure.teleport(Vector3.ZERO, 0.0)
 	figure.body().show_character(key)
-	figure.advance(DT)
+	_move(figure)
 	if figure.body().drawn != key:
 		failures.append("%s is drawn as %s" % [key, figure.body().drawn])
 	return figure

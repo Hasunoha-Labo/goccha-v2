@@ -33,7 +33,8 @@ pub(crate) struct CartLook {
 
 impl Cart {
     pub(super) fn seen(self, eye: &Eye<'_>, at: Pos, plane: Plane, pulled: bool) -> Option<Seen> {
-        let seen = eye.sighting(at, plane, CART_REACH, "", Velocity::default())?;
+        let mut seen = eye.sighting(at, plane, CART_REACH, "", Velocity::default())?;
+        seen.moves = pulled;
         let heading = self.heading;
         Some(Seen::Cart(seen, CartLook { heading, pulled }))
     }

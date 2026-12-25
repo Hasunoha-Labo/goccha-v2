@@ -1,6 +1,6 @@
-//! Chests on the floors below: closed until somebody opens them, and open from
-//! then on. What one holds are the same individuals as any other piece, placed
-//! inside it from the start of the journey.
+//! Chests on the floors below, and whatever else has a lid, as a place for the dead in a wall:
+//! closed until somebody opens them, and open from then on. What one holds are the same
+//! individuals as any other piece, placed inside it from the start of the journey.
 use super::ecs::Individuals;
 use super::identity::PersistentId;
 use super::observation::Eye;
@@ -8,21 +8,27 @@ use super::spatial::Plane;
 use super::step::{Known, Seen, Sightings};
 use super::{Cell, ChestView, ObservedId, Pos, Rejected, UNITS_PER_TILE, Velocity};
 
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
 mod stock;
-pub(super) use stock::furnish;
+pub(super) use stock::{furnish, loosen};
 
 /// The next cell, corners included.
 pub(super) const CHEST_REACH: i32 = UNITS_PER_TILE * 3 / 2;
 
-/// It fills its cell and never moves.
+/// It never moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Chest {
     pub opened: bool,
     /// The neighbouring cell its lock looks at, as a step from its own.
     pub facing: (i8, i8),
+    /// Whether nobody can walk over its cell. One that is part of something else, as of a wall
+    /// before which it is opened, leaves that free.
+    pub blocks: bool,
 }
 
-/// A piece in this holder: a chest, a sack or a cart.
+/// A piece in this holder: a chest or a shelf that opens, a sack or a cart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Inside(pub PersistentId);
 
@@ -47,18 +53,28 @@ pub(super) fn view(id: ObservedId, known: &Known) -> Option<ChestView> {
         position: seen.position,
         facing: chest.facing,
         opened: chest.opened,
+        blocks: chest.blocks,
         visible: seen.visible,
         last_seen_tick: seen.last_seen_tick,
     })
 }
 
-/// The chests of a floor in the way of one body.
+/// What of a floor is in the way of one body besides the ground.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Standing {
-    /// All of them stop a step.
-    pub solid: Vec<Cell>,
+    /// Where the chests are that fill their cell.
+    solid: Vec<Cell>,
     /// Only those it has seen are in its plans. One it has not would tell where it is.
     pub known: Vec<Cell>,
+    /// Under the things that stay. The body's own knowledge has those it has seen.
+    things: Arc<BTreeSet<Cell>>,
+}
+
+impl Standing {
+    /// Whether something stops a step here, known of or not.
+    pub(super) fn stops(&self, cell: Cell) -> bool {
+        self.solid.contains(&cell) || self.things.contains(&cell)
+    }
 }
 
 impl Individuals {
@@ -66,10 +82,10 @@ impl Individuals {
     pub(super) fn chest_contents(&self) -> Vec<Vec<goccha_items::Item>> {
         let mut chests = std::collections::BTreeMap::<_, Vec<_>>::new();
         for (id, parts) in self.projection().1 {
-            if parts.chest.is_some() {
+            if parts.chest.is_some_and(|chest| chest.blocks) {
                 chests.entry(id).or_default();
             } else if let (Some(Inside(chest)), Some(item)) = (parts.inside, parts.item)
-                && self.chest(chest).is_some()
+                && self.chest(chest).is_some_and(|chest| chest.blocks)
             {
                 chests.entry(chest).or_default().push(item);
             }
@@ -78,8 +94,12 @@ impl Individuals {
     }
 
     pub(super) fn standing(&self, walker: PersistentId) -> Standing {
-        let mut found = Standing::default();
-        let chests = self.chests(self.plane(walker));
+        let plane = self.plane(walker);
+        let mut found = Standing {
+            things: self.solid_things(plane),
+            ..Standing::default()
+        };
+        let chests = self.chests(plane);
         self.read_observer(walker, |seen, _| {
             for (id, at) in chests {
                 found.solid.push(at.cell());

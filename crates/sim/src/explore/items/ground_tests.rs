@@ -2,7 +2,6 @@
 //! picking a piece up into a chosen cell of the bag.
 use super::*;
 use crate::explore::{LootItem, LootVerb, PickupRefusal, items::shipped::unweighed_loot};
-use goccha_items::Bag;
 
 fn find(w: &World, name: &str) -> ObservedId {
     let items = w.objects().items;
@@ -15,15 +14,7 @@ fn ground(w: &World) -> Vec<LootItem> {
 }
 
 fn limit(w: &mut World, max_weight_g: u32) {
-    let owner = w.control.0;
-    let bag = w
-        .individuals
-        .read_observer(owner, |_, bag| bag.cloned().unwrap_or_default());
-    let bag = Bag {
-        max_weight_g,
-        ..bag
-    };
-    w.individuals.store_bag(owner, bag, std::iter::empty());
+    w.individuals.carry_at_most(w.control.0, max_weight_g);
 }
 
 #[test]
@@ -51,6 +42,10 @@ fn the_ground_shows_what_is_within_reach_as_the_bag_will() {
         // The bag adds its own actions and cell, and nothing else.
         carried.actions.clear();
         (carried.x, carried.y) = (-1, -1);
+        // It may lie turned there.
+        if std::mem::take(&mut carried.rotated) {
+            (carried.width, carried.height) = (carried.height, carried.width);
+        }
         assert_eq!(shown.item, carried);
         let iron = shown.item.name.starts_with("鉄製の").then_some("iron");
         assert_eq!(shown.item.material.as_deref(), iron, "{}", shown.item.name);
@@ -77,7 +72,7 @@ fn the_ground_shows_what_is_within_reach_as_the_bag_will() {
 /// its real weight, and the question answers as lifting it will.
 #[test]
 fn the_ground_and_the_question_tell_of_an_unknown_piece_only_its_weight() {
-    let scene = |material: &str, wear: u16| {
+    let scene = |material: &str, wear: u32| {
         let (mut w, other) = beside_another_appraiser(&cached(&CONTENT, material));
         let sword = find(&w, "未鑑定の剣");
         let target = individual(&w, sword);
@@ -89,7 +84,7 @@ fn the_ground_and_the_question_tell_of_an_unknown_piece_only_its_weight() {
     let scenes = [
         scene("iron", 0),
         scene("gold", 0),
-        scene("gold", 7),
+        scene("gold", 700),
         scene("mithril", 0),
     ];
     let [iron, gold, mithril] = [scenes[0].3, scenes[1].3, scenes[3].3];

@@ -1,6 +1,6 @@
 {
   "$schema": "../schemas/enemies.schema.json",
-  "version": 4,
+  "version": 6,
   "records": [
     {
       "id": "iron_beetle",
@@ -8,10 +8,24 @@
       "body": {
         "walk_radius_units": 328,
         "struck_radius_units": 328,
-        "stops_traveller": true
+        "longest_units": 928,
+        "solid": true
+      },
+      "turning": {
+        "degrees_per_second": 344,
+        "degrees_per_second_squared": 2063
       },
       "hp_points": 44,
-      "innate_protection_points": 38,
+      "layers": [
+        {
+          "of": "chitin",
+          "depth_hundredths_mm": 282
+        },
+        {
+          "of": "flesh",
+          "depth_hundredths_mm": 300
+        }
+      ],
       "gear": null,
       "remains": {
         "item": "chitin_scrap",
@@ -20,6 +34,11 @@
       },
       "attack": {
         "power_points": 11,
+        "form": {
+          "width_mm": 24,
+          "thickness_mm": 8
+        },
+        "of": "chitin",
         "reach_units": 980,
         "windup_ticks": 48,
         "recovery_ticks": 44,
@@ -32,6 +51,8 @@
       },
       "pursuit": {
         "sight_units": 4096,
+        "territory_units": 8192,
+        "hearing_permille": 500,
         "speed_permille": 540
       },
       "ram": {
@@ -47,10 +68,20 @@
       "body": {
         "walk_radius_units": 328,
         "struck_radius_units": 328,
-        "stops_traveller": true
+        "longest_units": 512,
+        "solid": true
+      },
+      "turning": {
+        "degrees_per_second": 573,
+        "degrees_per_second_squared": 5730
       },
       "hp_points": 14,
-      "innate_protection_points": 1,
+      "layers": [
+        {
+          "of": "flesh",
+          "depth_hundredths_mm": 300
+        }
+      ],
       "gear": null,
       "remains": {
         "item": "leather_scrap",
@@ -59,8 +90,13 @@
       },
       "attack": {
         "power_points": 6,
+        "form": {
+          "width_mm": 16,
+          "thickness_mm": 4
+        },
+        "of": "bone",
         "reach_units": 980,
-        "windup_ticks": 24,
+        "windup_ticks": 34,
         "recovery_ticks": 33,
         "contact": {
           "near_units": 553,
@@ -71,6 +107,8 @@
       },
       "pursuit": {
         "sight_units": 4096,
+        "territory_units": 8192,
+        "hearing_permille": 1500,
         "speed_permille": 760
       },
       "ram": null

@@ -3,6 +3,7 @@ extends SceneTree
 ## reports lies there and is rimmed at once, once and never again, then taken from beside it
 ## with one G.
 ## tools/offscreen/run.sh also runs this with --capture for visual inspection.
+## just pixels:
 
 const Driver := preload("res://explore/tests/driver.gd")
 const CladBeetle := preload("res://explore/tests/clad_beetle.gd")
@@ -53,6 +54,7 @@ func _fell() -> Dictionary:
 	var dt: float = 1.0 / port.ticks_per_second()
 	var floor_before := _floor(port)
 	var body := {}
+	var hidden := 0
 	for i in FIGHT_TICKS:
 		var me := {}
 		var foe := {}
@@ -61,8 +63,13 @@ func _fell() -> Dictionary:
 				me = row
 			elif foe.is_empty():
 				foe = row
-		if foe.is_empty():
+		# A gatepost hides it for a moment on the way to it.
+		hidden = hidden + 1 if foe.is_empty() else 0
+		if hidden > port.ticks_per_second():
 			return {"failure": "no opponent in sight at tick %d" % port.snapshot.tick}
+		if hidden > 0:
+			drive.frame(dt)
+			continue
 		if foe.phase == "fallen":
 			body = foe
 			break

@@ -278,7 +278,8 @@ func _refused_maps_stay() -> String:
 	_put("moat.json", _map("庭", "", _moat()), 1)
 	_put("other.json", _map("去年", "", _pond(3), 8), 2)
 	await _maps()
-	for reason: String in ["歩いて行けません（東へ 768、南へ 733）", "違う土地"]:
+	var crypt: Array = _land.sites.filter(func(site: Dictionary) -> bool: return site.kind == "crypt")[0].at
+	for reason: String in ["歩いて行けません（東へ %d、南へ %d）" % crypt, "違う土地"]:
 		if not _said().contains(reason):
 			return "expected %s in: %s" % [reason, _said()]
 		await _tap(KEY_ENTER)
