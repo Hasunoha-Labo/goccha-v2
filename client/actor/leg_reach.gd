@@ -26,8 +26,8 @@ static func kept(foot: Transform3D, carried: Transform3D, high: float) -> Transf
 
 
 ## How far a body comes down, against `up`, for `legs` to reach their `feet`; those it still leaves
-## out of reach are dragged along level.
-static func stretch(skeleton: Skeleton3D, legs: Array[PackedInt32Array], feet: Array[Transform3D], up: Vector3) -> float:
+## out of reach are dragged along level. It comes down by no more than `most`.
+static func stretch(skeleton: Skeleton3D, legs: Array[PackedInt32Array], feet: Array[Transform3D], up: Vector3, most := BOWS) -> float:
 	var lengths := PackedFloat32Array()
 	var ways := PackedVector3Array()
 	var down := 0.0
@@ -37,7 +37,7 @@ static func stretch(skeleton: Skeleton3D, legs: Array[PackedInt32Array], feet: A
 		lengths.append((hip.distance_to(knee) + knee.distance_to(skeleton.get_bone_global_pose(legs[i][2]).origin)) * STRETCH)
 		ways.append(feet[i].origin - hip)
 		down = maxf(down, -ways[i].dot(up) - _side(lengths[i], ways[i].slide(up).length()))
-	down = BOWS * (1.0 - exp(-down / BOWS))
+	down = most * (1.0 - exp(-down / most))
 	for i in legs.size():
 		var level := ways[i].slide(up)
 		feet[i].origin += level.limit_length(_side(lengths[i], ways[i].dot(up) + down)) - level
@@ -77,7 +77,7 @@ static func _side(slant: float, other: float) -> float:
 static func swing(pose: RefCounted, skeleton: Skeleton3D, leg: PackedInt32Array, foot: Vector3) -> void:
 	pose.remember_pre_layer(leg[0])
 	var hip := skeleton.get_bone_global_pose(leg[0]).origin
-	_turn(skeleton, leg[0], skeleton.get_bone_global_pose(leg[2]).origin - hip, foot - hip)
+	turn(skeleton, leg[0], skeleton.get_bone_global_pose(leg[2]).origin - hip, foot - hip)
 
 
 ## `foot` is where the end goes, or as near as it reaches, and `ahead` the way the knee points
@@ -102,13 +102,13 @@ static func bend(pose: RefCounted, skeleton: Skeleton3D, leg: PackedInt32Array, 
 		side += want * maxf(KNEE - side.length(), 0.0)
 	var along := (thigh * thigh + span * span - shin * shin) / (2.0 * span)
 	var bent := way * along + side.normalized() * sqrt(maxf(thigh * thigh - along * along, 0.0))
-	_turn(skeleton, leg[0], knee - hip, bent)
+	turn(skeleton, leg[0], knee - hip, bent)
 	knee = skeleton.get_bone_global_pose(leg[1]).origin
-	_turn(skeleton, leg[1], skeleton.get_bone_global_pose(leg[2]).origin - knee, hip + way * span - knee)
+	turn(skeleton, leg[1], skeleton.get_bone_global_pose(leg[2]).origin - knee, hip + way * span - knee)
 	skeleton.set_bone_global_pose(leg[2], Transform3D(foot.basis, skeleton.get_bone_global_pose(leg[2]).origin))
 
 
-static func _turn(skeleton: Skeleton3D, bone: int, from: Vector3, to: Vector3) -> void:
+static func turn(skeleton: Skeleton3D, bone: int, from: Vector3, to: Vector3) -> void:
 	if from.normalized().cross(to.normalized()).length() < 0.00001:
 		return
 	var pose := skeleton.get_bone_global_pose(bone)

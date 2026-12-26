@@ -3,9 +3,9 @@
 //! catalogues the game and the World Studio share.
 use crate::file::Object;
 use crate::{Cell, MAX_MAP_BYTES, MAX_SIDE, MAX_STOREYS, Plan, Reason, Refusal};
-use serde::Deserialize;
 use serde::de::IgnoredAny;
-use serde_json::{Map as Names, Value};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map as Names, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The names a building may use, from `client/exterior/catalog.json` and
@@ -164,7 +164,7 @@ fn pick(seed: u32, salt: u32, count: usize) -> Option<usize> {
 }
 
 /// A building of a map, every name in it known.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Building {
     /// The north-west corner of its rows on the land.
     pub at: Cell,
@@ -177,13 +177,13 @@ pub struct Building {
     pub look: Names<String, Value>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Storey {
     pub plan: Plan,
     pub things: Vec<Thing>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Facing {
     South,
@@ -193,12 +193,12 @@ pub enum Facing {
 }
 
 /// A piece of furniture. Its size, its light and what it blocks are the catalogue's.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Thing {
     pub piece: String,
     /// Counted from the building's corner, like the rows.
-    #[serde(deserialize_with = "cell")]
+    #[serde(with = "cell")]
     pub at: Cell,
     pub facing: Facing,
     #[serde(default)]
@@ -206,7 +206,7 @@ pub struct Thing {
 }
 
 /// What stands on a piece of furniture.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Small {
     pub piece: String,
@@ -216,24 +216,34 @@ pub struct Small {
 }
 
 /// Stairs to the storey above `storey`. Where they arrive follows from the catalogue.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stair {
     pub piece: String,
     pub storey: usize,
-    #[serde(deserialize_with = "cell")]
+    #[serde(with = "cell")]
     pub at: Cell,
     pub facing: Facing,
 }
 
-fn cell<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Cell, D::Error> {
-    <(i32, i32)>::deserialize(from).map(|(x, y)| Cell::new(x, y))
+/// A cell as `[x, y]`.
+mod cell {
+    use crate::Cell;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Cell, D::Error> {
+        <(i32, i32)>::deserialize(from).map(|(x, y)| Cell::new(x, y))
+    }
+
+    pub fn serialize<S: Serializer>(cell: &Cell, to: S) -> Result<S::Ok, S::Error> {
+        (cell.x, cell.y).serialize(to)
+    }
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Written {
-    #[serde(deserialize_with = "cell")]
+    #[serde(with = "cell")]
     at: Cell,
     #[serde(rename = "use")]
     purpose: String,
@@ -267,6 +277,19 @@ impl Building {
         let file: File = serde_json::from_slice(file).map_err(|_| Reason::Unreadable)?;
         let read = |building| Self::read(building, known);
         file.buildings.into_iter().map(read).collect()
+    }
+
+    /// What [`Self::read`] reads this building from.
+    pub fn write(&self) -> Value {
+        let storey =
+            |storey: &Storey| json!({ "rows": storey.plan.rows(), "things": storey.things });
+        json!({
+            "at": [self.at.x, self.at.y],
+            "use": self.purpose,
+            "storeys": self.storeys.iter().map(storey).collect::<Vec<_>>(),
+            "stairs": self.stairs,
+            "look": self.look,
+        })
     }
 
     /// One building, as a map or a work of the studio has it.

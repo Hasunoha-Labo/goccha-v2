@@ -6,8 +6,8 @@ extends SceneTree
 
 const OwnReach := preload("res://explore/own_reach.gd")
 const GRAINS := 18
-## Further than any step of theirs carries [m]: scale armour of adamant on stone comes to about 4.
-const LONGEST := 4.5
+## Further than any step of theirs carries [m]: scale armour of adamant on stone comes to 9.2 (sound.rs).
+const LONGEST := 11.0
 ## A grain is of the edge from here on; the faint ground within it stays below.
 const EDGE := 0.28
 const DRAWN := 0.01

@@ -9,7 +9,10 @@ use crate::explore::{
     CarriedItem, Change, Content, Durability, Kind, ObservedId, Query, RegionInput,
     appraisal::{AppraisalRules, KnowledgeSource},
     catalog,
-    items::shipped::{CONTENT, RARE, cached, circulating, edited, kitted, stocked, unweighed},
+    items::shipped::{
+        OWN, RARE, cached, circulating, def_gear_weight, def_hardness, def_item_weight,
+        def_plate_depth, def_weapon_strike, edited, kitted, stocked, unweighed,
+    },
     supply_name,
 };
 use goccha_items::{ARM, GearStats};
@@ -70,7 +73,8 @@ fn same_beetle_different_weapon_window_and_armor_without_stacking() {
     let vest = take(&mut w, "鉄製の胸当て");
     let mail = take(&mut w, "鉄製の鱗鎧");
     let weight = w.objects().bag.weight_g;
-    assert_eq!(row(&w, rare).unwrap().weight_g, 2160);
+    let mithril_sword_g = def_gear_weight(&RARE, "sword", "mithril");
+    assert_eq!(row(&w, rare).unwrap().weight_g, mithril_sword_g);
     // Compare the two actual profiles against the same target position.
     // Hit resolution belongs to the combat system.
     let gap = 2000;
@@ -88,23 +92,28 @@ fn same_beetle_different_weapon_window_and_armor_without_stacking() {
         let times = (strike.windup, strike.recovery);
         (strike.force, strike.reach, times, plate.depth)
     };
+    let (sw_f, sw_r, sw_t) = def_weapon_strike(&RARE, "sword", "iron");
+    let (sp_f, sp_r, sp_t) = def_weapon_strike(&RARE, "spear", "iron");
+    let (ra_f, ra_r, ra_t) = def_weapon_strike(&RARE, "sword", "mithril");
+    let vest_depth = def_plate_depth(&RARE, "vest");
+    let mail_depth = def_plate_depth(&RARE, "scale_armor");
     let first = numbers(&w);
-    assert_eq!(first, (1200, 1536, (10, 16), 75));
+    assert_eq!(first, (sw_f, sw_r, sw_t, vest_depth));
     rejected(&mut w, Equip(sword), Unavailable);
     w.bag_action(Equip(spear)).unwrap();
     w.bag_action(Equip(mail)).unwrap();
     let second = numbers(&w);
-    assert_eq!(second, (1008, 2304, (20, 24), 219));
+    assert_eq!(second, (sp_f, sp_r, sp_t, mail_depth));
     assert!(first.1 < gap && second.1 >= gap);
     w.bag_action(Equip(rare)).unwrap();
     // 1.3 times the force of iron, and 0.6 of its weight to swing.
-    assert_eq!(numbers(&w), (1560, 1536, (8, 13), 219));
+    assert_eq!(numbers(&w), (ra_f, ra_r, ra_t, mail_depth));
     assert_eq!(w.equipment().weapon, "sword");
     // Equipping revealed it to this observer only after the move was accepted.
     let shown = row(&w, rare).unwrap();
     assert_eq!(
         (shown.name.as_str(), shown.weight_g),
-        ("ミスリル製の剣", 2160)
+        ("ミスリル製の剣", mithril_sword_g)
     );
     assert_eq!(
         w.appraisal(rare).unwrap().source,
@@ -222,8 +231,10 @@ fn a_kit_mends_one_chosen_piece_to_three_quarters() {
     w.bag_action(Repair(vest)).unwrap();
     // 75% of 35 is 26 and a quarter: a point begun is shown as a whole one.
     assert_eq!(left(&row(&w, vest).unwrap()), Some(27));
-    assert_eq!(w.equipment().plate.unwrap().depth, 75);
-    assert_eq!(gear_stats(&w, vest), plate(75, 60));
+    let vest_depth = def_plate_depth(&OWN, "vest");
+    let iron_hard = def_hardness(&OWN, "iron");
+    assert_eq!(w.equipment().plate.unwrap().depth, vest_depth);
+    assert_eq!(gear_stats(&w, vest), plate(vest_depth, iron_hard));
     assert_eq!(w.objects().bag.weight_g, weight - 500);
     assert_eq!(row(&w, kit).unwrap().count, 1);
     rejected(&mut w, Repair(vest), NoEffect);
@@ -268,16 +279,20 @@ fn layout_is_atomic_and_observer_local() {
 #[test]
 fn tuning_is_runtime_data_and_unknown_loot_never_exposes_its_material() {
     let other = [
-        ("/kind/weapon/striking_grams", 2550),
+        ("/kind/weapon/strikes_at_units", 247),
         ("/kind/weapon/reach_units", 1610),
     ];
-    let other = edited(&CONTENT, Kind::Item, Some("sword"), other);
+    let other = edited(&OWN, Kind::Item, Some("sword"), other);
     let mut w = World::prepared(7, &region(), &other, &rules()).unwrap();
     let sword = take(&mut w, "鉄製の剣");
     w.bag_action(Equip(sword)).unwrap();
     let strike = w.equipment().strike.unwrap();
-    assert_eq!((strike.force, strike.reach), (1700, 1610));
-    let catalog = catalog(&CONTENT);
+    let (expected_force, expected_reach, _) = def_weapon_strike(&other, "sword", "iron");
+    assert_eq!(
+        (strike.force, strike.reach),
+        (expected_force, expected_reach)
+    );
+    let catalog = catalog(&OWN);
     let loot = catalog.equipment("sword", "adamantite").unwrap();
     let at = w.observe().player.position;
     crate::explore::step::populate(
@@ -296,7 +311,7 @@ fn tuning_is_runtime_data_and_unknown_loot_never_exposes_its_material() {
         (row.name.as_str(), row.appearance.as_str()),
         ("未鑑定の剣", "sword")
     );
-    assert!(World::prepared(7, &region(), &CONTENT, &rules().replace("focus", "x")).is_none());
+    assert!(World::prepared(7, &region(), &OWN, &rules().replace("focus", "x")).is_none());
 }
 
 /// A slot refills by this key alone, so it may say nothing the row does not.
@@ -304,7 +319,7 @@ fn tuning_is_runtime_data_and_unknown_loot_never_exposes_its_material() {
 fn only_labelled_supplies_have_a_refill_key_and_it_is_their_look() {
     let key = |w: &World, id| row(w, id).unwrap().refill_key;
     for material in circulating() {
-        let text = cached(&CONTENT, &material);
+        let text = cached(&OWN, &material);
         let mut w = World::prepared(7, &region(), &text, &rules()).unwrap();
         let mut gear = Vec::new();
         for name in ["鉄製の剣", "未鑑定の剣", "石材"] {
@@ -333,7 +348,7 @@ fn only_labelled_supplies_have_a_refill_key_and_it_is_their_look() {
         assert_eq!(key(&w, gear[1]), None);
     }
     for other in ["sword", "stone_chunk", "iron", ""] {
-        assert_eq!(supply_name(&CONTENT, other), None);
+        assert_eq!(supply_name(&OWN, other), None);
     }
 }
 
@@ -373,7 +388,7 @@ fn the_next_of_a_used_up_kind_has_the_same_key_and_another_handle() {
 #[test]
 fn unknown_material_shows_in_nothing_but_its_weight() {
     let observe = |material: &str| {
-        let text = cached(&CONTENT, material);
+        let text = cached(&OWN, material);
         let mut w = World::prepared(7, &region(), &text, &rules()).unwrap();
         let ground = w.objects().items;
         let sword = take(&mut w, "未鑑定の剣");
@@ -392,14 +407,26 @@ fn unknown_material_shows_in_nothing_but_its_weight() {
         (ground, packed, sorted, row(&w, sword).unwrap().weight_g)
     };
     let a = observe("iron");
-    let catalog = catalog(&CONTENT);
+    let catalog = catalog(&OWN);
     let mut by_weight = std::collections::BTreeMap::new();
     let materials = circulating();
+    let sword_base_g = def_item_weight(&OWN, "sword");
+    let spear_iron_g = def_gear_weight(&OWN, "spear", "iron");
+    let scroll_g = def_item_weight(&OWN, "scroll_identify");
+    let whetstones_g = def_item_weight(&OWN, "whetstone") * 2;
     for id in &materials {
         let (ground, packed, sorted, weight) = observe(id);
         let ratio = catalog.material(id).unwrap().weight.get();
-        assert_eq!(weight, 3600 * u32::from(ratio) / 1000, "{id}");
-        assert_eq!(packed.bag.weight_g, weight + 4200 + 100 + 300, "{id}");
+        assert_eq!(
+            weight,
+            (u64::from(sword_base_g) * u64::from(ratio) / 1000).max(1) as u32,
+            "{id}"
+        );
+        assert_eq!(
+            packed.bag.weight_g,
+            weight + spear_iron_g + scroll_g + whetstones_g,
+            "{id}"
+        );
         assert_eq!(ground, a.0, "{id}");
         assert_eq!(unweighed(packed), unweighed(a.1.clone()), "{id}");
         let alike = by_weight.entry(weight).or_insert_with(|| sorted.clone());
@@ -443,7 +470,7 @@ fn unknown_material_shows_in_nothing_but_its_weight() {
 #[test]
 fn a_full_bag_can_take_another_dose_but_cannot_remove_worn_gear() {
     let heal = json!({"heal": {"hp_points": 1}});
-    let text = stocked(&CONTENT, "whetstone", 3);
+    let text = stocked(&OWN, "whetstone", 3);
     let text = with_supply(&text, "seed", "種", 1, heal, 31);
     let mut w = World::prepared(7, &region(), &text, &rules()).unwrap();
     let sword = take(&mut w, "鉄製の剣");
@@ -475,20 +502,24 @@ fn a_scroll_reveals_one_piece_and_every_refusal_spends_nothing() {
     rejected(&mut w, Identify(sword), Known);
     rejected(&mut w, IdentifyScroll(scroll), Unavailable);
     rejected(&mut w, Use(scroll), Unavailable);
+    let mithril_sword_g = def_gear_weight(&RARE, "sword", "mithril");
+    let (ra_f, _, _) = def_weapon_strike(&RARE, "sword", "mithril");
+    let mithril_hard = def_hardness(&RARE, "mithril");
     let before = row(&w, rare).unwrap();
     assert!(!before.identified);
     assert_eq!(
         (before.name.as_str(), before.weight_g),
-        ("未鑑定の剣", 2160)
+        ("未鑑定の剣", mithril_sword_g)
     );
     assert_eq!(row(&w, scroll).unwrap().count, 2);
     let total = w.objects().bag.weight_g;
     w.bag_action(IdentifyScroll(rare)).unwrap();
     let after = row(&w, rare).unwrap();
-    assert!(after.identified && after.description.contains("勢い 33　硬さ 80"));
+    let expected_desc = format!("勢い {}　硬さ {}", ARM + ra_f / 100, mithril_hard);
+    assert!(after.identified && after.description.contains(&expected_desc));
     assert_eq!(
         (after.name.as_str(), after.weight_g),
-        ("ミスリル製の剣", 2160)
+        ("ミスリル製の剣", mithril_sword_g)
     );
     assert!(!after.actions.contains(&IdentifyScroll_));
     assert_eq!(row(&w, scroll).unwrap().count, 1);
@@ -506,7 +537,7 @@ fn a_scroll_reveals_one_piece_and_every_refusal_spends_nothing() {
 #[test]
 fn a_failed_self_appraisal_is_accepted_and_a_scroll_still_works_during_the_wait() {
     let never = rules().replace("5\t95", "0\t0");
-    let mut w = World::prepared(7, &region(), &CONTENT, &never).unwrap();
+    let mut w = World::prepared(7, &region(), &OWN, &never).unwrap();
     let rare = take(&mut w, "未鑑定の剣");
     let scroll = take(&mut w, "鑑定の巻物");
     let retry = w.observe().tick + 1920;
@@ -525,7 +556,7 @@ fn a_failed_self_appraisal_is_accepted_and_a_scroll_still_works_during_the_wait(
     assert!(row(&w, scroll).is_none());
 
     let always = rules().replace("5\t95", "100\t100");
-    let mut w = World::prepared(7, &region(), &CONTENT, &always).unwrap();
+    let mut w = World::prepared(7, &region(), &OWN, &always).unwrap();
     let rare = take(&mut w, "未鑑定の剣");
     let scroll = take(&mut w, "鑑定の巻物");
     w.bag_action(Identify(rare)).unwrap();
@@ -583,12 +614,13 @@ fn beside_another_appraiser(items: &Content) -> (World, crate::explore::identity
 fn each_holder_sees_the_same_piece_through_their_own_knowledge() {
     let (mut w, traveller) = beside_another_appraiser(&RARE);
     let first = w.control;
+    let mithril_sword_g = def_gear_weight(&RARE, "sword", "mithril");
     let rare = take(&mut w, "未鑑定の剣");
     w.bag_action(Identify(rare)).unwrap();
     let mine = row(&w, rare).unwrap();
     assert_eq!(
         (mine.name.as_str(), mine.weight_g),
-        ("ミスリル製の剣", 2160)
+        ("ミスリル製の剣", mithril_sword_g)
     );
     let target = w.individuals.held_target(first.0, rare).unwrap();
     w.individuals.drop_for_appraisal_test(first.0, target);
@@ -597,8 +629,11 @@ fn each_holder_sees_the_same_piece_through_their_own_knowledge() {
     let theirs = take(&mut w, "未鑑定の剣");
     let shown = row(&w, theirs).unwrap();
     assert!(!shown.identified);
-    assert_eq!((shown.name.as_str(), shown.weight_g), ("未鑑定の剣", 2160));
-    assert_eq!(w.objects().bag.weight_g, 2160);
+    assert_eq!(
+        (shown.name.as_str(), shown.weight_g),
+        ("未鑑定の剣", mithril_sword_g)
+    );
+    assert_eq!(w.objects().bag.weight_g, mithril_sword_g);
     assert_eq!(
         w.individuals.held_target(traveller, theirs).unwrap(),
         target
@@ -617,7 +652,7 @@ fn each_holder_sees_the_same_piece_through_their_own_knowledge() {
         w.appraisal(rare).unwrap().source,
         Some(KnowledgeSource::Skill)
     );
-    assert_eq!(row(&w, rare).unwrap().weight_g, 2160);
+    assert_eq!(row(&w, rare).unwrap().weight_g, mithril_sword_g);
 }
 
 /// Of iron.
@@ -720,15 +755,29 @@ fn known_gear_rows_carry_what_combat_uses_and_keep_it_when_worn_pieces_swap() {
     let vest = take(&mut w, "鉄製の胸当て");
     let mail = take(&mut w, "鉄製の鱗鎧");
     let others = [take(&mut w, "砥石"), take(&mut w, "石材")];
+    let iron_hard = def_hardness(&RARE, "iron");
+    let mithril_hard = def_hardness(&RARE, "mithril");
     let plate = |thickness| GearStats::Armor {
         thickness,
-        hardness: 60,
+        hardness: iron_hard,
     };
+    let of_weapon = |id: &str, mat: &str| {
+        let (f, reach, (wu, rec)) = def_weapon_strike(&RARE, id, mat);
+        GearStats::Weapon {
+            force: ARM + f / 100,
+            hardness: def_hardness(&RARE, mat),
+            reach,
+            windup_ticks: wu,
+            recovery_ticks: rec,
+        }
+    };
+    let vest_depth = def_plate_depth(&RARE, "vest");
+    let mail_depth = def_plate_depth(&RARE, "scale_armor");
     let known = [
-        (sword, weapon(30, 1536, 10, 16)),
-        (spear, weapon(28, 2304, 20, 24)),
-        (vest, plate(75)),
-        (mail, plate(219)),
+        (sword, of_weapon("sword", "iron")),
+        (spear, of_weapon("spear", "iron")),
+        (vest, plate(vest_depth)),
+        (mail, plate(mail_depth)),
     ];
     let check = |w: &World, cache: Option<GearStats>| {
         for (id, stats) in known {
@@ -747,26 +796,33 @@ fn known_gear_rows_carry_what_combat_uses_and_keep_it_when_worn_pieces_swap() {
     }
     // Wearing the cache sword reveals it and puts the spear back, still comparable.
     w.bag_action(Equip(rare)).unwrap();
-    let cache = Some(GearStats::Weapon {
-        force: 33,
-        hardness: 80,
-        reach: 1536,
-        windup_ticks: 8,
-        recovery_ticks: 13,
-    });
+    let rare_stats = of_weapon("sword", "mithril");
+    let GearStats::Weapon {
+        force: rare_force, ..
+    } = rare_stats
+    else {
+        unreachable!();
+    };
+    let cache = Some(rare_stats);
     check(&w, cache);
     let shown = row(&w, rare).unwrap();
-    assert!(shown.equipped && shown.description.starts_with("勢い 33　硬さ 80　"));
-    assert_eq!(row(&w, mail).unwrap().description, "厚さ 2.19 mm　硬さ 60");
+    let rare_prefix = format!("勢い {rare_force}　硬さ {mithril_hard}　");
+    assert!(shown.equipped && shown.description.starts_with(&rare_prefix));
+    let mail_desc = format!(
+        "厚さ {}.{:02} mm　硬さ {iron_hard}",
+        mail_depth / 100,
+        mail_depth % 100
+    );
+    assert_eq!(row(&w, mail).unwrap().description, mail_desc);
     w.bag_action(Equip(sword)).unwrap();
     check(&w, cache);
-    assert_same_bag_after_resuming(&w, &CONTENT, &rules());
+    assert_same_bag_after_resuming(&w, &RARE, &rules());
 }
 
 #[test]
 fn unknown_material_and_wear_look_alike_to_each_observer_until_each_learns() {
     let play = |material: &str, wear: u32| {
-        let text = cached(&CONTENT, material);
+        let text = cached(&OWN, material);
         let resume = |w: &World| assert_same_bag_after_resuming(w, &text, &always_succeeds());
         let (mut w, other) = beside_another_appraiser(&text);
         let first = w.control.0;
@@ -798,7 +854,7 @@ fn unknown_material_and_wear_look_alike_to_each_observer_until_each_learns() {
         (seen, learned)
     };
     let (iron, _) = play("iron", 0);
-    let catalog = catalog(&CONTENT);
+    let catalog = catalog(&OWN);
     for id in circulating() {
         let material = catalog.material(&id).unwrap();
         let (whole, learned) = play(&id, 0);
@@ -810,7 +866,7 @@ fn unknown_material_and_wear_look_alike_to_each_observer_until_each_learns() {
         assert_eq!(learned.gear_stats, whole.gear_stats());
         assert!(learned.gear_stats.is_some());
         assert_eq!(learned.material.as_deref(), Some(&*id));
-        let weight = 3600 * u32::from(material.weight.get()) / 1000;
+        let weight = def_gear_weight(&OWN, "sword", &id);
         assert_eq!(learned.weight_g, weight);
         let (broken, learned) = play(&id, u32::MAX);
         assert_eq!(broken, iron, "{id}");
@@ -835,7 +891,7 @@ fn the_circulating_tier_is_data_and_a_higher_material_refuses_the_start() {
     let tier = |tier: u32| Change::new(Kind::Loot, None, "/circulating_tier", tier);
     let material = |id: &str| {
         let is = |good: &Good| matches!(good, Good::Gear(gear) if !gear.labelled);
-        let at = CONTENT.departure().iter().position(is).unwrap();
+        let at = OWN.departure().iter().position(is).unwrap();
         Change::new(
             Kind::Departure,
             None,
@@ -843,15 +899,15 @@ fn the_circulating_tier_is_data_and_a_higher_material_refuses_the_start() {
             id,
         )
     };
-    let above = CONTENT.with(&[material("adamantite")]).unwrap_err();
+    let above = OWN.with(&[material("adamantite")]).unwrap_err();
     assert_eq!(above.file, "content/departure/departure.json");
     assert!(above.reason.contains("above circulating_tier 3"), "{above}");
-    let raised = CONTENT.with(&[material("adamantite"), tier(4)]).unwrap();
+    let raised = OWN.with(&[material("adamantite"), tier(4)]).unwrap();
     let mut w = World::prepared(7, &region(), &raised, &rules()).unwrap();
     let rare = take(&mut w, "未鑑定の剣");
     w.bag_action(Equip(rare)).unwrap();
     assert_eq!(row(&w, rare).unwrap().name, "アダマンタイト製の剣");
-    let lowered = |id| CONTENT.with(&[tier(2), material(id)]);
+    let lowered = |id| OWN.with(&[tier(2), material(id)]);
     assert!(lowered("mithril").is_err() && lowered("gold").is_ok());
 }
 
@@ -869,7 +925,7 @@ fn a_worn_weapon_that_breaks_loses_its_stats_until_it_is_mended() {
     assert!(shown.equipped && shown.identified && shown.gear_stats.is_none());
     assert!(shown.description.starts_with("勢い 30　"));
     assert_worn_rows_match_combat(&w);
-    assert_same_bag_after_resuming(&w, &CONTENT, &rules());
+    assert_same_bag_after_resuming(&w, &RARE, &rules());
     w.bag_action(Use(stone)).unwrap();
     assert_eq!(gear_stats(&w, sword), whole);
     assert_worn_rows_match_combat(&w);
@@ -878,13 +934,21 @@ fn a_worn_weapon_that_breaks_loses_its_stats_until_it_is_mended() {
 #[test]
 fn the_weight_shown_the_answer_beforehand_and_the_lifting_agree() {
     let heal = json!({"heal": {"hp_points": 1}});
-    let text = with_supply(&CONTENT, "lead", "鉛", 22000, heal, 1);
+    let max_g = OWN.ability_effects().ordinary_load_g.get();
+    let vest_g = def_gear_weight(&OWN, "vest", "iron");
+    let iron_sword_g = def_gear_weight(&OWN, "sword", "iron");
+    let gold_sword_g = def_gear_weight(&OWN, "sword", "gold");
+    let mithril_sword_g = def_gear_weight(&OWN, "sword", "mithril");
+    assert!(mithril_sword_g <= iron_sword_g && iron_sword_g < gold_sword_g);
+    let lead_g = max_g - vest_g - iron_sword_g;
+    let carried_g = lead_g + vest_g;
+    let text = with_supply(&OWN, "lead", "鉛", lead_g, heal, 1);
     for (material, allowed) in [("gold", false), ("iron", true), ("mithril", true)] {
         let text = cached(&text, material);
         let mut w = World::prepared(7, &region(), &text, &rules()).unwrap();
         take(&mut w, "鉛");
         take(&mut w, "鉄製の胸当て");
-        assert_eq!(w.objects().bag.weight_g, 24400);
+        assert_eq!(w.objects().bag.weight_g, carried_g);
         let id = w
             .objects()
             .items
@@ -894,7 +958,11 @@ fn the_weight_shown_the_answer_beforehand_and_the_lifting_agree() {
             .observed_id;
         let ground = w.query_ground().unwrap().items;
         let shown = ground.iter().find(|r| r.item.observed_id == id).unwrap();
-        assert_eq!(24400 + shown.item.weight_g <= 29000, allowed, "{material}");
+        assert_eq!(
+            carried_g + shown.item.weight_g <= max_g,
+            allowed,
+            "{material}"
+        );
         let answer = w.query(Query::PickUp(id));
         let result = w.apply(Command::PickUp(id));
         assert_eq!(result, answer, "{material}");
@@ -945,7 +1013,7 @@ fn walk_to_the_gate(w: &mut World) {
 #[test]
 fn worn_and_known_gear_survive_both_stairs_unchanged() {
     let input = RegionInput::from_seed(7, SurfaceTuning::STANDARD);
-    let mut w = World::prepared(7, &input, &CONTENT, &rules()).unwrap();
+    let mut w = World::prepared(7, &input, &OWN, &rules()).unwrap();
     let sword = take(&mut w, "鉄製の剣");
     let rare = take(&mut w, "未鑑定の剣");
     take(&mut w, "鑑定の巻物");
@@ -1091,7 +1159,7 @@ fn a_row_set_down_lies_at_the_feet_as_the_same_pieces_and_is_picked_up_again() {
     rejected(&mut w, Drop(rare), Unavailable);
     // Kept on disk and resumed, it lies where it was put.
     assert_eq!(w.save_state().rebuild().unwrap(), w);
-    assert_same_bag_after_resuming(&w, &CONTENT, &rules());
+    assert_same_bag_after_resuming(&w, &RARE, &rules());
 
     // The whole row of salves goes down, each piece under its own handle.
     w.bag_action(Drop(salve)).unwrap();
@@ -1151,7 +1219,7 @@ fn a_known_piece_set_down_keeps_its_name_and_material_for_its_owner_only() {
 #[test]
 fn an_unknown_piece_set_down_tells_nobody_its_material() {
     let play = |material: &str| {
-        let text = cached(&CONTENT, material);
+        let text = cached(&OWN, material);
         let (mut w, other) = beside_another_appraiser(&text);
         let rare = take(&mut w, "未鑑定の剣");
         let carried = w.objects();
@@ -1172,7 +1240,7 @@ fn an_unknown_piece_set_down_tells_nobody_its_material() {
 #[test]
 fn what_is_set_down_can_be_taken_again_everywhere() {
     let input = RegionInput::from_seed(7, SurfaceTuning::STANDARD);
-    let mut w = World::prepared(7, &input, &CONTENT, &rules()).unwrap();
+    let mut w = World::prepared(7, &input, &OWN, &rules()).unwrap();
     let rare = take(&mut w, "未鑑定の剣");
     let salve = take(&mut w, "薬草軟膏");
     let body = individual(&w, rare);

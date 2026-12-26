@@ -13,6 +13,7 @@ const ObjectView := preload("res://explore/object_view.gd")
 const ChestView := preload("res://explore/chest_view.gd")
 const SackView := preload("res://explore/sack_view.gd")
 const CartView := preload("res://explore/cart_view.gd")
+const PersonView := preload("res://explore/person_view.gd")
 const PickupHud := preload("res://explore/pickup_hud.gd")
 const CompassClock := preload("res://explore/ui/compass_clock.gd")
 const StatusPanel := preload("res://explore/ui/status_panel.gd")
@@ -48,6 +49,7 @@ const Chart := preload("res://explore/chart/chart_window.gd")
 const PauseDesk := preload("res://explore/pause/pause_desk.gd")
 const KeyNames := preload("res://explore/ui/key_names.gd")
 const Bindings := preload("res://explore/ui/bindings.gd")
+const CaveBlend := preload("res://explore/cave/cave_blend.gd")
 const FONT := preload("res://assets/MPLUSRounded1c-Medium.ttf")
 const NOTICE_SECONDS := 3.0
 const MOVE_ACTIONS := ["explore_move_left", "explore_move_right", "explore_move_forward", "explore_move_back"]
@@ -144,6 +146,10 @@ var _stop_left := 0.0
 var graphics: Graphics
 var presses: PressOrder
 var meter: FrameMeter
+var _cave_blend := CaveBlend.new()
+var _cave_continue := false
+var _cave_continue_heading := 0.0
+var _cave_continue_old := Vector3.INF
 
 
 func _ready() -> void:
@@ -267,7 +273,12 @@ func _notification(what: int) -> void:
 ## footstep while the mixer is releasing the last sounds.
 func close() -> void:
 	set_process(false)
+	_cave_blend.end()
 	await sounds.silence_and_wait()
+
+
+func _exit_tree() -> void:
+	_cave_blend.end()
 
 
 func _process(delta: float) -> void:
@@ -290,16 +301,26 @@ func tick(real_delta: float) -> void:
 		_moved_on()
 	_continue_attack_input(real_delta)
 	port.advance(real_delta)
+	var crossing: Dictionary = port.take_floor_crossing()
+	if not crossing.is_empty():
+		_on_walk_crossing(crossing)
 	var changed: Dictionary = port.observe(true)
 	terrain.discover(changed)
+	var built: Array = port.buildings()
+	houses.note(built)
 	land.apply(changed)
+	land.refresh_sites(port)
+	_update_cave_daylight(real_delta)
 	daylight.refresh(port)
 	land.remember_in(daylight.shown)
+	if port.is_below():
+		land.refresh_cave_daylight(Daylight.look(daylight.minute, false))
 	terrain.run_water(real_delta, daylight)
-	land.refresh_sites(port)
+	var time_scale: Vector2i = port.snapshot.time_scale
+	terrain.run_wind(0.0 if port.paused else real_delta * float(time_scale.x) / time_scale.y)
 	# Finish presenting received observations even while the world is paused.
 	land.advance(real_delta)
-	houses.refresh(port.buildings(), port.player_point(), real_delta)
+	houses.refresh(built, port.player_point(), real_delta)
 	# Before the figure moves, so its next footstep already falls on this floor's ground.
 	var hour: int = port.snapshot.clock.hour
 	sounds.advance(real_delta, port.is_below(), Underfoot.ground(port), hour,
@@ -307,7 +328,9 @@ func tick(real_delta: float) -> void:
 	talk.refresh(real_delta)
 	_show_player(real_delta)
 	# Its keys turn it by the time they are held.
-	camera.follow(player.position, 0.0 if handless else real_delta)
+	var cam_target: Vector3 = Vector3(player.position.x, player.smooth_ground_y(), player.position.z) if player.has_method("smooth_ground_y") else player.position
+	camera.follow(cam_target, 0.0 if handless else real_delta)
+	_cave_blend.update(player.position, camera, 0.0 if port.paused else real_delta)
 	terrain.show_around(camera.look, player.position, camera)
 	old_ground.refresh(port, terrain, daylight.minute, real_delta)
 	Foreground.clear(camera, player.position, port, terrain, land, houses, real_delta)
@@ -369,11 +392,22 @@ func _show_player(real_delta: float) -> void:
 	player.paused = port.paused
 	player.time_scale = float(time_scale.x) / time_scale.y
 	var at: Vector3 = land.on_ground(motion.point(), reported)
-	FigureSlot.dress(player, port)
+	# What was not worn before may be drawn some frames later, but not on somebody who has only just appeared.
+	FigureSlot.dress(player, port, warped or PersonView.at_once)
 	var heading := talk.facing(motion.heading())
 	player.off = angle_difference(heading, state.player.bound) if heading == motion.heading() else null
 	if warped:
-		player.teleport(at, heading)
+		if _cave_continue and player.has_method("continue_on_floor"):
+			_cave_continue = false
+			var world_shift := Vector3(-_cave_continue_old.x, at.y - _cave_continue_old.y, -_cave_continue_old.z) \
+					if _cave_continue_old.is_finite() else Vector3.INF
+			_cave_continue_old = Vector3.INF
+			player.continue_on_floor(at, _cave_continue_heading, world_shift)
+			_place(at, heading, _intends_to_move(state.player), motion.clock() / port.ticks_per_second())
+		else:
+			_cave_continue = false
+			_cave_continue_old = Vector3.INF
+			player.teleport(at, heading)
 	else:
 		_place(at, heading, _intends_to_move(state.player), motion.clock() / port.ticks_per_second())
 	if not combat.refresh(port, terrain, player, sounds, motion.clock(), motion.heading(), real_delta):
@@ -477,7 +511,9 @@ func _click(at: Vector2) -> void:
 		return
 	if not _turn_to(found):
 		_put_away()
-		var ground := pointer.ground(at)
+		var ground := pointer.walk_target(found)
+		if not ground.is_finite():
+			ground = pointer.ground(at)
 		# `_direction` is the move the world holds. An order it takes drops that move, so
 		# a key pressed again before the next tick is sent anew and takes the walk back;
 		# a refused order leaves the world's move, and a key let go still has to stop it.
@@ -655,11 +691,53 @@ func _fallen() -> bool:
 
 
 func _take_stairs() -> void:
+	var is_walk_steps: bool = port.stairs.get("walk_in", false)
 	if port.use_stairs():
 		end_intent()
 		menu.close()
 		_put_away()
-		_change_floor()
+		_cave_continue = false
+		if not is_walk_steps:
+			daylight.cave_blend = -1.0
+		_change_floor(is_walk_steps, false)
+
+
+## Handles a floor change triggered by walking across a stepped passage in the simulation.
+## Keeps the outgoing floor's 3D surroundings in a depth-driven translucent blend aligned
+## geometrically to the incoming flight so neither hero, steps nor camera jump.
+func _on_walk_crossing(crossing: Dictionary) -> void:
+	var was_heading := 0.0
+	if player.has_method("observe"):
+		was_heading = float(player.observe().get("heading", 0.0))
+	var prev_alpha := _cave_blend.alpha
+	var was_blending := _cave_blend.active
+	var old_land := land
+	var kept_nodes: Array = [terrain, land, houses, old_ground]
+	var old_light := CaveBlend.capture_light(daylight)
+	for n: Node in kept_nodes:
+		if is_instance_valid(n) and n.get_parent() == self:
+			remove_child(n)
+	var towards := Vector2(crossing.towards)
+	var shift_m := float(crossing.get("shift", 128)) / WorldPort.units_per_tile()
+	var from_cell: Vector2i = crossing.from
+	var to_cell: Vector2i = crossing.to
+	var xz_offset := Vector2(from_cell - to_cell) - towards * shift_m
+	var next_pt: Vector3 = port.player_point_now()
+	var old_probe := Vector3(next_pt.x + xz_offset.x, player.position.y, next_pt.z + xz_offset.y)
+	var old_y: float = old_land.on_ground(old_probe, old_probe).y
+	end_intent()
+	menu.close()
+	_put_away()
+	_cave_continue = true
+	_cave_continue_heading = was_heading
+	_cave_continue_old = Vector3(xz_offset.x, old_y, xz_offset.y)
+	_change_floor(true, true)
+	_direction = port.snapshot.player.move
+	var world_offset := Vector3(xz_offset.x, old_y - player.position.y, xz_offset.y)
+	var start_a := (1.0 - prev_alpha) if was_blending else 1.0
+	_cave_blend.begin(self, kept_nodes, old_light, world_offset, to_cell, towards,
+			player.position, start_a)
+	_cave_blend.update(player.position, camera, 0.0)
 
 
 ## The fallen traveller wakes in the town, and the view starts anew there. The hours that pass
@@ -680,13 +758,19 @@ func _stairs() -> Array:
 	return land.ways().map(func(way: LandView.Way) -> Node3D: return way.node)
 
 
-func _change_floor() -> void:
+func _change_floor(keep_light := false, old_detached := false) -> void:
 	talk.cut()
 	var reach: float = terrain.reach
-	old_ground.free()
-	land.free()
-	houses.free()
-	terrain.free()
+	if not old_detached:
+		_cave_blend.end()
+		old_ground.free()
+		land.free()
+		houses.free()
+		terrain.free()
+	if not keep_light:
+		_cave_blend.end()
+		daylight.cave_blend = -1.0
+		_cave_continue = false
 	_open_land(reach)
 	motion = FigureMotion.new()
 	camera.attached = true
@@ -694,6 +778,38 @@ func _change_floor() -> void:
 	_pickup_left = 0.0
 	_moved_on()
 	_present_floor()
+
+
+## Updates smooth daylight-to-cave mood blend along stepped cave passages so light shifts
+## over several steps instead of in a single frame.
+func _update_cave_daylight(real_delta: float) -> void:
+	var at: Vector3 = port.player_point()
+	var target := -1.0
+	if port.is_below():
+		for way: LandView.Way in land.ways():
+			if land.is_cave_stair(way.cell):
+				var top_lip := Vector2(way.cell.x + 0.5, way.cell.y + 0.58)
+				var pos := Vector2(at.x, at.z)
+				var d := pos.distance_to(top_lip)
+				target = lerpf(0.36, 1.0, smoothstep(0.0, 2.35, d))
+				break
+	else:
+		var cell := Vector2i(floori(at.x), floori(at.z))
+		if land.is_cave_stair(cell):
+			var v := clampf(at.z - cell.y, 0.0, 1.0)
+			target = lerpf(0.0, 0.36, smoothstep(0.92, 0.50, v))
+		elif daylight.cave_blend >= 0.0:
+			target = 0.0
+	if target < 0.0:
+		daylight.cave_blend = -1.0
+		return
+	if daylight.cave_blend < 0.0 or real_delta <= 0.0:
+		daylight.cave_blend = target
+	else:
+		daylight.cave_blend = lerpf(daylight.cave_blend, target, 1.0 - exp(-real_delta * 7.5))
+		var here_cell := Vector2i(floori(at.x), floori(at.z))
+		if not port.is_below() and not land.is_cave_stair(here_cell) and target == 0.0 and daylight.cave_blend < 0.004:
+			daylight.cave_blend = -1.0
 
 
 func _present_floor() -> void:
@@ -762,6 +878,8 @@ func _build_world() -> void:
 
 	if player == null:
 		player = FigureSlot.create()
+	if "foot_ground" in player:
+		player.foot_ground = land.foot_info
 	add_child(player)
 	player.add_child(daylight.lamp)
 	sounds = FigureSlot.create_sounds(player)
@@ -790,6 +908,8 @@ func _open_land(reach := -1.0) -> void:
 	land.terrain = terrain
 	land.sight_query = port.sight_query()
 	add_child(land)
+	if player != null and "foot_ground" in player:
+		player.foot_ground = land.foot_info
 	combat.land = land
 	chart.change_floor(port)
 
@@ -798,6 +918,7 @@ func _open_land(reach := -1.0) -> void:
 	houses.step_metres = port.step_size()
 	houses.terrain = terrain
 	add_child(houses)
+	land.houses = houses
 
 	old_ground = OldGround.new()
 	add_child(old_ground)
@@ -949,7 +1070,7 @@ func _refresh_hud() -> void:
 		lines.append("一時停止中　%s で再開" % KeyNames.of("explore_pause"))
 	elif aiming:
 		lines.append("照準")
-	if port.stairs.available and not port.paused and not pickup.is_bag_open() and not chart.visible:
+	if port.stairs.available and not port.stairs.get("walk_in", false) and not port.paused and not pickup.is_bag_open() and not chart.visible:
 		var way: Array = WorldMenu.WAYS[port.way_at_hand()]
 		lines.append("%s  %s" % [KeyNames.of("use_stairs", way[2]), way[1]])
 	if port.last_refusal == "no_stairs" and not port.stairs.available:

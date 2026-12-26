@@ -1,10 +1,11 @@
 //! What is written from the types: the schema of each kind and the layout of its files.
 use crate::ability::Abilities;
+use crate::animal::Animals;
 use crate::caravan::{Caravan, TradingHouse};
 use crate::chest::Chests;
 use crate::content::{
-    ABILITIES, CARAVAN, CHESTS, Content, DEPARTURE, DWELLERS, ENEMIES, ITEMS, LOOT, MATERIALS,
-    PEOPLE, PRICES, RESCUE, SHOP, SHOPKEEPER, SUBSTANCES, THINGS, TRADING_HOUSE,
+    ABILITIES, ANIMALS, CARAVAN, CHESTS, Content, DEPARTURE, DWELLERS, ENEMIES, ITEMS, LOOT,
+    MATERIALS, PEOPLE, PRICES, RESCUE, SHOP, SHOPKEEPER, SUBSTANCES, THINGS, TRADING_HOUSE,
 };
 use crate::departure::Departure;
 use crate::dweller::Dwellers;
@@ -104,6 +105,7 @@ const KINDS: &[Kind] = &[
     kind::<Looks>(look::FILE, "looks.schema.json"),
     kind::<Items>(ITEMS, "items.schema.json"),
     kind::<Enemies>(ENEMIES, "enemies.schema.json"),
+    kind::<Animals>(ANIMALS, "animals.schema.json"),
     kind::<People>(PEOPLE, "people.schema.json"),
     kind::<Abilities>(ABILITIES, "abilities.schema.json"),
     kind::<Dwellers>(DWELLERS, "dwellers.schema.json"),

@@ -58,6 +58,15 @@ fn a_building_is_read_as_it_is_written() {
 }
 
 #[test]
+fn a_building_is_written_as_it_is_read() {
+    let narrow = json!({ "at": [0, 0], "use": "house", "storeys": [{ "rows": ["_#d#_", "_#.#", "_###", "____"] }] });
+    for building in [inn(), narrow] {
+        let read = read(building).unwrap();
+        assert_eq!(self::read(read.write()).unwrap(), read);
+    }
+}
+
+#[test]
 fn a_use_and_rows_are_all_a_building_needs() {
     let hut =
         json!({ "at": [0, 0], "use": "house", "storeys": [{ "rows": ["###", "#.d", "###"] }] });

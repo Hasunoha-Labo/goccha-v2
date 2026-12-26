@@ -112,11 +112,18 @@
           "type": "integer",
           "maximum": 3,
           "minimum": 1
+        },
+        "visitors_per_day": {
+          "description": "How many people who do not live or work there come on a day. The more, the nearer to the\nsquare of its town it stands.",
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 0
         }
       },
       "additionalProperties": false,
       "required": [
         "kind",
+        "visitors_per_day",
         "exteriors",
         "sizes",
         "storeys",

@@ -21,7 +21,21 @@ const FROM_ENTRANCE: i32 = 112;
 /// those who lived here before [m].
 const FROM_HOUSE: i32 = 39;
 const FROM_WATER: i32 = 7;
-const FROM_WAY: i32 = 2;
+const FROM_WAY: i32 = 4;
+/// Surrounding cells turned into solid rock for each mouth's hillside outcrop (3 wide x 2 behind
+/// plus both sides; the mouth cell (0, 0) stays walkable).
+pub(in crate::explore) const OUTCROP: [(i32, i32); 8] = [
+    (-1, -2),
+    (0, -2),
+    (1, -2),
+    (-1, -1),
+    (0, -1),
+    (1, -1),
+    (-1, 0),
+    (1, 0),
+];
+/// Maximum corner height span [steps] across the 3x3 outcrop footprint.
+const MAX_SPAN: u8 = 2;
 /// As far as stone and a path draw one [m].
 const BY_STONE: i32 = 12;
 const BY_PATH: i32 = 7;
@@ -43,7 +57,7 @@ pub(in crate::explore) const KIND: EntranceKind = EntranceKind::RockCave;
 /// Opens the caves of `area`. [`Area::trace`] has told what lies in the ground.
 pub(in crate::explore) fn open(area: &mut Area, seed: u64, apart: i32) {
     let mouths = mouths(area, seed, apart);
-    area.open_entrances(mouths, SiteRole::Entrance(KIND));
+    area.open_entrances(mouths, SiteRole::Entrance(KIND), &OUTCROP);
 }
 
 /// The lower, the better. The cell settles a draw that two have.
@@ -166,7 +180,7 @@ impl<'a> Lay<'a> {
             let house = u8::from(tile.feature == Some(Feature::House)) * HOUSE;
             holds[square(cell)] |= ground | house;
         }
-        let banks: BTreeSet<_> = area.old().cells().collect();
+        let banks: BTreeSet<_> = area.old().cells().chain(area.old().way_cells()).collect();
         for &bank in &banks {
             holds[square(bank)] |= BANK;
         }
@@ -294,6 +308,22 @@ impl<'a> Lay<'a> {
         far.into_iter().all(|(x, y)| self.level(x, y) <= own)
     }
 
+    fn even_ground(&self, c: Cell) -> bool {
+        let (mut low, mut high) = (u8::MAX, 0u8);
+        for dy in -2..=0 {
+            for dx in -1..=1 {
+                let Some(corners) = self.area.corners(Cell::new(c.x + dx, c.y + dy)) else {
+                    return false;
+                };
+                for h in [corners.nw, corners.ne, corners.sw, corners.se] {
+                    low = low.min(h);
+                    high = high.max(h);
+                }
+            }
+        }
+        high.saturating_sub(low) <= MAX_SPAN
+    }
+
     fn allowed(&self, c: Cell) -> bool {
         let house = |c| {
             let tile = self.area.tile(c);
@@ -302,7 +332,8 @@ impl<'a> Lay<'a> {
         self.clear_of
             .iter()
             .all(|&(from, r)| c.distance_squared(from) >= r)
-            && (-1..=1).all(|y| (-1..=1).all(|x| self.free(Cell::new(c.x + x, c.y + y))))
+            && (-3..=1).all(|y| (-2..=2).all(|x| self.free(Cell::new(c.x + x, c.y + y))))
+            && self.even_ground(c)
             && !self.within(c, FROM_WATER, WATER, |c| self.is(c, Ground::Water))
             && !self.within(c, FROM_WAY, BARE, |c| self.bare(c))
             && !self.within(c, FROM_WAY, BANK, |c| self.banks.contains(&c))

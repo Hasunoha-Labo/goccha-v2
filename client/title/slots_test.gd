@@ -6,6 +6,7 @@ const CaseRunner := preload("res://explore/tests/case_runner.gd")
 const EditedContent := preload("res://explore/tests/edited_content.gd")
 const MapWindow := preload("res://explore/maps/map_window.gd")
 const SlotPicture := preload("res://explore/slot_picture.gd")
+const Sounds := preload("res://actor/protagonist_sounds.gd")
 ## What the build d76b67e1 wrote with its own F5, in an older format.
 const OLDER := "res://explore/tests/saves/main_d76b67e1.goccha"
 const TITLE_SCENE := "res://title/title.tscn"
@@ -85,13 +86,30 @@ func _begin() -> String:
 	return "" if await _until(Driver.SCENE) else "no journey began"
 
 
-## Until another scene than `before` is there, or `frames` are over.
-func _changed(before: Node, frames := 900) -> bool:
+## Until another scene than `before` is there, or `timeout_ms` ms are over. One on its way by then has 20 s more.
+func _changed(before: Node, timeout_ms := 20_000) -> bool:
+	var until := Time.get_ticks_msec() + timeout_ms
+	while Time.get_ticks_msec() < until + (20_000 if current_scene == null else 0):
+		await process_frame
+		if current_scene != null and current_scene != before:
+			return true
+		OS.delay_msec(1)
+	return false
+
+
+## True if the scene changes away from `before` within `frames` frames or while `journey` is going back.
+func _changed_within(before: Node, journey: Node, frames: int) -> bool:
+	var until := Time.get_ticks_msec() + 20_000
 	for i in frames:
 		await process_frame
 		if current_scene != null and current_scene != before:
 			return true
-	return false
+	while is_instance_valid(journey) and journey.going_back and Time.get_ticks_msec() < until:
+		await process_frame
+		if current_scene != null and current_scene != before:
+			return true
+		OS.delay_msec(1)
+	return current_scene != null and current_scene != before
 
 
 ## Newest first, each in its own place, with its picture, its land, where and when.
@@ -431,17 +449,17 @@ func _only_what_is_shown_goes_on() -> String:
 	_write(1, _good[1])
 	_card(1, "on_map", "湖のほとり", "below", _picture(RED))
 	await _tap(KEY_ENTER)
-	if await _changed(title, 20):
+	if await _changed(title, 200):
 		return "shown was a journey without a map, and it went on with 「%s」" % current_scene.get_node("JourneySave").title
 	if not shelf.visible or title._wait.visible or not shelf._told.text.contains("開いていません") or _words(1)[1] != "湖のほとり":
 		return "then slot 1 shows %s and is said: %s" % [_words(1), shelf._told.text]
 	_lose(1)
 	await _tap(KEY_ENTER)
-	if await _changed(title, 20) or shelf._told.text != "スロット 1 の記録は、もうありません" or _words(1) != ["1　空き"] or shelf.at != 1:
+	if await _changed(title, 200) or shelf._told.text != "スロット 1 の記録は、もうありません" or _words(1) != ["1　空き"] or shelf.at != 1:
 		return "of one that is gone is said: %s, and place %d is chosen" % [shelf._told.text, shelf.at + 1]
 	_lose(2)
 	await _tap(KEY_ENTER)
-	if await _changed(title, 20) or shelf.visible or not title._column.visible or title._told.text != "スロット 2 の記録は、もうありません":
+	if await _changed(title, 200) or shelf.visible or not title._column.visible or title._told.text != "スロット 2 の記録は、もうありません":
 		return "of the last one that is gone is said: " + title._told.text
 	# What the shelf shows after telling goes on.
 	await _open()
@@ -475,17 +493,17 @@ func _f9_reads_what_it_asked_about() -> String:
 	if journey.notice.text.contains("記録に戻ります"):
 		return "a dropped map is not answered"
 	await _tap(KEY_F9)
-	if await _changed(here, 40) or not journey.notice.text.contains("記録に戻ります"):
+	if await _changed_within(here, journey, 40) or not journey.notice.text.contains("記録に戻ります"):
 		return "F9 answered a question that was no longer shown"
 	_write(1, _good[1])
 	await _tap(KEY_F9)
-	if await _changed(here, 40):
+	if await _changed_within(here, journey, 40):
 		return "F9 asked about its own record and opened another window's"
 	if not journey.notice.text.contains("別の画面で書き換えられています"):
 		return "of the other's record F9 said: " + journey.notice.text
 	_lose(1)
 	await _tap(KEY_F9)
-	if await _changed(here, 40) or journey.notice.text != "旅の記録がありません":
+	if await _changed_within(here, journey, 40) or journey.notice.text != "旅の記録がありません":
 		return "of a record that is gone F9 said: " + journey.notice.text
 	journey.picture = func(_view: Node3D) -> Image:
 		for i in 60:
@@ -495,7 +513,7 @@ func _f9_reads_what_it_asked_about() -> String:
 	await _tap(KEY_F9)
 	await _tap(KEY_F9)
 	_write(1, _good[1])
-	if await _changed(here, 120):
+	if await _changed_within(here, journey, 120):
 		return "on the way back it opened another window's record"
 	if not journey.notice.text.contains("別の画面で書き換えられています"):
 		return "on the way back F9 said: " + journey.notice.text
@@ -538,7 +556,7 @@ func _leaving_tells_of_the_record() -> String:
 	_write(1, _good[1])
 	var here := current_scene
 	await _hit(_desk().leaving.find_child("Go", true, false))
-	if await _changed(here, 40):
+	if await _changed(here, 300):
 		return "the progress was given up for a record that was no longer there"
 	if not _desk().leaving.visible or not _said_on(_desk().leaving).contains("別の画面で書き換えられました"):
 		return "then is said: " + _said_on(_desk().leaving)
@@ -636,7 +654,9 @@ func _leaving_waits_for_the_picture() -> String:
 		var journey := current_scene.get_node("JourneySave")
 		journey.picture = func(_view: Node3D) -> Image:
 			# Longer than the sounds take to end.
-			for i in 200:
+			var until := Time.get_ticks_msec() + Sounds.RELEASE_TIMEOUT_MS + 100
+			while Time.get_ticks_msec() < until:
+				OS.delay_msec(10)
 				await process_frame
 			return _picture(RED)
 		if way == "title":
@@ -648,10 +668,8 @@ func _leaving_waits_for_the_picture() -> String:
 			await _tap(KEY_F5)
 			await _tap(KEY_F9)
 			await _tap(KEY_F9)
-			for i in 900:
-				await process_frame
-				if current_scene != null and current_scene != before:
-					break
+			if not await _changed(before):
+				return "F9 did not load"
 			if current_scene.get_node("JourneySave").kind != "usual":
 				return "loaded, and it is no longer of the usual world"
 		var seen := _seen(JourneySlots.taken()[0])

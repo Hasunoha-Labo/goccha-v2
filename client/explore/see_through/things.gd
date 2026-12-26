@@ -39,37 +39,93 @@ class Standing:
 	## boxes: one that reaches into the band between the two hides the body if it is higher than the
 	## lowest line of sight where that enters it.
 	func hides(point: Vector3, eye: Vector3, half: float) -> bool:
+		if form.boxes.is_empty():
+			return false
 		var back := place.affine_inverse()
 		var foot := back * point
 		var to := back * eye
 		var flat := Vector2(to.x - foot.x, to.z - foot.z)
 		var far := flat.length()
 		var way := flat / far
+		var fx := foot.x
+		var fz := foot.z
+		var wx := way.x
+		var wy := way.y
+		var slope := (to.y - foot.y) / far
+		if form.boxes.size() > 1:
+			var outer := _enters(form.whole_box, fx, fz, wx, wy, half)
+			if outer >= far or (slope >= 0.0 and form.whole_box.end.y <= foot.y + slope * maxf(outer, 0.0)):
+				return false
 		for box in form.boxes:
-			var enters := _enters(box, Vector2(foot.x, foot.z), way, half)
-			if enters < far and box.end.y > foot.y + (to.y - foot.y) / far * maxf(enters, 0.0):
+			var enters := _enters(box, fx, fz, wx, wy, half)
+			if enters < far and box.end.y > foot.y + slope * maxf(enters, 0.0):
 				return true
 		return false
 
 	## How far along the band the box begins, or INF where it stands beside or behind.
-	static func _enters(box: AABB, from: Vector2, way: Vector2, half: float) -> float:
-		var corners: Array[Vector2] = []
-		for corner: Vector2 in [Vector2(box.position.x, box.position.z), Vector2(box.end.x, box.position.z),
-				Vector2(box.end.x, box.end.z), Vector2(box.position.x, box.end.z)]:
-			corners.append(Vector2((corner - from).dot(way), way.cross(corner - from)))
+	static func _enters(box: AABB, fx: float, fz: float, wx: float, wy: float, half: float) -> float:
+		var dx0 := box.position.x - fx
+		var dx1 := box.end.x - fx
+		var dz0 := box.position.z - fz
+		var dz1 := box.end.z - fz
+		var ax := dx0 * wx + dz0 * wy
+		var ay := wx * dz0 - wy * dx0
+		var bx := dx1 * wx + dz0 * wy
+		var by := wx * dz0 - wy * dx1
+		var cx := dx1 * wx + dz1 * wy
+		var cy := wx * dz1 - wy * dx1
+		var dx := dx0 * wx + dz1 * wy
+		var dy := wx * dz1 - wy * dx0
+		if maxf(maxf(ax, bx), maxf(cx, dx)) <= 0.0:
+			return INF
+		if minf(minf(ay, by), minf(cy, dy)) > half or maxf(maxf(ay, by), maxf(cy, dy)) < -half:
+			return INF
 		var first := INF
 		var last := -INF
-		for i in 4:
-			var a := corners[i]
-			var b := corners[(i + 1) % 4]
-			if absf(a.y) < half:
-				first = minf(first, a.x)
-				last = maxf(last, a.x)
-			for side: float in [-half, half]:
-				if (a.y < side) != (b.y < side):
-					var x := lerpf(a.x, b.x, (side - a.y) / (b.y - a.y))
-					first = minf(first, x)
-					last = maxf(last, x)
+		if absf(ay) < half:
+			first = minf(first, ax)
+			last = maxf(last, ax)
+		if absf(by) < half:
+			first = minf(first, bx)
+			last = maxf(last, bx)
+		if absf(cy) < half:
+			first = minf(first, cx)
+			last = maxf(last, cx)
+		if absf(dy) < half:
+			first = minf(first, dx)
+			last = maxf(last, dx)
+		if (ay < -half) != (by < -half):
+			var x := lerpf(ax, bx, (-half - ay) / (by - ay))
+			first = minf(first, x)
+			last = maxf(last, x)
+		if (ay < half) != (by < half):
+			var x := lerpf(ax, bx, (half - ay) / (by - ay))
+			first = minf(first, x)
+			last = maxf(last, x)
+		if (by < -half) != (cy < -half):
+			var x := lerpf(bx, cx, (-half - by) / (cy - by))
+			first = minf(first, x)
+			last = maxf(last, x)
+		if (by < half) != (cy < half):
+			var x := lerpf(bx, cx, (half - by) / (cy - by))
+			first = minf(first, x)
+			last = maxf(last, x)
+		if (cy < -half) != (dy < -half):
+			var x := lerpf(cx, dx, (-half - cy) / (dy - cy))
+			first = minf(first, x)
+			last = maxf(last, x)
+		if (cy < half) != (dy < half):
+			var x := lerpf(cx, dx, (half - cy) / (dy - cy))
+			first = minf(first, x)
+			last = maxf(last, x)
+		if (dy < -half) != (ay < -half):
+			var x := lerpf(dx, ax, (-half - dy) / (ay - dy))
+			first = minf(first, x)
+			last = maxf(last, x)
+		if (dy < half) != (ay < half):
+			var x := lerpf(dx, ax, (half - dy) / (ay - dy))
+			first = minf(first, x)
+			last = maxf(last, x)
 		return first if last > 0.0 else INF
 
 

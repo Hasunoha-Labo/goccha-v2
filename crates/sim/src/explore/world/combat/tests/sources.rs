@@ -246,7 +246,12 @@ fn what_could_be_taken_along_is_told_from_afar_as_far_as_it_is_known() {
         }
         // Nearly full: what is carried now is most of what can be.
         let weight = w.objects().bag.weight_g;
-        limit(&mut w, 32, weight + (roll(20) % 9_000) as u32);
+        let headroom = shipped::def_gear_weight(&OWN, "scale_armor", "iron") / 2;
+        limit(
+            &mut w,
+            32,
+            weight + (roll(20) % u64::from(headroom.max(1))) as u32,
+        );
         let item = pick(30);
         let known = item.labelled() || item.source().is_none();
         let there = Pos {

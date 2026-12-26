@@ -20,6 +20,7 @@ enum KindRecord {
     Player,
     Person(String),
     Creature(String),
+    Animal(String),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -211,6 +212,7 @@ impl From<Fighter> for FighterRecord {
                 CombatantKind::Player => KindRecord::Player,
                 CombatantKind::Person(id) => KindRecord::Person(id.to_string()),
                 CombatantKind::Creature(id) => KindRecord::Creature(id.to_string()),
+                CombatantKind::Animal(id) => KindRecord::Animal(id.to_string()),
             },
             law: Some(law),
             origin,
@@ -235,6 +237,7 @@ impl FighterRecord {
             KindRecord::Player => laws.player(),
             KindRecord::Person(id) => laws.person(id)?,
             KindRecord::Creature(id) => laws.creature(id)?,
+            KindRecord::Animal(id) => laws.animal(id)?,
         });
         Some(())
     }
@@ -295,13 +298,13 @@ pub(super) fn validate(
         };
         let state = fighter.state();
         let plane = parts.plane?;
-        // People began on the surface. Creatures never leave home.
-        let born = if fighter.is_creature() {
-            plane
-        } else {
+        // People began on the surface. Creatures and animals never leave home.
+        let born = if fighter.is_person() {
             Plane::default()
+        } else {
+            plane
         };
-        if id == control && fighter.is_creature()
+        if id == control && !fighter.is_person()
             || state.origin != born
             || live.get(&control)?.fighter.is_none()
         {

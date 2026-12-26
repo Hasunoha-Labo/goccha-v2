@@ -98,7 +98,7 @@ impl Hunt {
 impl Fighter {
     /// Whether a drive may want them.
     fn is_quarry(&self) -> bool {
-        !self.is_creature()
+        self.is_person()
     }
 }
 

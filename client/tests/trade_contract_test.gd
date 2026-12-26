@@ -70,10 +70,17 @@ func _customer() -> WorldPort:
 				port.stop()
 				port.observe()
 				return port
-			if person.visible and person.position != there:
+			if person.visible and person.get("calling", "") == "shopkeeper" and person.position != there:
 				there = person.position
 				port.move_to(port.point(there, 0))
 	return null
+
+
+func _keeper_id(port: WorldPort) -> int:
+	for person: Dictionary in port.objects.residents:
+		if person.get("calling", "") == "shopkeeper":
+			return person.observed_id
+	return 0
 
 
 func _held(rows: Array, id: int) -> Dictionary:
@@ -88,7 +95,7 @@ func _exact() -> String:
 	if port == null:
 		return "no trade at the store"
 	var world: Object = port._world
-	var keeper: int = port.objects.residents[0].observed_id
+	var keeper: int = _keeper_id(port)
 	var view: Dictionary = world.query_trade(keeper)
 	var rows := _sellable(view)
 	if rows.is_empty():
@@ -141,7 +148,7 @@ func _trades() -> String:
 	if port == null:
 		return "no trade at the store"
 	var world: Object = port._world
-	var keeper: int = port.objects.residents[0].observed_id
+	var keeper: int = _keeper_id(port)
 	var view: Dictionary = world.query_trade(keeper)
 	if view.size() != 5 or view.reason != "" or view.money != 0 or view.shop.is_empty():
 		return "the shop shows %s" % [view]
@@ -205,7 +212,7 @@ func _exchanges() -> String:
 	if port == null:
 		return "no trade at the store"
 	var world: Object = port._world
-	var keeper: int = port.objects.residents[0].observed_id
+	var keeper: int = _keeper_id(port)
 	var view: Dictionary = world.query_trade(keeper)
 	var piece: Dictionary = _sellable(view)[-1]
 	var none := PackedInt64Array()
@@ -246,7 +253,7 @@ func _exchanges_with_a_poor_shop() -> String:
 	if port == null:
 		return "no trade at the store " + failure
 	var world: Object = port._world
-	var keeper: int = port.objects.residents[0].observed_id
+	var keeper: int = _keeper_id(port)
 	var view: Dictionary = world.query_trade(keeper)
 	var by_price := func(a: Dictionary, b: Dictionary) -> bool: return a.price_money < b.price_money
 	var short: Array = view.bag.filter(func(row: Dictionary) -> bool: return row.refusal == "goods_needed")
@@ -317,7 +324,7 @@ func _told() -> Array:
 	var port := _customer()
 	if port == null:
 		return []
-	var keeper: int = port.objects.residents[0].observed_id
+	var keeper: int = _keeper_id(port)
 	told.append_array([port.objects.bag.items, port._world.query_trade(keeper).bag])
 	for row: Dictionary in port.objects.bag.items:
 		if not row.identified and port._world.trade_action(keeper, row.observed_id, "sell", -1, -1) != "":

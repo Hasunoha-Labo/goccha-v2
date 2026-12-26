@@ -11,7 +11,7 @@ const JourneySlots := preload("res://explore/journey_slots.gd")
 const Title := preload("res://title/title.gd")
 const TITLE := "res://title/title.tscn"
 ## Where the click sends the protagonist, in metres east and south of the start.
-const GOAL := Vector2(-7.0, 0.0)
+const GOAL := Vector2(0.0, -7.0)
 ## Real seconds the walk may take.
 const WALK_SECONDS := 20.0
 ## The walk has arrived within this many metres of the clicked ground.
@@ -191,10 +191,12 @@ func _shown(scene: String) -> bool:
 		if node.scene_file_path == Driver.SCENE:
 			node.ready.connect(node.set_process.bind(false))
 	node_added.connect(stop)
-	for i in 900:
+	var until := Time.get_ticks_msec() + 20_000
+	while Time.get_ticks_msec() < until:
 		await process_frame
 		if current_scene != null and current_scene.scene_file_path == scene:
 			break
+		OS.delay_msec(1)
 	node_added.disconnect(stop)
 	return current_scene != null and current_scene.scene_file_path == scene
 

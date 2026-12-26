@@ -68,16 +68,16 @@ func _orders() -> Array:
 
 
 static func _piece(id: int) -> Dictionary:
-	return {21: RowsTest.good_row(21, {"name": "鉄製の鱗鎧", "weight_g": 6200, "slot": "body", "identified": true,
-			"description": "厚さ 2.19 mm　硬さ 60", "appearance": "scale_armor", "gear_stats": {"thickness": 219, "hardness": 60}, "width": 3, "height": 2}),
-	22: RowsTest.good_row(22, {"height": 5, "description": "未鑑定：鑑定・鑑定の巻物・装備で正体が判明"}),
+	return {21: RowsTest.good_row(21, {"name": "鉄製の鱗鎧", "weight_g": 10000, "slot": "body", "identified": true,
+			"description": "厚さ 0.88 mm　硬さ 60", "appearance": "scale_armor", "gear_stats": {"thickness": 88, "hardness": 60}, "width": 3, "height": 2}),
+	22: RowsTest.good_row(22, {"weight_g": 1400, "height": 5, "description": "未鑑定：鑑定・鑑定の巻物・装備で正体が判明"}),
 	23: RowsTest.good_row(23, {"name": "薬草軟膏", "count": 2, "weight_g": 600, "slot": "", "identified": true,
 			"description": "体力を 12 回復", "appearance": "salve", "actions": ["take", "take_use"], "width": 1, "height": 1}),
-	24: RowsTest.good_row(24, {"name": "鉄製の剣", "weight_g": 3600, "identified": true, "description": "勢い 30　硬さ 60　間合い 1.5 m",
+	24: RowsTest.good_row(24, {"name": "鉄製の剣", "weight_g": 1200, "identified": true, "description": "勢い 30　硬さ 60　間合い 1.5 m",
 			"appearance": "sword", "gear_stats": {"force": 30, "hardness": 60, "reach": 1536, "windup_ticks": 10, "recovery_ticks": 16}, "height": 3}),
-	25: RowsTest.good_row(25, {"name": "銀の指輪", "weight_g": 10, "slot": "", "identified": true, "appearance": "silver_ring",
+	25: RowsTest.good_row(25, {"name": "銀の指輪", "weight_g": 6, "slot": "", "identified": true, "appearance": "silver_ring",
 			"actions": ["take"], "height": 1}),
-	26: RowsTest.good_row(26, {"name": "鑑定の巻物", "weight_g": 700, "slot": "", "identified": true, "appearance": "scroll_identify",
+	26: RowsTest.good_row(26, {"name": "鑑定の巻物", "weight_g": 100, "slot": "", "identified": true, "appearance": "scroll_identify",
 			"actions": ["take"], "height": 1})}[id]
 
 
@@ -189,11 +189,19 @@ func _menu() -> String:
 ## With the load the supplies really are and cells for everything, what is too heavy stays.
 func _left_behind() -> String:
 	var bag: Dictionary = world.objects.bag
-	world.limit(bag.max_slots, bag.max_weight_g - bag.weight_g)
+	var spare: int = bag.max_weight_g - bag.weight_g
+	var expected_left: Array = []
+	var left_g := spare
+	for row: Dictionary in world.bodies[BEETLE].items:
+		if row.weight_g <= left_g:
+			left_g -= row.weight_g
+		else:
+			expected_left.append(row.observed_id)
+	world.limit(bag.max_slots, spare)
 	drive.tap(KEY_R)
 	await _frame()
-	if not ui.visible or world.ids(BEETLE) != [21, 24, 26] or ui._foot.text != ui.LEFT_BEHIND.too_heavy % "亡骸":
-		return "left %s, said %s" % [world.ids(BEETLE), ui._foot.text]
+	if not ui.visible or expected_left.is_empty() or world.ids(BEETLE) != expected_left or ui._foot.text != ui.LEFT_BEHIND.too_heavy % "亡骸":
+		return "left %s (expected %s), said %s" % [world.ids(BEETLE), expected_left, ui._foot.text]
 	return "" if await _shot("loot_left_behind") else "could not save the capture"
 
 

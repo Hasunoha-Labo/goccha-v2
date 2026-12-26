@@ -58,6 +58,7 @@ var _favours := 1.0
 var _along := Vector3.FORWARD
 var _side := 1.0
 var _spin := 0.0
+static var _measured := {}
 
 
 func _init(rig: Node3D, skeleton: Skeleton3D, femurs: Array, id: int) -> void:
@@ -70,6 +71,14 @@ func _init(rig: Node3D, skeleton: Skeleton3D, femurs: Array, id: int) -> void:
 		var femur := skeleton.find_bone(femur_name)
 		var hip := _rest(femur).origin
 		_legs.append({"femur": femur, "tibia": skeleton.get_bone_children(femur)[0], "side": signf(hip.x), "ahead": hip.z})
+	var key := [RigPose.mesh_key(skeleton), _favours]
+	if _measured.has(key):
+		var c: Dictionary = _measured[key]
+		_corners = c.corners
+		_middle = c.middle
+		landing_seconds = c.landing
+		_nose_down = c.nose
+		return
 	_find_corners()
 	var box := AABB(_rest(_body) * (_corners[_body] as PackedVector3Array)[0], Vector3.ZERO)
 	for corner: Vector3 in _corners[_body]:
@@ -77,6 +86,7 @@ func _init(rig: Node3D, skeleton: Skeleton3D, femurs: Array, id: int) -> void:
 	_middle = box.get_center()
 	landing_seconds = _back_down()
 	_nose_down = _lying_still()
+	_measured[key] = {"corners": _corners, "middle": _middle, "landing": landing_seconds, "nose": _nose_down}
 
 
 func _rest(bone: int) -> Transform3D:
@@ -207,11 +217,15 @@ func _slide(seconds: float) -> Vector3:
 
 ## The head and the legs, whichever way the body is turned. A leg's joints are (fold, curl).
 func _shape(seconds: float) -> void:
-	var droop := 30.0 * smoothstep(0.2, 0.75, seconds) - 24.0 * _bump(seconds, 0.0, 0.1, 0.4)
-	_turn_bone(_head, Basis(Vector3.RIGHT, deg_to_rad(droop)))
+	# Relax the head slightly to the side it leans so the horn tip rests on the ground with the shell.
+	var settled := smoothstep(FOLD_BEGINS, FOLD_BEGINS + 0.6, seconds)
+	var droop := lerpf(30.0 * smoothstep(0.2, 0.75, seconds), 12.0, settled) - 24.0 * _bump(seconds, 0.0, 0.1, 0.4)
+	var loll := -_side * 18.0 * settled
+	_turn_bone(_head, Basis(Vector3.UP, deg_to_rad(loll)) * Basis(Vector3.RIGHT, deg_to_rad(droop)))
 	var squashed := Vector2(-15.0, 0.0) * _bump(seconds, 0.0, SQUASH, TOSS) + Vector2(20.0, 0.0) * _bump(seconds, SQUASH, TOSS, TOSS + 0.12)
-	# Folded across the belly this fast, the legs it rolls over do not prop it up on their tips.
-	var under := Vector2(170.0 * smoothstep(SQUASH, TOSS + 0.02, seconds), 40.0 * smoothstep(TOSS - 0.03, TOSS + 0.09, seconds))
+	# Fold the femurs under while keeping the tibias extended along the belly so they neither prop
+	# the roll nor pierce the shell or head.
+	var under := Vector2(160.0 * smoothstep(SQUASH, TOSS + 0.02, seconds), -85.0 * smoothstep(TOSS - 0.03, TOSS + 0.09, seconds))
 	var over := Vector2(-18.0, -30.0) * smoothstep(TOSS, TOSS + 0.16, seconds)
 	var upturned := smoothstep(0.42, 0.7, seconds)
 	var kicking := _bump(seconds, 0.25, 0.55, KICK_ENDS)
@@ -223,13 +237,13 @@ func _shape(seconds: float) -> void:
 		var beat := TAU * KICK_HZ * seconds + phase
 		var begins := FOLD_BEGINS + 0.35 * fposmod(i * 0.381966, 1.0)
 		var folding := smoothstep(begins, begins + 0.6, seconds)
-		var spread := Vector2(62.0 + 6.0 * sin(phase), -22.0)
-		var folded := Vector2(80.0 + 8.0 * sin(phase), 24.0 + 10.0 * sin(phase + 1.0))
+		var spread := Vector2(82.0 + 6.0 * sin(phase), -14.0)
+		var folded := Vector2(72.0 + 5.0 * sin(phase), 58.0 + 8.0 * sin(phase + 1.0))
 		var joints := squashed + (under if leg.side == _side else over).lerp(spread, upturned).lerp(folded, folding)
-		joints += kicking * upturned * Vector2(30.0 * sin(beat), 26.0 * sin(beat + 1.9))
+		joints += kicking * upturned * Vector2(20.0 * sin(beat), 26.0 * sin(beat + 1.9))
 		if i % 3 == 1:
 			joints += twitch
-		var swing: float = 20.0 * kicking * cos(beat) - 60.0 * folding * leg.side * (leg.ahead - _middle.z)
+		var swing: float = 20.0 * kicking * cos(beat) - 20.0 * folding * leg.side * (leg.ahead - _middle.z)
 		_turn_bone(leg.femur, Basis(Vector3.UP, deg_to_rad(swing)) * Basis(Vector3.BACK, deg_to_rad(-leg.side * joints.x)))
 		_turn_bone(leg.tibia, Basis(Vector3.BACK, deg_to_rad(-leg.side * joints.y)))
 

@@ -23,7 +23,8 @@ static func create_sounds(figure: Node3D) -> Node:
 
 
 ## Dresses the figure in what the observer's current public rows say it wears, and has it keep as
-## low as it goes.
-static func dress(figure: Node3D, port: RefCounted) -> void:
+## low as it goes. Unless it `waits`, armour never worn before comes some frames later.
+static func dress(figure: Node3D, port: RefCounted, waits := true) -> void:
+	figure.set("waits", waits)
 	figure.wear(WornLook.observed(port.objects))
 	figure.set("crouched", port.snapshot.player.crouched)

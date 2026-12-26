@@ -74,11 +74,11 @@ func _start(secret := false, hour := 12, mouth := "entrance") -> void:
 	cells[ENTRANCE].feature = mouth
 	cells[Vector2i(11, 4)].feature = "tree"
 	# No water here: its ripple moves with real time, and these pictures are compared exactly.
-	cells[LEFT_BEHIND].feature = "house"
+	cells[LEFT_BEHIND].feature = "landmark"
 	cells[Vector2i(7, 3)].ground = "rock"
 	World.mound(cells, Vector2i(7, 3), 6)
 	if secret:
-		cells[SECRET].feature = "house"
+		cells[SECRET].feature = "landmark"
 	var world := World.new(cells, START)
 	world.clock.hour = hour
 	drive = Driver.new(self, world, Figure.new())

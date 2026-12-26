@@ -25,13 +25,8 @@ const DIRS := [
 ## Pre-existing main-branch creatures that do not yet satisfy BodyRest. Each entry must fail;
 ## if one starts passing, this test fails until it is removed (list can only shrink).
 const KNOWN_MAIN_FAULTS := {
-	"iron_beetle:overturn_front": true,
-	"iron_beetle:overturn_back": true,
-	"iron_beetle:overturn_left": true,
-	"iron_beetle:overturn_right": true,
 	"cave_bat:limp_right": true,
 	"shadow_hound:drop": true,
-	"lizard_lancer:clip": true,
 	"crypt_guardian:limp_front": true,
 	"crypt_guardian:limp_left": true,
 	"crypt_guardian:limp_right": true,

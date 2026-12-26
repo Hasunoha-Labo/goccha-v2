@@ -15,7 +15,7 @@ extends RefCounted
 ## - Where the list's row says fine, a leaf is one face for both its sides: cull nothing, and take NORMAL
 ##   as it is on both. The game's see-through and memory layers (see_through/own_look.gd) do.
 ## - The wind (blown() in plant.gdshaderinc) reads the vertex in the plant's own space, whose origin is its
-##   foot, MODEL_MATRIX, TIME, the uniforms wind and toward, and CUSTOM0, which give() makes of the shape's numbers
+##   foot, MODEL_MATRIX, the global wind_time, the uniforms wind and toward, and CUSTOM0, which give() makes of the shape's numbers
 ##   in the list. With the same and the same matrix a leaf moves the same; vertices moved into another space do not,
 ##   nor does a point put between two of them, unless it goes where the edge it lies on goes.
 ##
@@ -36,7 +36,11 @@ const SIDES := [
 const OUTLOOK: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD]
 ## Where the wind goes. One direction for all, so that a wood sways together.
 const TOWARD := Vector2(0.829, 0.5593)
+## The wind's clock starts over after this long [s], before its numbers grow coarse (as water.gd).
+## Every frequency in plant.gdshaderinc is a multiple of 0.002 rad/s, so all waves close every 1000 * PI s.
+const WIND_ROUND := 4000.0 * PI
 
+static var wind_time := 0.0
 static var _catalog := {}
 static var _rows := {}
 static var _files := {}
@@ -72,6 +76,14 @@ static func far_from() -> float:
 ## Everything read or built so far; for the check that the game starts without plants.
 static func loaded() -> int:
 	return _rows.size() + _files.size() + _meshes.size()
+
+
+## Tells all plant shaders what time [s] their wind is at.
+static func set_wind_time(seconds: float) -> void:
+	var now := fposmod(seconds, WIND_ROUND)
+	if now != wind_time:
+		wind_time = now
+		RenderingServer.global_shader_parameter_set(&"wind_time", wind_time)
 
 
 ## The names of a plant's shapes, all or those of one stage.

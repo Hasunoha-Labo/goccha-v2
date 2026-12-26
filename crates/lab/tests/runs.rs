@@ -8,8 +8,8 @@ use goccha_lab::stage;
 use goccha_lab::tables::{Change, Rows, Tables};
 use goccha_sim::explore::definitions::json;
 use goccha_sim::explore::{
-    BagAction, Change as Edit, Command, Definitions, Event, Kind, LandView, MoveIntent, ObservedId,
-    Query, TICK_MICROS, VitalsView, World,
+    BagAction, Change as Edit, CombatantKind, Command, Definitions, Event, Kind, LandView,
+    MoveIntent, ObservedId, Query, TICK_MICROS, VitalsView, World,
 };
 
 /// All that a client is told in a tick and all that the policy did in it.
@@ -129,7 +129,14 @@ fn apart_from_numbers(run: &Record) -> Vec<Vec<String>> {
             &frame.seen.objects,
             (&frame.asked, &frame.sent, &frame.events),
         );
-        let mut rows: Vec<_> = o.combatants.iter().map(blank).collect();
+        // Far-sight animals (> 8 m) have their discovery tick set by PersistentId % 16 (#386),
+        // which differs between staged and expedition numbering; save/load (`same`) still checks them.
+        let mut rows: Vec<_> = o
+            .combatants
+            .iter()
+            .filter(|c| !matches!(c.kind, CombatantKind::Animal(_)))
+            .map(blank)
+            .collect();
         rows.extend(o.items.iter().map(blank));
         rows.extend(o.residents.iter().map(|person| {
             let mut person = person.clone();
@@ -198,16 +205,41 @@ fn armed(mut world: World, tables: &Tables) -> World {
 /// The tables with an iron sword to depart with and a beetle of this armour and this health. The
 /// shipped one wears nothing over a shell that is as much thicker.
 fn tables(armor: &str, hp: u32) -> Tables {
+    let base = Tables::shipped().unwrap();
+    let content = base.content().unwrap();
+    let chitin = content
+        .enemies()
+        .iter()
+        .find(|e| e.id.as_str() == "iron_beetle")
+        .unwrap()
+        .layers[0]
+        .depth_hundredths_mm
+        .get();
+    let mail = content
+        .items()
+        .iter()
+        .find(|i| i.id.as_str() == "scale_armor")
+        .unwrap();
+    let [w, h, d] = [
+        mail.size.width_units.get(),
+        mail.size.height_units.get(),
+        mail.size.thickness_units.get(),
+    ]
+    .map(u128::from);
+    let scale = u128::from(goccha_items::REAL_SCALE);
+    let armor_depth = (u128::from(mail.base_weight_grams.get()) * 100 * 1024 * 1024
+        / (2 * (w + d) * h * scale * scale * 7870)) as u32;
+    let shell_depth = chitin.saturating_sub(armor_depth).max(1);
     let beetle = |field, value| Edit::new(Kind::Enemy, Some("iron_beetle"), field, value);
     let gear = json!({"item": "scale_armor", "material": armor});
     let rows = Rows {
         items: vec![
-            beetle("/layers/0/depth_hundredths_mm", json!(63)),
+            beetle("/layers/0/depth_hundredths_mm", json!(shell_depth)),
             beetle("/gear", gear),
         ],
         ..Rows::default()
     };
-    let shipped = Tables::shipped().unwrap().with_rows(&rows).unwrap();
+    let shipped = base.with_rows(&rows).unwrap();
     let issued = shipped.issue("sword", "iron");
     let hp = Some(hp);
     let change = Change {

@@ -8,7 +8,7 @@ extends "res://wildlife/tests/wildlife_film.gd"
 ## is never committed. Without it only what is now is filmed. Writes /out/<kind>_<view>.mp4.
 
 const Film := preload("res://explore/tests/film.gd")
-const Rhythm := preload("res://wildlife/tests/rhythm.gd")
+const Rhythm := preload("res://wildlife/rhythm.gd")
 const TODAY := "res://wildlife/tests/_today/"
 const NAMES := ["今", "新"]
 ## Of what flies: [what, until, climbs m/s, turns degrees a second]. Then it comes down, brakes, and stands for as long as ``STANDS`` [s].
@@ -225,6 +225,7 @@ func _wings(id: String, near: bool) -> void:
 		_look(_on(eye), maxf(1.4, 5.4 * length) if near else PLAY, -45.0, 22.0 if near else 39.0, high - _on(eye).y + tall)
 		for k in birds.size():
 			_labels[k + 2 - birds.size()].position = view.camera.unproject_position(birds[k].node.position + Vector3.UP * (float(row.high_m[1]) + 0.55 * length)) - Vector2(14, 20)
+		view.terrain.run_wind(1.0 / FPS)
 		await RenderingServer.frame_post_draw
 		film.add(root.get_texture().get_image())
 	for bird in birds:

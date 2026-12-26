@@ -35,7 +35,7 @@ fn bucket(at: Pos) -> (i32, i32) {
 pub(super) struct Index {
     buckets: BTreeMap<(Plane, (i32, i32)), BTreeSet<PersistentId>>,
     /// The longest side of everything in the buckets, by its turn to be looked for from afar. So far off a search of all buckets costs more than this list.
-    by_turn: BTreeMap<(Plane, u64), BTreeMap<PersistentId, i32>>,
+    by_turn: BTreeMap<Plane, [Vec<(PersistentId, i32)>; noticing::TURNS as usize]>,
 }
 
 impl Index {
@@ -59,8 +59,11 @@ impl Index {
         if ids.is_empty() {
             self.buckets.remove(&key);
         }
-        if let Some(turn) = self.by_turn.get_mut(&(plane, noticing::turn(id))) {
-            turn.remove(&id);
+        if let Some(turns) = self.by_turn.get_mut(&plane) {
+            let slot = &mut turns[noticing::turn(id) as usize];
+            if let Ok(pos) = slot.binary_search_by_key(&id, |&(k, _)| k) {
+                slot.remove(pos);
+            }
         }
     }
 
@@ -85,25 +88,35 @@ impl Index {
 
     /// The longest side of `id` is now another.
     pub fn lengthen(&mut self, id: PersistentId, plane: Plane, longest: i32) {
-        let turn = self.by_turn.entry((plane, noticing::turn(id))).or_default();
-        turn.insert(id, longest);
+        let turns = self.by_turn.entry(plane).or_default();
+        let slot = &mut turns[noticing::turn(id) as usize];
+        match slot.binary_search_by_key(&id, |&(k, _)| k) {
+            Ok(pos) => slot[pos].1 = longest,
+            Err(pos) => slot.insert(pos, (id, longest)),
+        }
     }
 
-    /// Whose turn it is in `tick`, in persistent ID order, and their longest sides.
-    pub fn on_turn(
+    /// Turn buckets on `plane`, indexed by `noticing::turn(id)`.
+    pub fn turns_on(
         &self,
         plane: Plane,
-        tick: u64,
-    ) -> impl Iterator<Item = (PersistentId, i32)> + '_ {
-        let turn = self.by_turn.get(&(plane, tick % noticing::TURNS));
-        turn.into_iter()
-            .flatten()
-            .map(|(&id, &longest)| (id, longest))
+    ) -> Option<&[Vec<(PersistentId, i32)>; noticing::TURNS as usize]> {
+        self.by_turn.get(&plane)
+    }
+
+    /// Look up `id`'s longest side within pre-fetched `turns_on(plane)`.
+    pub fn longest_in(
+        turns: &[Vec<(PersistentId, i32)>; noticing::TURNS as usize],
+        id: PersistentId,
+    ) -> Option<i32> {
+        let slot = &turns[noticing::turn(id) as usize];
+        slot.binary_search_by_key(&id, |&(k, _)| k)
+            .ok()
+            .map(|pos| slot[pos].1)
     }
 
     pub fn longest(&self, plane: Plane, id: PersistentId) -> Option<i32> {
-        let turn = self.by_turn.get(&(plane, noticing::turn(id)))?;
-        turn.get(&id).copied()
+        Self::longest_in(self.by_turn.get(&plane)?, id)
     }
 
     pub fn near(&self, plane: Plane, at: Pos, radius: i32) -> Vec<PersistentId> {

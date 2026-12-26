@@ -66,7 +66,8 @@ func _camp() -> Dictionary:
 
 
 func _drawings() -> Array:
-	return drive.view.land.get_children().filter(func(node: Node) -> bool: return node.name.begins_with("Site_") and node.role == "camp")
+	return drive.view.land.get_children().filter(func(node: Node) -> bool:
+		return node.name.begins_with("Site_") and node.role == "camp" and node.get_meta("cell") == CAMP)
 
 
 ## Drawn once, as a last sighting, and met by the pointer.

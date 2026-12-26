@@ -5,6 +5,9 @@ use crate::explore::travel::{PLAN_RADIUS_UNITS, sweep_clear};
 use crate::explore::{Command, Event, MAX_TICKS_PER_ADVANCE, TICK_MICROS, TICKS_PER_SECOND};
 use std::collections::VecDeque;
 
+#[cfg(test)]
+mod tests;
+
 impl Plan {
     pub(super) fn cell(&self, i: usize) -> Cell {
         Cell::new(i as i32 % self.side, i as i32 / self.side)
@@ -116,6 +119,7 @@ impl Plan {
                 if distance[n] == i32::MAX
                     && self.tiles[n].ground == Ground::Grass
                     && self.tiles[n].feature.is_none()
+                    && self.vacant(self.cell(n))
                 {
                     distance[n] = distance[i] + 1;
                     queue.push_back(n);
@@ -163,7 +167,10 @@ impl Plan {
         let pitch = (max / T::DETOUR_FACTOR).max(self.t.minimum_spacing());
         let count = (self.side + pitch - 1) / pitch;
         let jitter = (self.side / count - self.t.minimum_spacing()).max(0);
-        let mut excluded = vec![false; self.tiles.len()];
+        // Nor does anyone camp between the houses.
+        let mut excluded: Vec<_> = (0..self.tiles.len())
+            .map(|i| !self.vacant(self.cell(i)))
+            .collect();
         let mut dist = vec![i32::MAX; self.tiles.len()];
         let mut q = VecDeque::new();
         for &c in &self.destinations {
@@ -282,18 +289,7 @@ impl Plan {
                 if to == from || i128::from(d) > max_squared {
                     continue;
                 }
-                // Allow the planner's rounding margin again for replans
-                // from a rounded position as new obstacles enter sight.
-                // Reserve a whole tile for fixed-point rounding. Orders
-                // close to the deadline use the actual mover below.
-                if d <= i64::from(range - 1).pow(2)
-                    && sweep_clear(
-                        |c| self.inside(c, 0) && self.open(self.index(c)),
-                        PLAN_RADIUS_UNITS + (PLAN_RADIUS_UNITS - BODY_RADIUS_UNITS),
-                        from.center(),
-                        to.center(),
-                    )
-                {
+                if self.plainly_in_time(from, to) {
                     straight = true;
                     break;
                 }
@@ -310,6 +306,23 @@ impl Plan {
             }
         }
         Ok(())
+    }
+
+    // Whether nobody has to walk from `from` to `to` to know that it is
+    // done in time: the way is short enough and nothing stands on it.
+    fn plainly_in_time(&self, from: Cell, to: Cell) -> bool {
+        // Allow the planner's rounding margin again for replans
+        // from a rounded position as new obstacles enter sight.
+        // Reserve a whole tile for fixed-point rounding. Orders
+        // close to the deadline use the actual mover below.
+        let range = self.t.walking_tiles(self.t.max_spacing_seconds);
+        from.distance_squared(to) <= i64::from(range - 1).pow(2)
+            && sweep_clear(
+                |c| self.inside(c, 0) && self.open(self.index(c)),
+                PLAN_RADIUS_UNITS + (PLAN_RADIUS_UNITS - BODY_RADIUS_UNITS),
+                from.center(),
+                to.center(),
+            )
     }
 
     // A flood can miss shortcuts or underestimate the time spent replanning

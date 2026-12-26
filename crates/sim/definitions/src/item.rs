@@ -21,7 +21,7 @@ pub type Ticks = Bounded<1, 65_535>;
 pub struct Items {
     #[serde(rename = "$schema")]
     pub schema: Link,
-    pub version: Version<5>,
+    pub version: Version<7>,
     pub bag_cell: BagCell,
     pub records: Vec<Item>,
 }
@@ -114,15 +114,17 @@ pub struct Weapon {
     /// hundredths of these.
     pub durability_points: Points,
     pub form: Form,
-    /// What of `base_weight_grams` is behind the blow. Every 150 g of it add a point to the arm's
-    /// 18, times the material's `multipliers_permille.attack`.
-    pub striking_grams: Grams,
     /// From the middle of one body to the middle of the other, struck as 328 wide to each side; a
     /// wider or narrower one by the difference farther or nearer. 1024 to a metre.
     pub reach_units: Units,
-    /// 64 to a second, at `base_weight_grams`. A lighter one of the same form takes less.
-    pub windup_ticks: Ticks,
-    pub recovery_ticks: Ticks,
+    /// How far from the hand all of `base_weight_grams` would lie to be as hard to swing as it is:
+    /// the radius of gyration about the grip. 1024 to a metre. The times of a blow follow from this
+    /// and the weight.
+    pub swing_radius_units: Units,
+    /// How far from the hand the middle of what strikes is. How much of the weight is behind the
+    /// blow follows from this, the radius and the weight. Every 50 g of that add a point to the
+    /// arm's 18, times the material's `multipliers_permille.attack`.
+    pub strikes_at_units: Units,
 }
 
 /// Worn and made of a material, which changes its weight and says how hard and how brittle it is.
@@ -270,15 +272,7 @@ impl Definition for Items {
                 return Err(Fault::new(format!("records[{i}].size"), reason));
             }
             let (kind, broken) = match item.kind {
-                Kind::Weapon(weapon) => {
-                    let (part, whole) = (weapon.striking_grams, item.base_weight_grams);
-                    if part > whole {
-                        let at = format!("records[{i}].kind.weapon.striking_grams");
-                        let reason = format!("{} of {}", part.get(), whole.get());
-                        return Err(Fault::new(at, reason));
-                    }
-                    ("weapon", weapon.broken_size)
-                }
+                Kind::Weapon(weapon) => ("weapon", weapon.broken_size),
                 Kind::Armor(armor) => ("armor", armor.broken_size),
                 Kind::Supply(_) | Kind::Resource(_) | Kind::Find(_) => continue,
             };

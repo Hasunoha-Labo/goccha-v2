@@ -149,7 +149,7 @@ const MONTHS_PER_YEAR: u64 = 12;
 
 pub(crate) const TICKS_PER_GAME_MINUTE: u64 = TICKS_PER_SECOND * SIMULATED_SECONDS_PER_GAME_MINUTE;
 pub(crate) const TICKS_PER_HOUR: u64 = TICKS_PER_GAME_MINUTE * MINUTES_PER_HOUR;
-const TICKS_PER_GAME_DAY: u64 = TICKS_PER_HOUR * HOURS_PER_DAY;
+pub(super) const TICKS_PER_GAME_DAY: u64 = TICKS_PER_HOUR * HOURS_PER_DAY;
 const TICKS_PER_MONTH: u64 = TICKS_PER_GAME_DAY * DAYS_PER_MONTH;
 const TICKS_PER_YEAR: u64 = TICKS_PER_MONTH * MONTHS_PER_YEAR;
 
@@ -214,6 +214,11 @@ impl Start {
             minutes_before: start.minutes_before.get(),
             cave_spacing: start.cave_spacing_m.map(|m| m.get() as i32),
         })
+    }
+
+    /// Whether journeys started with this definition place natural small caves.
+    pub fn has_caves(self) -> bool {
+        self.cave_spacing.is_some()
     }
 
     /// The minute of day 1 at tick 0.

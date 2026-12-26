@@ -328,21 +328,57 @@ func _uploads_only_changes() -> String:
 	return ""
 
 
-## The simulation, the pictures and the shapes name the same kinds of place.
+## The simulation and stone_walls.json name the same kinds of place; every place resolves its
+## look, generated places work from definitions alone, and missing places or fields are refused.
 func _every_place_has_its_walls() -> String:
 	var told: Array[String] = []
 	for row: String in FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://") + LAYOUTS).split("\n"):
 		if row.begins_with("style\t"):
 			told.append(row.get_slice("\t", 1))
 	told.sort()
-	for named: Array in [Look.PLACES.keys(), Look.pictures().keys()]:
+	for named: Array in [Look.places().keys(), Look.pictures().keys()]:
 		named.sort()
 		if named != Array(told):
 			return "walls for %s, places %s" % [named, told]
 	for place in told:
 		var look := Look.walls(place)
-		if look.side_picture == null or look.top_picture == null:
+		if look.is_empty() or look.side_picture == null or look.top_picture == null:
 			return "a picture of %s is missing" % place
+	for absent: String in ["", "cellar"]:
+		if not Look.look_for(absent).is_empty():
+			return "undefined place '%s' was not refused" % absent
+	var sample_face := {"folder": "v1", "picture": "tile_bedrock", "wide_metres": 12, "high_metres": 12}
+	var generated := []
+	for kind: String in ["built", "cut", "laid"]:
+		for grey: bool in [false, true]:
+			generated.append({
+				"id": "gen_%s_%s" % [kind, "g" if grey else "c"],
+				"stone": kind, "side_tint": "#a1b2c3", "top_tint": "#d4e5f6", "grey": grey,
+				"face": sample_face, "cap": sample_face,
+			})
+	var parsed := Look.read_places({"places": generated})
+	if parsed.has("error") or parsed.places.size() != generated.size():
+		return "generated places failed: %s" % parsed
+	for row: Dictionary in generated:
+		var look := Look.look_for(row.id, parsed.places)
+		if look.is_empty() or look.stone != Look.STONE_KINDS[row.stone] or look.grey != row.grey \
+				or look.side_tint != Color(row.side_tint) or look.top_tint != Color(row.top_tint) \
+				or look.side_picture == null or look.top_picture == null:
+			return "generated place %s gave %s" % [row.id, look]
+	for drop: String in ["stone", "side_tint", "top_tint", "grey", "face", "cap"]:
+		var broken: Dictionary = generated[0].duplicate(true)
+		broken.erase(drop)
+		var refused := Look.read_places({"places": [broken]})
+		if not refused.has("error") or not String(refused.error).contains(broken.id):
+			return "dropping %s was not refused: %s" % [drop, refused]
+	for bad: Array in [
+		["stone", "carved"], ["side_tint", "a1b2c3"], ["top_tint", "#A1B2C3"], ["grey", 1],
+	]:
+		var broken: Dictionary = generated[0].duplicate(true)
+		broken[bad[0]] = bad[1]
+		var refused := Look.read_places({"places": [broken]})
+		if not refused.has("error") or not String(refused.error).contains(broken.id):
+			return "bad %s=%s was not refused: %s" % [bad[0], bad[1], refused]
 	return ""
 
 

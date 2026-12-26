@@ -5,6 +5,7 @@ mod equipment;
 mod harm;
 mod loot;
 mod material;
+mod swing;
 mod wear;
 pub use catalog::{Catalog, CatalogError, Equipment, Weapon};
 use equipment::Supply;
@@ -12,9 +13,13 @@ pub use equipment::{Effect, EquipmentProfile, GearStats, Stacked, Strike, Units}
 pub use harm::{ARM, Form, Harm, Layer, Mark, POINT, Scar, Striker, Stuff, plate, points};
 pub use loot::{Chances, Dice, Loot, Origin};
 pub use material::{Material, Properties};
+pub use swing::Swing;
 pub use wear::{Condition, Durability, Wear};
 
 use std::num::NonZeroU32;
+
+/// The world and its models stand at half life size: twice a model length is the real thing.
+pub const REAL_SCALE: u32 = 2;
 
 /// The cells of a bag.
 pub const COLUMNS: u8 = 8;

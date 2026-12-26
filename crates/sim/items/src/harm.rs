@@ -10,11 +10,11 @@ pub const ARM: u32 = 18;
 pub const POINT: u32 = 100;
 
 /// Grams behind the blow that add a point to it.
-const GRAMS_PER_POINT: u64 = 150;
+const GRAMS_PER_POINT: u64 = 50;
 /// How dear it is to cut through a layer, and to punch or break through it.
 const CUT: u128 = 150;
 const CRACK: u128 = 2;
-const SCALE: u128 = 6000;
+const SCALE: u128 = 2400;
 /// A layer never counts as more than this many hundredths of the hardness of what strikes it.
 const HARDEST: u32 = 150;
 /// The rim that has to give way to a striker too thick to punch out more, and how thick that is:
@@ -33,7 +33,7 @@ const STIFF: u8 = 65;
 /// A layer that gives way takes this part of what comes for each hundredth of its give, of a
 /// millimetre of its depth and of the striker's thickness, which counts up to `BLUNT`: an edge has
 /// parted a layer before it gives.
-const GIVE: u64 = 640_000;
+const GIVE: u64 = 256_000;
 const BLUNT: u64 = 8;
 /// Less than one part in this many of what came is stopped whole.
 const FELT: u64 = 4;
@@ -244,12 +244,14 @@ pub fn swung(ticks: u32, grams: u32, permille: u16) -> u32 {
 }
 
 /// How thick a plate of iron is, in hundredths of a millimetre, that weighs `grams` and goes once
-/// around a box of these `sides`, width, height and depth in units of 1024 to a metre.
+/// around a box of these `sides`, width, height and depth in model units of 1024 to a metre (scaled
+/// to real size by [`crate::REAL_SCALE`]).
 pub fn plate(grams: NonZeroU32, sides: [NonZeroU32; 3]) -> u32 {
     /// Kilograms of a cubic metre of iron.
     const IRON: u128 = 7870;
     let [width, height, depth] = sides.map(|side| u128::from(side.get()));
-    let around = 2 * (width + depth) * height;
+    let scale = u128::from(crate::REAL_SCALE);
+    let around = 2 * (width + depth) * height * scale * scale;
     let thick = u128::from(grams.get()) * 100 * 1024 * 1024 / (around * IRON);
     u32::try_from(thick).unwrap_or(u32::MAX)
 }

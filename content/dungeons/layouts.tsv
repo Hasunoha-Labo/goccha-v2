@@ -3,8 +3,8 @@ layouts	1	1
 # (tiles), share of grid cells kept (permille), extra joins, corridor width (tiles), cavern,
 # most treasure rooms, rooms needed for a hall (0 never), floor, second floor and its share
 # (permille), and when it is dug and its creatures come: at the start of a journey, or on the
-# first entry (start or entry). One dug on entry has no chest and no ring. Where the creature
-# stands follows from pursuit in client/combat.tsv.
+# first entry (start or entry). One dug on entry has no chest and no ring. Who lives there is in
+# dwellers.json.
 style	crypt	44	34	5	3	4	4	820	2	1	0	2	7	dirt	stone	300	start
 style	ruins	44	34	4	3	5	5	900	3	1	0	2	7	stone	dirt	60	start
 style	abandoned_mine	44	34	3	3	8	6	1000	2	2	1	2	0	dirt	stone	120	start

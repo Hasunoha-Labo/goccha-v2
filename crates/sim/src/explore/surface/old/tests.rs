@@ -290,3 +290,17 @@ fn without_a_village_nothing_is_in_the_ground() {
             .all(|r| r != SiteRole::FormerSettlement)
     );
 }
+
+/// A bank in each of `banks` and the middle of a road through each of `ways`, wherever they are.
+pub(in crate::explore) fn lying(banks: &[Cell], ways: &[Cell]) -> OldGround {
+    let bank = |c: &Cell| OldBank {
+        kind: OldKind::Road,
+        from: c.center(),
+        to: c.center(),
+        left: [100; 2],
+    };
+    OldGround {
+        ways: vec![ways.iter().map(|c| c.center()).collect()],
+        banks: banks.iter().map(bank).collect(),
+    }
+}

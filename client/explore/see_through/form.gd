@@ -37,6 +37,8 @@ var rest: ArrayMesh:
 ## What the rest fills, square by square, each up to its own top: a long house is not as high
 ## everywhere, and one with a corner cut out hides nothing there.
 var boxes: Array[AABB] = []
+## Union of `boxes` for a fast outer reject before testing individual square columns.
+var whole_box := AABB()
 ## Of each surface of the rest, as `_painted`.
 var materials: Array[Dictionary]:
 	get:
@@ -75,9 +77,14 @@ static func parted(surfaces: Array, planted := 0.0, hollow := false, sheets: Arr
 	for arrays: Array in surfaces:
 		parts.lows.append(Piece.new())
 		parts.highs.append(Piece.new())
-		_part(arrays, level, parts.lows[-1], parts.highs[-1], edge, not sheets.is_empty() and sheets[parts.lows.size() - 1])
-		_measure(parts.highs[-1].points, corner, parts.tops)
-	edge.close(level, sheets.has(true))
+		if hollow and arrays[Mesh.ARRAY_TEX_UV2] == null:
+			parts.highs[-1].take_whole(arrays)
+			_measure_indexed(parts.highs[-1].points, parts.highs[-1].indices, corner, parts.tops)
+		else:
+			_part(arrays, level, parts.lows[-1], parts.highs[-1], edge, not sheets.is_empty() and sheets[parts.lows.size() - 1])
+			_measure(parts.highs[-1].points, corner, parts.tops)
+	if not hollow:
+		edge.close(level, sheets.has(true))
 	return parts
 
 
@@ -105,6 +112,10 @@ func _init(parts: Parts, paints: Array[Material]) -> void:
 	_parts = parts
 	_paints = paints
 	boxes.assign(parts.tops.values())
+	if not boxes.is_empty():
+		whole_box = boxes[0]
+		for i in range(1, boxes.size()):
+			whole_box = whole_box.merge(boxes[i])
 
 
 ## Makes the meshes the first time one is asked for: most things never stand before anybody, and those
@@ -183,6 +194,54 @@ static func _measure(points: PackedVector3Array, corner: Vector3, tops: Dictiona
 				tops[key] = tops[key].merge(box) if tops.has(key) else box
 
 
+## Indexed counterpart to `_measure`, pairing adjacent quad triangles `(a,b,c)+(a,c,d)` into one span.
+static func _measure_indexed(points: PackedVector3Array, indices: PackedInt32Array, corner: Vector3, tops: Dictionary) -> void:
+	if indices.is_empty():
+		_measure(points, corner, tops)
+		return
+	var cx := corner.x
+	var cz := corner.z
+	var n := indices.size()
+	var t := 0
+	while t < n:
+		var i0 := indices[t]
+		var i2 := indices[t + 2]
+		var span := AABB(points[i0], Vector3.ZERO).expand(points[indices[t + 1]]).expand(points[i2])
+		if t + 5 < n and indices[t + 3] == i0 and indices[t + 4] == i2:
+			span = span.expand(points[indices[t + 5]])
+			t += 6
+		else:
+			t += 3
+		var sx0 := span.position.x
+		var sy0 := span.position.y
+		var sz0 := span.position.z
+		var sx1 := span.end.x
+		var sy1 := span.end.y
+		var sz1 := span.end.z
+		var fx := sx0 - cx
+		var tx := sx1 - cx
+		var fz := sz0 - cz
+		var tz := sz1 - cz
+		var x0 := maxi(mini(floori(fx + HAIR), ceili(tx - HAIR) - 1), 0)
+		var x1 := maxi(ceili(tx - HAIR), x0 + 1)
+		var z0 := maxi(mini(floori(fz + HAIR), ceili(tz - HAIR) - 1), 0)
+		var z1 := maxi(ceili(tz - HAIR), z0 + 1)
+		var dy := sy1 - sy0
+		for z in range(z0, z1):
+			var qz0 := cz + z
+			var qz1 := qz0 + 1.0
+			var lz := clampf(sz0, qz0, qz1)
+			var hz := clampf(sz1, qz0, qz1) - lz
+			for x in range(x0, x1):
+				var qx0 := cx + x
+				var qx1 := qx0 + 1.0
+				var lx := clampf(sx0, qx0, qx1)
+				var hx := clampf(sx1, qx0, qx1) - lx
+				var box := AABB(Vector3(lx, sy0, lz), Vector3(hx, dy, hz))
+				var key := Vector2i(x, z)
+				tops[key] = tops[key].merge(box) if tops.has(key) else box
+
+
 ## The first square a span is over. What stands on the line between two belongs to the one before.
 static func _square(from: float, to: float) -> int:
 	return maxi(mini(floori(from + HAIR), ceili(to - HAIR) - 1), 0)
@@ -206,6 +265,7 @@ class Piece:
 	var points := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
 	## Of a mesh that has them.
 	var places := PackedVector2Array()
 	var looks := PackedVector2Array()
@@ -215,6 +275,22 @@ class Piece:
 	var gives := PackedFloat32Array()
 	var edges := PackedFloat32Array()
 	var ends := PackedFloat32Array()
+
+	func take_whole(arrays: Array) -> void:
+		var idx: Variant = arrays[Mesh.ARRAY_INDEX]
+		if idx != null and (idx as PackedInt32Array).is_empty():
+			return
+		points = arrays[Mesh.ARRAY_VERTEX]
+		if points.is_empty():
+			return
+		normals = arrays[Mesh.ARRAY_NORMAL]
+		if arrays[Mesh.ARRAY_COLOR] != null:
+			colors = arrays[Mesh.ARRAY_COLOR]
+		else:
+			colors.resize(points.size())
+			colors.fill(Color.WHITE)
+		if idx != null:
+			indices = idx
 
 	func take(arrays: Array, corner: int) -> void:
 		points.append(arrays[Mesh.ARRAY_VERTEX][corner])
@@ -275,6 +351,8 @@ class Piece:
 		arrays[Mesh.ARRAY_VERTEX] = points
 		arrays[Mesh.ARRAY_NORMAL] = normals
 		arrays[Mesh.ARRAY_COLOR] = colors
+		if not indices.is_empty():
+			arrays[Mesh.ARRAY_INDEX] = indices
 		if not looks.is_empty():
 			arrays[Mesh.ARRAY_TEX_UV] = places
 			arrays[Mesh.ARRAY_TEX_UV2] = looks

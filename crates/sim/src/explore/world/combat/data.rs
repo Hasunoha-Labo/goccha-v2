@@ -5,10 +5,11 @@
 use super::*;
 use crate::explore::catalog;
 use crate::explore::content::{departure, layers, striker, stuff_of};
+use crate::explore::world::animal::AnimalLaw;
 use crate::explore::world::sound::{Acoustics, Tread};
 use crate::explore::world::under_way::{Given, UnderWay};
 use crate::explore::{
-    EntityKind, RegionInput, SIGHT_RADIUS, SiteRole, chest,
+    EntityKind, Ground, RegionInput, SIGHT_RADIUS, SiteRole, chest,
     dungeon::{self, Dungeons, Gift, Guard, OwnDice, Stand, Watch},
     items::inventory::{Placement, cells_alone},
     residents,
@@ -17,7 +18,8 @@ use crate::explore::{
     thing::{Piece, Placed},
 };
 use goccha_definitions::ability::TRAVELLER;
-use goccha_definitions::content::{Content, ENEMIES, ITEMS, Rules, THINGS};
+use goccha_definitions::animal::Animal as AnimalDef;
+use goccha_definitions::content::{ANIMALS, Content, ENEMIES, ITEMS, Rules, THINGS};
 use goccha_definitions::enemy::{Enemy, TRAVELLER_RADIUS_UNITS};
 use goccha_definitions::person::Person;
 use goccha_definitions::{Fault, Refusal};
@@ -31,6 +33,7 @@ pub(in crate::explore) struct Laws {
     player: Arc<Law>,
     people: BTreeMap<Arc<str>, Breed>,
     creatures: BTreeMap<Arc<str>, Breed>,
+    animals: BTreeMap<Arc<str>, (Arc<Law>, Arc<AnimalLaw>)>,
     posted: Arc<str>,
     /// Tiles from the arrival at which it is preferably posted.
     distance: i32,
@@ -95,9 +98,11 @@ impl Law {
             kind: CombatantKind::Creature(enemy.id.as_str().into()),
             max_hp: enemy.hp_points.get() as u16,
             layers: layers(content, &enemy.layers),
+            outside: enemy.layers[0].of.as_str().into(),
             size: Size {
                 walk: enemy.body.walk_radius_units.get() as i32,
                 struck: enemy.body.struck_radius_units.get() as i32,
+                height: enemy.body.longest_units.get() as i32,
                 longest: enemy.body.longest_units.get() as i32,
                 solid: enemy.body.solid,
             },
@@ -133,9 +138,11 @@ impl Law {
             kind: CombatantKind::Person(person.id.as_str().into()),
             max_hp: person.hp_points.get() as u16,
             layers: layers(content, &person.layers),
+            outside: person.layers[0].of.as_str().into(),
             size: Size {
                 walk: person.body.walk_radius_units.get() as i32,
                 struck: person.body.struck_radius_units.get() as i32,
+                height: person.body.longest_units.get() as i32,
                 longest: person.body.longest_units.get() as i32,
                 solid: person.body.solid,
             },
@@ -150,6 +157,40 @@ impl Law {
             hurt: player.hurt,
             armored: false,
             turning: person.turning.map(turning),
+        }
+    }
+
+    /// A wild animal's body from `content/animals/animals.json`.
+    fn of_animal(animal: &AnimalDef, content: &Rules, player: &Law) -> Self {
+        Self {
+            revision: player.revision,
+            kind: CombatantKind::Animal(animal.id.as_str().into()),
+            max_hp: animal.hp_points.get() as u16,
+            layers: layers(content, &animal.layers),
+            outside: animal.layers[0].of.as_str().into(),
+            size: Size {
+                walk: animal.body.walk_radius_units.get() as i32,
+                struck: animal.body.struck_radius_units.get() as i32,
+                height: animal.body.height_units.get() as i32,
+                longest: animal.body.longest_units.get() as i32,
+                solid: animal.body.solid,
+            },
+            bare: Swing {
+                striker: striker(
+                    content,
+                    animal.attack.form,
+                    &animal.attack.of,
+                    animal.attack.power_points,
+                ),
+                reach: player.bare.reach,
+                windup: player.bare.windup,
+                recovery: player.bare.recovery,
+            },
+            contact: None,
+            strike: player.strike,
+            hurt: player.hurt,
+            armored: false,
+            turning: None,
         }
     }
 }
@@ -208,6 +249,14 @@ impl Laws {
         Some(self.creatures.get(id)?.law.clone())
     }
 
+    pub(in crate::explore) fn animal(&self, id: &str) -> Option<Arc<Law>> {
+        Some(self.animals.get(id)?.0.clone())
+    }
+
+    pub(in crate::explore) fn animal_law(&self, id: &str) -> Option<Arc<AnimalLaw>> {
+        Some(self.animals.get(id)?.1.clone())
+    }
+
     pub(in crate::explore) fn person(&self, id: &str) -> Option<Arc<Law>> {
         Some(self.people.get(id)?.law.clone())
     }
@@ -253,11 +302,11 @@ impl Laws {
             stuff: stuff("fist", of)?,
             force: ARM * POINT,
         };
-        let [_, of, depth] = skin[..] else {
+        let [_, outside, depth] = skin[..] else {
             return Err(bad("skin"));
         };
         let skin = Layer {
-            stuff: stuff("skin", of)?,
+            stuff: stuff("skin", outside)?,
             depth: number("skin", depth)?.into(),
         };
         let [_, id, distance] = posting[..] else {
@@ -275,6 +324,7 @@ impl Laws {
             kind: CombatantKind::Player,
             max_hp: number("player", hp)?,
             layers: vec![skin],
+            outside: outside.into(),
             size: Size::TRAVELLER,
             bare: Swing {
                 striker: fist,
@@ -307,6 +357,15 @@ impl Laws {
             (person.id.as_str().into(), breed)
         });
         let people = people.collect();
+        let animals: BTreeMap<Arc<str>, _> = content
+            .animals()
+            .iter()
+            .map(|animal| {
+                let law = Arc::new(Law::of_animal(animal, content, &player));
+                let own = Arc::new(AnimalLaw::from(animal));
+                (animal.id.as_str().into(), (law, own))
+            })
+            .collect();
         let posted = creatures.get_key_value(id);
         let unknown = || Fault::new("posting", format!("no enemy has the id {id:?}"));
         let (posted, breed) = posted.ok_or_else(unknown)?;
@@ -322,6 +381,7 @@ impl Laws {
             posted: posted.clone(),
             people,
             creatures,
+            animals,
             distance,
             guard,
             acoustics: Arc::new(Acoustics::new(content)),
@@ -357,6 +417,20 @@ impl Encounter {
             if let Some(material) = catalog.materials().map(|(id, _)| id).find(heavy) {
                 let reason = format!("{id}'s {gear} is over {limit} g in {material}");
                 return Err(Fault::new(format!("records[{i}].gear"), reason).in_file(ENEMIES));
+            }
+        }
+        for (i, animal) in content.animals().iter().enumerate() {
+            let Some(remains) = &animal.remains else {
+                continue;
+            };
+            let piece = catalog
+                .supply(remains.item.as_str())
+                .expect("a defined one");
+            let total = piece.weight_g().saturating_mul(remains.most_count.get());
+            if total > limit {
+                let (id, most, item) = (&animal.id, remains.most_count.get(), &remains.item);
+                let reason = format!("{most} of {item} in {id} are over {limit} g");
+                return Err(Fault::new(format!("records[{i}].remains"), reason).in_file(ANIMALS));
             }
         }
         Ok(Self {
@@ -475,6 +549,21 @@ impl Bestiary {
         self.laws.creatures.get(id)
     }
 
+    pub(in crate::explore::world) fn animal(&self, id: &str) -> Option<(Arc<Law>, Arc<AnimalLaw>)> {
+        self.laws.animals.get(id).cloned()
+    }
+
+    pub(in crate::explore::world) fn animal_def(&self, id: &str) -> Option<&AnimalDef> {
+        self.rules
+            .animals()
+            .iter()
+            .find(|animal| animal.id.as_str() == id)
+    }
+
+    pub(in crate::explore::world) fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
+
     fn enemy(&self, law: &Law) -> Option<&Enemy> {
         let CombatantKind::Creature(id) = &law.kind else {
             return None;
@@ -513,7 +602,8 @@ pub(in crate::explore) fn outpost(
     let doors: Vec<_> = residents::doors(area).map(|(_, cell, _)| cell).collect();
     let around = sight / UNITS_PER_TILE + 1;
     let trodden = |at: Cell| {
-        let road = |c: Cell| area.tile(c).is_some_and(|t| t.ground.is_road());
+        let way = |g: Ground| g.is_road() || g == Ground::Footway;
+        let road = |c: Cell| area.tile(c).is_some_and(|t| way(t.ground));
         // Wherever on the cell somebody walks.
         let near = |c: Cell| {
             let side = |d: i32| i64::from((d.abs() * UNITS_PER_TILE - UNITS_PER_TILE / 2).max(0));
@@ -631,8 +721,16 @@ impl World {
             let want = Want::Nobody;
             self.individuals.give_drive(id, Drive { hunt, want });
         }
-        let posted = self.post(Plane::default(), &encounter.beasts);
-        posted.map(|_| ()).ok_or_else(no_place)
+        let (beasts, plane) = (&encounter.beasts, Plane::default());
+        let breed = beasts.laws.creatures[&beasts.laws.posted].clone();
+        let (sight, distance) = (breed.hunt.sight, beasts.laws.distance);
+        // A land without room for it has none.
+        if let Some(at) = outpost(&self.area, Some(self.tuning), sight, distance) {
+            let placed = self.place(plane, (at, at), 0, breed, beasts);
+            placed.ok_or_else(no_place)?;
+        }
+        self.place_animals(encounter);
+        Ok(())
     }
 
     /// Everybody on the floors below, and the chests they live among.
@@ -640,22 +738,15 @@ impl World {
         &mut self,
         encounter: &Encounter,
     ) -> Result<(), Refusal> {
-        // Each entrance has its own creature and item, allocated once in
+        // Each underground floor holds only its own dwellers, allocated once in
         // stable place order. Revisiting never repopulates a defeated room.
         let floors: Vec<_> = dungeon::floors(&self.area)
             .map(|(plane, _)| plane)
             .collect();
-        let mut posted = Vec::new();
-        for &floor in &floors {
-            let first = floor.floor == -1;
-            let posting = first.then(|| self.post(floor, &encounter.beasts));
-            posted.push(posting.map_or(Ok(None), |watch| watch.ok_or_else(no_place))?);
-        }
-        // After all of those, so that nobody posted is numbered or drawn otherwise for them.
         let mut settled = Vec::new();
-        for (floor, watch) in floors.into_iter().zip(posted) {
+        for floor in floors {
             let dwellers = encounter.dwellers(self.place_kind(floor));
-            let watches = self.settle(floor, watch, dwellers, &encounter.beasts);
+            let watches = self.settle(floor, dwellers, &encounter.beasts);
             settled.push((floor, watches.ok_or_else(no_place)?));
         }
         // And after everybody, so that no creature is numbered otherwise for what stands there.
@@ -682,6 +773,10 @@ impl World {
         for id in w.individuals.residents() {
             w.individuals.take_body(id);
         }
+        for id in w.individuals.animals() {
+            w.individuals.remove_animal(id);
+        }
+        w.refresh_objects();
         w
     }
 
@@ -705,6 +800,28 @@ impl World {
         self.individuals.move_home(id, at);
         self.refresh_objects();
         self
+    }
+
+    /// The first dweller of the floor the traveller has come down to stands before the stairs
+    /// instead, for what is about a fight below and not about where anybody lives.
+    #[cfg(test)]
+    pub(in crate::explore) fn met_below(&mut self) {
+        let people = &self.individuals;
+        let plane = people.plane(self.control.0);
+        assert!(plane != Plane::default(), "still above ground");
+        let mut found = people.driven().into_iter();
+        let found = found.find(|(id, _)| people.plane(*id) == plane);
+        let (id, drive) = found.expect("somebody lives on this floor");
+        let area = plane.area(&self.area).expect("a floor");
+        let at = outpost(area, None, drive.hunt.sight, 6).expect("a way on");
+        let (ahead, tick) = (direction(at, area.start().center()), self.tick);
+        self.individuals.move_character(id, |p, motion, knowledge| {
+            *p = at;
+            motion.face(ahead);
+            knowledge.perceive(area, at.cell(), tick);
+        });
+        self.individuals.move_home(id, at);
+        self.refresh_objects();
     }
 
     /// The kind of place an entrance leads to.
@@ -762,35 +879,11 @@ impl World {
         vec![piece.expect("a defined one").with_label(true); count as usize]
     }
 
-    /// The creature in sight of an arrival, and the ground it watches. None
-    /// where no reachable ground leaves the arrival unnoticed.
-    pub(in crate::explore::world) fn post(
-        &mut self,
-        plane: Plane,
-        beasts: &Bestiary,
-    ) -> Option<Option<Watch>> {
-        let laws = &beasts.laws;
-        let breed = laws.creatures[&laws.posted].clone();
-        let sight = breed.hunt.sight;
-        if let Some(lived) = plane.lived(&self.area) {
-            let home = lived.post?.center();
-            self.place(plane, (home, home), 0, breed, beasts)?;
-            return Some(Some(Watch { home, sight }));
-        }
-        let area = plane.area(&self.area)?;
-        let outdoors = (plane == Plane::default()).then_some(self.tuning);
-        let at = outpost(area, outdoors, sight, laws.distance);
-        let Some(at) = at else { return Some(None) };
-        self.place(plane, (at, at), 0, breed, beasts)?;
-        Some(Some(Watch { home: at, sight }))
-    }
-
-    /// Everyone else who lives on a floor below, so many of each kind, each where `dungeon::den`
-    /// finds room.
+    /// Everyone who lives on a floor below, so many of each kind, each where `dungeon::dens`
+    /// finds room, and the ground they watch.
     pub(in crate::explore::world) fn settle<'a>(
         &mut self,
         plane: Plane,
-        posted: Option<Watch>,
         dwellers: impl Iterator<Item = (&'a str, usize)>,
         beasts: &Bestiary,
     ) -> Option<Vec<Watch>> {
@@ -798,10 +891,21 @@ impl World {
         let deeper = u64::from(plane.floor.unsigned_abs() - 1) << 32;
         let key = dungeon::mix(self.seed ^ SALT) ^ deeper ^ u64::from(plane.region);
         let mut draw = dungeon::Draw::new(dungeon::mix(key));
-        let mut watches: Vec<_> = posted.into_iter().collect();
+        let dwellers = dwellers.map(|(id, count)| Some((beasts.breed(id)?, count)));
+        let dwellers: Vec<_> = dwellers.collect::<Option<_>>()?;
+        let mut dens = if plane.lived(&self.area).is_none() {
+            let (area, layout) = (plane.area(&self.area)?, plane.layout(&self.area)?);
+            let kinds = dwellers
+                .iter()
+                .map(|(breed, count)| (breed.hunt.sight, *count));
+            dungeon::dens(area, layout, &kinds.collect::<Vec<_>>(), &mut draw)
+        } else {
+            Vec::new()
+        }
+        .into_iter();
+        let mut watches = Vec::new();
         let mut nth = 0;
-        for (id, count) in dwellers {
-            let breed = beasts.breed(id)?;
+        for (breed, count) in dwellers {
             let sight = breed.hunt.sight;
             // All of a den keep the ground around the middle of it.
             let (home, places) = if let Some(lived) = plane.lived(&self.area) {
@@ -812,9 +916,7 @@ impl World {
                 let seats: Vec<_> = seats.iter().map(|c| c.center()).collect();
                 (home.center(), seats)
             } else {
-                let (area, layout) = (plane.area(&self.area)?, plane.layout(&self.area)?);
-                let den = dungeon::den(area, layout, &watches, (sight, count), &mut draw);
-                let Some(places) = den else {
+                let Some(places) = dens.next()? else {
                     continue;
                 };
                 (places[0], places)

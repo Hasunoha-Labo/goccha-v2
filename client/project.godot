@@ -223,6 +223,10 @@ see_through_rest={
 "type": "float",
 "value": 0.35
 }
+wind_time={
+"type": "float",
+"value": 0.0
+}
 
 [rendering]
 renderer/rendering_method="gl_compatibility"

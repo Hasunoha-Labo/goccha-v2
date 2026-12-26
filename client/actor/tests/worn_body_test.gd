@@ -6,6 +6,7 @@ extends SceneTree
 
 const Figure := preload("res://actor/protagonist_figure.gd")
 const WornBody := preload("res://actor/worn_body.gd")
+const WornPiece := preload("res://actor/worn_piece.gd")
 const CharacterParts := preload("res://actor/character_parts.gd")
 const BrokenLook := preload("res://explore/broken_look.gd")
 const ItemLook := preload("res://explore/item_look.gd")
@@ -18,6 +19,8 @@ const VOXEL := 1.0 / 32.0
 const BEVEL := 0.0025
 const EPS := 0.0005
 const ARMOURS: Array[String] = ["scale_armor", "vest"]
+
+static var _images := {}
 
 var meta: Dictionary
 var cases := 0
@@ -179,21 +182,15 @@ func _armour_goes_on_and_off_by_the_body_key() -> String:
 
 
 func _armour_uses_the_floor_models_materials() -> String:
-	var figure := _figure({"hand": "", "body": "scale_armor"})
-	var floor_mesh: Mesh = ItemLook.mesh("scale_armor", "")
-	var floor_materials := []
-	for surface in floor_mesh.get_surface_count():
-		floor_materials.append(floor_mesh.surface_get_material(surface))
-	var drawn: ArrayMesh = figure.body_mesh().mesh
-	var armour := 0
-	for surface in drawn.get_surface_count():
-		if drawn.surface_get_name(surface).begins_with("scale_armor/"):
-			armour += 1
-			if drawn.surface_get_material(surface) not in floor_materials:
-				return _done(figure, "%s is not painted like the floor model" % drawn.surface_get_name(surface))
-	if armour == 0:
-		return _done(figure, "no armour surface")
-	return _done(figure, "")
+	for key: String in ARMOURS:
+		for material: String in ["", "iron", "voidglass"]:
+			for broken: bool in [false, true]:
+				var figure := _figure({"hand": "", "body": key, "body_material": material, "body_broken": broken})
+				var failure := _painted(figure.body_mesh(), key, material, broken)
+				figure.free()
+				if failure != "":
+					return failure
+	return ""
 
 
 ## A composed character (#229) is drawn in place of the wanderer and its armour. When the wanderer
@@ -271,22 +268,57 @@ static func _look(figure: Node3D) -> Array:
 	return out
 
 
-## "" when every armour surface of `body` has the paint of the floor model in `material`, cracked
-## where it is broken.
+## "" when every face of the armour `body` wears has the colour, the shine and the glow of the floor model in
+## `material`, and the cracks of a broken one where it is broken.
 static func _painted(body: MeshInstance3D, key: String, material: String, broken := false) -> String:
+	var paints := {}
 	var model := ItemLook.mesh(key, material)
-	var paints := []
 	for surface in model.get_surface_count():
-		var paint: Material = model.surface_get_material(surface)
-		paints.append(BrokenLook.on_body(paint) if broken else paint)
-	var armour := 0
+		var paint: StandardMaterial3D = model.surface_get_material(surface)
+		paints[paint.resource_name.trim_prefix("vox_")] = BrokenLook.on_body(paint) if broken else paint
+	var piece := WornPiece.of(key)
+	var colours: Array = piece.surfaces.reduce(func(all: Array, some: Array) -> Array: return all + some, [])
+	var drawn := {}
 	for surface in body.mesh.get_surface_count():
 		var name := (body.mesh as ArrayMesh).surface_get_name(surface)
-		if name.begins_with(key + "/"):
-			armour += 1
-			if body.get_active_material(surface) not in paints:
-				return "%s is not painted as %s%s" % [name, "broken " if broken else "", material]
-	return "" if armour > 0 else "no armour is drawn"
+		if name.get_slice("/", 0) == key:
+			drawn[name.get_slice("/", 1)] = [body.get_active_material(surface), body.mesh.surface_get_arrays(surface), 0]
+	var faces := piece.shape(broken).faces
+	for i in range(0, faces.size(), 8):
+		var colour: String = colours[faces[i + 6]]
+		var there: Array = drawn[",".join(PackedStringArray(piece.surfaces.filter(func(some: Array) -> bool: return some.has(colour))[0]))]
+		var mine: StandardMaterial3D = there[0]
+		var paint: StandardMaterial3D = paints[colour]
+		var uv: PackedVector2Array = there[1][Mesh.ARRAY_TEX_UV].slice(there[2], there[2] + 4)
+		var at: PackedVector3Array = there[1][Mesh.ARRAY_VERTEX].slice(there[2], there[2] + 4)
+		var normal: Vector3 = there[1][Mesh.ARRAY_NORMAL][there[2]]
+		there[2] += 4
+		if mine.metallic != paint.metallic or mine.roughness != paint.roughness or mine.metallic_specular != paint.metallic_specular \
+				or mine.emission_enabled != paint.emission_enabled or mine.emission_energy_multiplier != paint.emission_energy_multiplier:
+			return "%s does not shine as %s%s" % [colour, "broken " if broken else "", material]
+		# A face's own corners are not looked at: there lies the edge of a texel.
+		for u: float in [0.02, 0.31, 0.77, 0.98]:
+			for v: float in [0.02, 0.43, 0.98]:
+				var spot := uv[0].lerp(uv[1], u).lerp(uv[3].lerp(uv[2], u), v)
+				var place := at[0].lerp(at[1], u).lerp(at[3].lerp(at[2], u), v)
+				var axis := 0 if absf(normal.x) > 0.5 else 2 if absf(normal.y) > 0.5 else 1
+				var seen := _texel(mine.albedo_texture, spot, mine.albedo_color)
+				var due := _texel(paint.albedo_texture, BrokenLook.uv(Vector3(place.x, -place.z, place.y), axis), paint.albedo_color)
+				if not seen.is_equal_approx(due):
+					return "%s at %s is %s, not %s as in %s%s" % [colour, place, seen, due, "broken " if broken else "", material]
+				if paint.emission_enabled and not _texel(mine.emission_texture, spot, mine.emission, true).is_equal_approx(paint.emission):
+					return "%s glows otherwise in %s" % [colour, material]
+	return "" if not faces.is_empty() else "no armour is drawn"
+
+
+static func _texel(picture: Texture2D, at: Vector2, by: Color, adds := false) -> Color:
+	if picture == null:
+		return by
+	if not _images.has(picture):
+		_images[picture] = picture.get_image()
+	var image: Image = _images[picture]
+	var found := image.get_pixel(posmod(floori(at.x * image.get_width()), image.get_width()), posmod(floori(at.y * image.get_height()), image.get_height()))
+	return Color(found + by, 1.0) if adds else found * by
 
 
 ## In the same pose, armour moves both hands out by the look's room along the chest's width and
@@ -295,7 +327,7 @@ func _arms_move_out_with_the_hand_and_the_held_sword() -> String:
 	var bare := _hands_and_sword("")
 	for key: String in ARMOURS:
 		var worn := _hands_and_sword(key)
-		var room := WornBody.room(key)
+		var room := WornPiece.of(key).wide + WornPiece.of(key).inner
 		var right: Vector3 = worn.across
 		var moved_r: float = (worn.hand_r - bare.hand_r).dot(right)
 		var moved_l: float = (worn.hand_l - bare.hand_l).dot(right)
@@ -337,7 +369,7 @@ func _cape_lies_over_the_armour() -> String:
 ## Lattice height -> the cape's rearmost cell in a look.
 static func _cape_back(key: String) -> Dictionary:
 	var out := {}
-	var cells := WornBody.cells(key)
+	var cells := WornBody.under("", [] if key == "" else [[key, false]])
 	for cell: Vector3i in cells:
 		if cells[cell][1] == SkinContract.REGION_CAPE:
 			out[cell.z] = maxi(out.get(cell.z, -99), cell.y)

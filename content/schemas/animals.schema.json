@@ -1,0 +1,273 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Animals",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "enum": [
+        "../schemas/animals.schema.json"
+      ]
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Animal"
+      }
+    },
+    "version": {
+      "type": "integer",
+      "maximum": 1,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "version",
+    "records"
+  ],
+  "$defs": {
+    "Animal": {
+      "description": "Lengths are in units (1024 to a metre), speeds in mm/s and grip in mm/s².",
+      "type": "object",
+      "properties": {
+        "attack": {
+          "$ref": "#/$defs/Attack"
+        },
+        "body": {
+          "$ref": "#/$defs/Body"
+        },
+        "breath_seconds": {
+          "description": "Seconds of full-speed running before tiring.",
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 1
+        },
+        "diet": {
+          "$ref": "#/$defs/Diet"
+        },
+        "grip_mm_per_second_squared": {
+          "description": "Maximum velocity change as a single vector (acceleration and turning).",
+          "type": "integer",
+          "maximum": 100000,
+          "minimum": 1
+        },
+        "hp_points": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "id": {
+          "description": "Also names its body in `client/wildlife/catalog.json`. `player` is taken.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "layers": {
+          "description": "What a blow has to go through, from the outside in. At least one.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Layer"
+          }
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        "nerve_points": {
+          "description": "Danger threshold above which this animal flees from threats.",
+          "type": "integer",
+          "maximum": 4000,
+          "minimum": 0
+        },
+        "remains": {
+          "description": "`null` for a body that leaves nothing to take.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Remains"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_mm_per_second": {
+          "description": "Top running speed while breath lasts.",
+          "type": "integer",
+          "maximum": 43500,
+          "minimum": 1
+        },
+        "sight_units": {
+          "description": "How far it sees an upright person of standard height.",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "body",
+        "hp_points",
+        "layers",
+        "attack",
+        "diet",
+        "nerve_points",
+        "sight_units",
+        "run_mm_per_second",
+        "breath_seconds",
+        "grip_mm_per_second_squared",
+        "remains"
+      ]
+    },
+    "Attack": {
+      "description": "What an animal strikes with bare-bodied, used to judge danger across species.",
+      "type": "object",
+      "properties": {
+        "form": {
+          "$ref": "#/$defs/Form"
+        },
+        "of": {
+          "description": "The id of the material or substance that strikes.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "power_points": {
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "power_points",
+        "form",
+        "of"
+      ]
+    },
+    "Body": {
+      "description": "How large an animal's body is, in Pos units (1024 to a metre).",
+      "type": "object",
+      "properties": {
+        "height_units": {
+          "description": "Standing height, by which other animals notice it from afar.",
+          "type": "integer",
+          "maximum": 16384,
+          "minimum": 1
+        },
+        "longest_units": {
+          "description": "The longest side of the drawn body, by which the traveller notices it.",
+          "type": "integer",
+          "maximum": 16384,
+          "minimum": 1
+        },
+        "solid": {
+          "description": "Whether it and other solid bodies stand in each other's way.",
+          "type": "boolean"
+        },
+        "struck_radius_units": {
+          "description": "Half the width a blow finds.",
+          "type": "integer",
+          "maximum": 1024,
+          "minimum": 1
+        },
+        "walk_radius_units": {
+          "description": "Half the width it moves with between walls and bodies.",
+          "type": "integer",
+          "maximum": 328,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "walk_radius_units",
+        "struck_radius_units",
+        "height_units",
+        "longest_units",
+        "solid"
+      ]
+    },
+    "Diet": {
+      "description": "What a species eats: decides who threatens whom without naming any kind.",
+      "type": "string",
+      "enum": [
+        "grass",
+        "meat",
+        "both"
+      ]
+    },
+    "Form": {
+      "description": "The part of a weapon, a body or a fist that touches in a blow. A thin one cuts, a thick one\nbreaks, and a small one carries little.",
+      "type": "object",
+      "properties": {
+        "thickness_mm": {
+          "description": "At the very edge, tip or head, and not of the blade behind it.",
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1
+        },
+        "width_mm": {
+          "description": "Of an edge, how much of it lands at once.",
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "width_mm",
+        "thickness_mm"
+      ]
+    },
+    "Layer": {
+      "description": "One of the things a body is made of.",
+      "type": "object",
+      "properties": {
+        "depth_hundredths_mm": {
+          "description": "How deep a blow has to go in it: the thickness of a shell.",
+          "type": "integer",
+          "maximum": 1000000,
+          "minimum": 1
+        },
+        "of": {
+          "description": "The id of a material or of a substance.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "of",
+        "depth_hundredths_mm"
+      ]
+    },
+    "Remains": {
+      "description": "What is found in the body once it has fallen: from `least_count` to `most_count` pieces, settled\nfor each one as the journey begins.",
+      "type": "object",
+      "properties": {
+        "item": {
+          "description": "The id of a resource, of which one stack holds all the pieces.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "least_count": {
+          "type": "integer",
+          "maximum": 20,
+          "minimum": 1
+        },
+        "most_count": {
+          "type": "integer",
+          "maximum": 20,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item",
+        "least_count",
+        "most_count"
+      ]
+    }
+  }
+}

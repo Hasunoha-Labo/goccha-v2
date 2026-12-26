@@ -45,6 +45,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{collections::BTreeSet, fmt};
 
 pub mod ability;
+pub mod animal;
 pub mod caravan;
 pub mod chest;
 pub mod content;
@@ -186,7 +187,7 @@ pub struct Bounded<const MIN: u32, const MAX: u32>(u32);
 /// The shape of the file, exactly the one this build reads.
 pub type Version<const N: u32> = Bounded<N, N>;
 
-/// Seconds of play at normal speed, at least one. A calendar day is 8640.
+/// Seconds of play at normal speed, at least one.
 pub type Seconds = Bounded<1, { u32::MAX }>;
 
 /// The number that tells one record of a kind from the others.

@@ -43,11 +43,7 @@ fn generated(rng: &mut Lcg, small: bool) -> Content {
             |field: &str, value| changes.push(Change::new(Kind::Item, Some(id), field, value));
         set("/size", size(whole));
         set(&format!("/kind/{kind}/broken_size"), size(broken));
-        let grams = 1 + below(1800 * heavy);
-        set("/base_weight_grams", json!(grams));
-        if kind == "weapon" {
-            set("/kind/weapon/striking_grams", json!(1 + below(grams)));
-        }
+        set("/base_weight_grams", json!(1 + below(1800 * heavy)));
     }
     for id in SUPPLIES {
         let sides = [260, 260, 190].map(|most| 1 + below(most / part));

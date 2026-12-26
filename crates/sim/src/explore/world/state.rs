@@ -4,18 +4,25 @@
 //! areas. Regeneration from just the seed would silently change unseen land.
 use super::*;
 use crate::explore::{
-    MAX_TICKS_PER_ADVANCE, dungeon,
+    MAX_TICKS_PER_ADVANCE,
+    area::Misfit,
+    dungeon,
     dungeon::{EntryLaws, FloorLaws, Guard},
     ecs::reconstruction::Population,
+    house::SHIPPED,
     spatial::Plane,
     time::{self, ClockState},
 };
+
+use goccha_map::{Building, Reason};
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct WorldState {
     seed: u64,
     #[serde(with = "crate::explore::area::record")]
     area: Area,
+    /// Each building in the form of a map, with the place it stands at.
+    pub(super) buildings: Vec<(EntityId, String)>,
     tuning: SurfaceTuning,
     tick: u64,
     start_minute: i32,
@@ -49,6 +56,9 @@ impl World {
         WorldState {
             seed: self.seed,
             area: self.area.clone(),
+            buildings: (self.area.built())
+                .map(|(id, building)| (id, building.write().to_string()))
+                .collect(),
             tuning: self.tuning,
             tick: self.tick,
             start_minute: self.start_minute,
@@ -62,6 +72,22 @@ impl World {
 }
 
 impl WorldState {
+    /// Puts up the buildings the land had when it was saved. [`Misfit::Use`] also where one has a
+    /// part this build does not know.
+    pub(super) fn raise(&mut self) -> Result<(), Misfit> {
+        let read = |(id, text): &(EntityId, String)| {
+            let building = text.parse().map_err(|_| Misfit::Place)?;
+            let building = Building::read(building, &SHIPPED.known);
+            let building = building.map_err(|no| match no.reason {
+                Reason::UnknownPart => Misfit::Use,
+                _ => Misfit::Place,
+            });
+            Ok((*id, building?))
+        };
+        let all: Vec<_> = self.buildings.iter().map(read).collect::<Result<_, _>>()?;
+        self.area.raise(all)
+    }
+
     /// Dig the floors this surface had when it was saved, once, and compare
     /// them with the record. Without laws only a world without entrances has
     /// the same floors, namely none.

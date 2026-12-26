@@ -167,7 +167,7 @@ pub(super) fn defined(draw: &mut Draw) -> Option<(Content, Numbers)> {
         },
         "ram": ram,
     });
-    let content = CONTENT.with(&[Change::new(Kind::Enemy, Some(ID), "", record)]);
+    let content = OWN.with(&[Change::new(Kind::Enemy, Some(ID), "", record)]);
     Some((content.ok()?, numbers))
 }
 
@@ -373,7 +373,7 @@ fn fight(w: &mut World, n: Numbers, draw: &mut Draw, t: &mut Tally) {
                 x: my_now.x - its_now.x,
                 y: my_now.y - its_now.y,
             };
-            let lands = tell.covers(aim, offset) && sees(w);
+            let lands = tell.covers(aim, offset) && w.visible_id(foe, me).is_some();
             let along = |a: i64, b: i32| a * i64::from(b);
             let ahead = along(aim.x().into(), offset.x) + along(aim.y().into(), offset.y) > 0;
             assert!(
@@ -412,7 +412,7 @@ fn fight(w: &mut World, n: Numbers, draw: &mut Draw, t: &mut Tally) {
         // The traveller's follows the same rule with a shape of its own.
         let mine = w.individuals.fighter(me).unwrap();
         if swung && mine.phase == Phase::Strike && mine.start == w.tick {
-            let lands = within(my_now, its_now, hits_from) && sees(w);
+            let lands = within(my_now, its_now, hits_from) && w.visible_id(me, foe).is_some();
             let felt = cue(&events, 0, Cue::Hit);
             assert!(!felt || lands, "{n:?}: {my_now:?} {its_now:?}");
             assert_eq!(cue(&events, 0, Cue::Miss), !lands);

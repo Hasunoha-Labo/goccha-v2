@@ -46,11 +46,15 @@ impl Plan {
         }
     }
     /// A road goes on over the stones of a ford.
-    fn on_road(&self, c: Cell) -> bool {
+    pub(super) fn on_road(&self, c: Cell) -> bool {
         let tile = self.tile(c);
         tile.ground.is_road() || tile.feature == Some(Feature::Stones)
     }
     pub(super) fn routable(&self, c: Cell) -> bool {
+        self.passable(c) && self.clear(c)
+    }
+    /// Nothing stands in the way there.
+    fn clear(&self, c: Cell) -> bool {
         let tile = self.tile(c);
         tile.ground != Ground::Rock
             && !tile.feature.is_some_and(Feature::blocks_walking)
@@ -76,6 +80,7 @@ impl Plan {
         *self
             .roads
             .iter()
+            .filter(|&&c| self.vacant(c))
             .min_by_key(|&&c| c.distance_squared(to))
             .unwrap()
     }
@@ -247,6 +252,18 @@ impl Plan {
         }
         unreachable!("all lots have open frontage")
     }
+    /// Open grass, or the paving of a street, but not before a door.
+    fn takes_a_sign(&self, c: Cell) -> bool {
+        let door = |d| {
+            let role = self.sites.get(&offset(c, d, 1, 0));
+            matches!(role, Some(SiteRole::Building { .. }))
+        };
+        match self.tile(c).ground {
+            Ground::Grass => self.vacant(c),
+            Ground::Footway => !AXES.into_iter().any(door),
+            _ => false,
+        }
+    }
     pub(super) fn signposts(&mut self) -> Result<(), RegionError> {
         let near = i64::from(self.t.sight_radius).pow(2);
         let far = i64::from(self.t.planned_sight_radius).pow(2);
@@ -262,7 +279,7 @@ impl Plan {
                 .iter()
                 .filter(|&&d| {
                     let n = offset(c, d, 1, 0);
-                    self.inside(n, 0) && self.on_road(n)
+                    self.inside(n, 0) && self.on_road(n) && !self.widens(n)
                 })
                 .count();
             if branches < 3
@@ -282,7 +299,7 @@ impl Plan {
                     (near + 1..=far).contains(&c.distance_squared(at))
                         && self.inside(at, 0)
                         && !self.sites.contains_key(&at)
-                        && self.tile(at).ground == Ground::Grass
+                        && self.takes_a_sign(at)
                         && self.tile(at).feature.is_none()
                         && at.distance_squared(self.start) > near
                         && AXES.iter().all(|&d| {
@@ -292,14 +309,14 @@ impl Plan {
                                     let other = offset(n, dir, 1, 0);
                                     self.inside(other, 0)
                                         && other != at
-                                        && self.routable(other)
+                                        && self.clear(other)
                                         && self.tile(other).ground != Ground::Water
                                 })
                         })
                         && AXES.iter().any(|&d| {
                             let n = offset(at, d, 1, 0);
                             self.inside(n, 0)
-                                && self.routable(n)
+                                && self.clear(n)
                                 && self.tile(n).ground != Ground::Water
                         })
                 })

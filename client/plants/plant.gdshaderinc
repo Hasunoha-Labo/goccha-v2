@@ -9,6 +9,8 @@ uniform float even = 128.0;
 /// 0 holds a plant still, as land that is only remembered has to be.
 uniform float wind = 0.0;
 uniform vec2 toward = vec2(1.0, 0.0);
+/// The wind's own clock [s], driven by the view rather than real time.
+global uniform float wind_time;
 
 varying vec3 tone;
 
@@ -16,9 +18,9 @@ varying vec3 tone;
 /// bend, cross the land with the wind at 3.2 m/s and are now strong, now hardly there. v1 ba6af630
 /// environment_wind.gdshaderinc.
 float gust_at(vec2 place) {
-	float ahead = dot(place, toward) - TIME * 3.2;
+	float ahead = dot(place, toward) - wind_time * 3.2;
 	float across = dot(place, vec2(-toward.y, toward.x));
-	float front = sin(ahead * 0.31 + 1.7 * sin(across * 0.17 + TIME * 0.21));
+	float front = sin(ahead * 0.31 + 1.7 * sin(across * 0.17 + wind_time * 0.21));
 	float swell = sin(ahead * 0.12 + across * 0.07 + 0.8);
 	return smoothstep(0.2, 0.95, front * 0.65 + swell * 0.35 + 0.15);
 }
@@ -28,13 +30,13 @@ float gust_at(vec2 place) {
 /// the height of its waves, give.y how high it is above where the plant is held, give.z how far it wanders on water, give.w how far it rises.
 vec3 blown(vec3 at, vec4 give, mat4 model) {
 	vec2 place = (model * vec4(at, 1.0)).xz;
-	float wave = (sin(dot(place, vec2(1.2, 0.58)) - TIME * 2.15) + 0.35 * sin(dot(place, vec2(-0.72, 1.3)) - TIME * 3.1)) / 1.35;
+	float wave = (sin(dot(place, vec2(1.2, 0.58)) - wind_time * 2.15) + 0.35 * sin(dot(place, vec2(-0.72, 1.3)) - wind_time * 3.1)) / 1.35;
 	float gust = gust_at(place);
 	float shift = wind * give.x * (0.2 * wave + gust * (0.75 + 0.55 * wave));
 	vec3 moved = vec3(toward.x * shift, -min(0.5 * shift * shift / max(give.y, 0.03), 0.7 * give.y), toward.y * shift);
-	float east = 0.7 * sin(dot(place, vec2(1.9, -2.6)) + TIME * 0.83) + 0.3 * sin(dot(place, vec2(4.3, 1.7)) - TIME * 1.31);
-	float south = 0.7 * sin(dot(place, vec2(2.4, 1.6)) - TIME * 0.71) + 0.3 * sin(dot(place, vec2(-1.3, 4.7)) + TIME * 1.13);
-	float heave = 0.5 + 0.35 * sin(dot(place, vec2(3.1, 2.2)) - TIME * 1.57) + 0.15 * sin(dot(place, vec2(-5.1, 3.7)) + TIME * 2.3);
+	float east = 0.7 * sin(dot(place, vec2(1.9, -2.6)) + wind_time * 0.83) + 0.3 * sin(dot(place, vec2(4.3, 1.7)) - wind_time * 1.31);
+	float south = 0.7 * sin(dot(place, vec2(2.4, 1.6)) - wind_time * 0.71) + 0.3 * sin(dot(place, vec2(-1.3, 4.7)) + wind_time * 1.13);
+	float heave = 0.5 + 0.35 * sin(dot(place, vec2(3.1, 2.2)) - wind_time * 1.57) + 0.15 * sin(dot(place, vec2(-5.1, 3.7)) + wind_time * 2.3);
 	vec3 wandered = wind * vec3(give.z * (0.6 * east + 0.7 * toward.x * gust), give.w * heave, give.z * (0.6 * south + 0.7 * toward.y * gust));
 	return at + inverse(mat3(model)) * (moved + wandered);
 }

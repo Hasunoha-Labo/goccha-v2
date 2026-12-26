@@ -48,8 +48,8 @@ fn the_seed_settles_one_or_two_pieces_for_each_beetle() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("journey");
     approach(&mut w);
-    w.save_with(&path, definitions(&CONTENT)).unwrap();
-    let back = World::resume_with(&path, definitions(&CONTENT)).unwrap();
+    w.save_with(&path, definitions(&OWN)).unwrap();
+    let back = World::resume_with(&path, definitions(&OWN)).unwrap();
     assert_eq!(counts(&back), first);
     back.audit().unwrap();
     // A record of a beetle in an armor names other definitions, so it is not half read.
@@ -57,10 +57,10 @@ fn the_seed_settles_one_or_two_pieces_for_each_beetle() {
     assert!(matches!(refused, SaveError::IncompatibleDefinitions));
 
     // The ground of one seed, so only the draw differs.
-    let ground = arena_of(&CONTENT, |_| GRASS).area.clone();
+    let ground = arena_of(&OWN, |_| GRASS).area.clone();
     let drawn = |seed| {
         let w = World::from_definitions(ground.clone(), seed, "", &[]).unwrap();
-        counts(&w.with_encounter(RULES, &CONTENT).unwrap())[0]
+        counts(&w.with_encounter(RULES, &OWN).unwrap())[0]
     };
     let all: Vec<_> = (0..200).map(drawn).collect();
     let two = all.iter().filter(|&&n| n == 2).count();
@@ -76,7 +76,7 @@ fn nothing_tells_the_count_before_the_fall() {
             "/remains",
             json!({"item": SCRAP, "least_count": count, "most_count": count}),
         )];
-        let content = shipped::edited(&CONTENT, Kind::Enemy, Some("iron_beetle"), own);
+        let content = shipped::edited(&OWN, Kind::Enemy, Some("iron_beetle"), own);
         let mut w = arena_of(&content, |_| GRASS);
         let body = w.individuals.creatures()[0];
         let at = w.observe().player.position;
@@ -157,7 +157,8 @@ fn a_beaten_beetle_is_searched_for_its_pieces() {
         (item.name.as_str(), item.appearance.as_str(), item.count),
         ("キチンの素材片", SCRAP, expected)
     );
-    assert_eq!((item.weight_g, item.identified), (180 * expected, true));
+    let scrap_g = shipped::def_item_weight(&OWN, "chitin_scrap");
+    assert_eq!((item.weight_g, item.identified), (scrap_g * expected, true));
     assert_eq!(
         (item.description.as_str(), item.width, item.height),
         ("素材", 1, 1)

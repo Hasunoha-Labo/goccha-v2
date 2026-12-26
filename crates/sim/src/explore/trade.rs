@@ -7,10 +7,12 @@
 //! it is at that moment.
 use super::identity::PersistentId;
 use super::protocol::target_cell;
-use super::{CarriedItem, ObservedId, PickupRefusal, UNITS_PER_TILE};
+use super::{CarriedItem, ObservedId, PickupRefusal, Pos, TICKS_PER_SECOND, UNITS_PER_TILE};
+use goccha_deeds::Ties;
 use goccha_definitions::content::Rules;
 use goccha_items::Item;
-use std::{collections::BTreeMap, sync::Arc};
+use goccha_residents::{Daily, Phase, Round, Routine, Stop};
+use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc};
 
 pub(super) mod caravan;
 use caravan::{Caravan, Range};
@@ -21,6 +23,10 @@ use worth::{WHOLE, Worth, Worths, worths};
 
 /// v1 traded with a neighbour, diagonals included, which are 1.41 tiles away.
 pub const TRADE_REACH: i32 = UNITS_PER_TILE * 3 / 2;
+
+/// How long in a row a shop's duty stays vacant before another person takes it over (#124): in
+/// time of play, for the traveller waits it out.
+pub(super) const VACANCY_TICKS: u64 = 30 * 60 * TICKS_PER_SECOND;
 
 /// The money one person has. Somebody with none left has an empty purse; whoever never deals in
 /// money has no purse at all.
@@ -33,13 +39,80 @@ impl Purse {
     pub(super) const LIMIT: u64 = (1 << 53) - 1;
 }
 
-/// Somebody who trades, by prices that hold for the whole journey.
+/// Where a shop is kept and what daily hours it opens by, so any successor keeps the same hours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Shift {
+    pub place: Pos,
+    pub stay_ticks: u64,
+    pub departure_tick: u64,
+    pub day_ticks: NonZeroU64,
+    pub retry_ticks: u64,
+}
+
+impl Shift {
+    pub(super) fn from_routine(routine: &Routine) -> Option<Self> {
+        let r = routine.round.as_ref()?;
+        let (
+            &Stop {
+                place: (x, y),
+                stay_ticks,
+            },
+            daily,
+        ) = (r.stops.first()?, r.daily?);
+        Some(Self {
+            place: Pos { x, y },
+            stay_ticks,
+            departure_tick: daily.departure_tick,
+            day_ticks: daily.day_ticks,
+            retry_ticks: r.retry_ticks,
+        })
+    }
+
+    pub(super) fn round_for(self, end: (i32, i32), tick: u64) -> Round {
+        let day = self.day_ticks.get();
+        let last = (tick >= self.departure_tick).then(|| tick - (tick - self.departure_tick) % day);
+        let open = last.is_some_and(|l| tick < l.saturating_add(self.stay_ticks));
+        let next = last.map_or(self.departure_tick, |l| l.saturating_add(day));
+        Round {
+            stops: vec![Stop {
+                place: (self.place.x, self.place.y),
+                stay_ticks: self.stay_ticks,
+            }],
+            end,
+            daily: Some(Daily {
+                departure_tick: next,
+                day_ticks: self.day_ticks,
+            }),
+            retry_ticks: self.retry_ticks,
+            at: usize::from(!open),
+            arrived_at: open.then_some(last).flatten(),
+            phase: Phase::Standing,
+        }
+    }
+
+    pub(super) fn valid(self, surface: &super::Area) -> bool {
+        let day = self.day_ticks.get();
+        surface.contains(self.place.cell())
+            && self.departure_tick > 0
+            && (1..day).contains(&self.stay_ticks)
+            && (1..day).contains(&self.retry_ticks)
+    }
+}
+
+/// A shop, with prices that hold for the whole journey. It has a purse and a stock and no body,
+/// like [`TradingHouse`]: whoever holds its duty ([`KeepsShop`]) trades for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Shop {
     pub prices: Arc<Prices>,
-    /// What it opened with, for as long as it trades.
     pub range: Range,
+    pub shift: Option<Shift>,
+    pub ties: Ties,
+    pub vacant_since: Option<u64>,
 }
+
+/// Holds the duty of this shop. At most one person per shop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct KeepsShop(pub PersistentId);
 
 /// The house in another town that the caravan comes from. It has a purse and a stock like a shop
 /// and no body: nobody can meet it or see what it has. No more than one, and only where there is
@@ -47,11 +120,11 @@ pub(super) struct Shop {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct TradingHouse(pub Arc<Caravan>);
 
-/// For sale at this shopkeeper's, or held by the trading house: it lies nowhere and is in nobody's
+/// For sale at this shop, or held by the trading house: it lies nowhere and is in nobody's
 /// bag, so no bag's limits hold for a shop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct StockedBy {
-    pub keeper: PersistentId,
+    pub shop: PersistentId,
     /// The tick it came there.
     pub since: u64,
 }

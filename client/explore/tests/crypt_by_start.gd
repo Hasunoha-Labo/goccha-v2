@@ -3,16 +3,16 @@ extends RefCounted
 ## All places are in tiles and hold for the region of WorldPort.SEED alone; crypt_tests.rs and
 ## explore_stairs_test.gd find their way through it by sight.
 
-## On the first floor: where the creature that waits there comes into view and has not noticed yet.
-const MEET := Vector2(28.5, 23.5)
-## From where one arrives to the room of the bats on that floor.
-const BATS: Array[Vector2] = [Vector2(13.5, 23.5), Vector2(13.5, 12.5), Vector2(18.5, 12.5), Vector2(21.5, 12.5)]
-## Floor by floor from where one arrives: to the stairs down, and on the last to before its chest.
+## From where one arrives on the second floor to the room of the bats.
+const BATS: Array[Vector2] = [Vector2(18.5, 19.5), Vector2(18.5, 27.5), Vector2(16.5, 27.5)]
+## Floor by floor from where one arrives: to the stairs down, and on the last to the tomb chamber.
 const DOWN: Array[Array] = [
-	[Vector2(13.5, 23.5), Vector2(13.5, 18.0), Vector2(6.5, 18.0), Vector2(6.5, 20.5)],
-	[Vector2(27.5, 20.5), Vector2(27.5, 11.5), Vector2(35.5, 11.5), Vector2(35.5, 9.5)],
-	[Vector2(25.5, 9.5), Vector2(25.5, 19.5), Vector2(22.5, 22.5), Vector2(20.5, 24.5), Vector2(12.5, 24.5), Vector2(12.5, 22.5), Vector2(17.5, 20.5), Vector2(18.5, 19.5)],
+	[Vector2(17.5, 29.5), Vector2(18.5, 21.5), Vector2(18.5, 15.5), Vector2(16.5, 14.5), Vector2(16.5, 8.5), Vector2(18.5, 8.5), Vector2(18.5, 10.5)],
+	[Vector2(18.5, 19.5), Vector2(26.5, 19.5), Vector2(26.5, 26.5), Vector2(26.5, 34.5), Vector2(19.5, 34.5)],
+	[Vector2(19.5, 26.5), Vector2(13.5, 24.5), Vector2(13.5, 14.5)],
 ]
+## From `DOWN[1].slice(0, 4)` on the middle floor to the room with the wooden chest.
+const TO_THE_CHEST: Array[Vector2] = [Vector2(24.5, 34.5), Vector2(24.5, 36.5), Vector2(25.5, 36.5)]
 
 
 ## Has the world itself walk each leg of `way`: "" or the leg it refused.

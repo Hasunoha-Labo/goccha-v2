@@ -50,11 +50,21 @@ static func paints(mesh: Mesh, drawn: MeshInstance3D = null) -> String:
 	for surface in mesh.get_surface_count():
 		var paint := drawn.get_active_material(surface) if drawn != null else mesh.surface_get_material(surface)
 		if paint is StandardMaterial3D:
-			told.append("%s,%.2f,%.2f,%d,%s" % [paint.albedo_color.to_html(), paint.metallic, paint.roughness, paint.specular_mode,
-					"%s*%.2f" % [paint.emission.to_html(), paint.emission_energy_multiplier] if paint.emission_enabled else "-"])
+			told.append("%s,%.2f,%.2f,%d,%s" % [_colours(paint.albedo_color, paint.albedo_texture), paint.metallic, paint.roughness, paint.specular_mode,
+					"%s*%.2f" % [_colours(paint.emission, paint.emission_texture), paint.emission_energy_multiplier] if paint.emission_enabled else "-"])
 		else:
 			told.append("none" if paint == null else paint.get_class())
 	return " ".join(told)
+
+
+## A colour and those of the picture over it: each row of a palette (worn_paint.gd), of another picture what tells it.
+static func _colours(colour: Color, picture: Texture2D) -> String:
+	if picture == null:
+		return colour.to_html()
+	var image := picture.get_image()
+	if image.get_width() > 1:
+		return "%s@%x" % [colour.to_html(), hash(image.get_data())]
+	return "+".join(range(image.get_height()).map(func(row: int) -> String: return image.get_pixel(0, row).to_html()))
 
 
 ## Where two screens differ, a place only one of them has included.

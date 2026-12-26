@@ -5,6 +5,8 @@ extends "res://explore/tests/explore_stairs_test.gd"
 ## drawn with. That never draws the preview, which on a real renderer leaks its pictures.
 
 const PrepareCave := preload("res://explore/cave/prepare.gd")
+const JourneyStart := preload("res://explore/tests/journey_start.gd")
+const WorldPort := preload("res://explore/world_port.gd")
 
 
 func _journey() -> String:
@@ -19,12 +21,14 @@ func _journey() -> String:
 	if draw and "--warm" in OS.get_cmdline_user_args():
 		await RenderingServer.frame_post_draw
 		await process_frame
+		var with_caves := "--caves" in OS.get_cmdline_user_args()
 		var at := Time.get_ticks_usec()
-		await PrepareCave.once(drive.view)
-		print("prepare_ms=", (Time.get_ticks_usec() - at) / 1000.0)
+		await PrepareCave.once(drive.view, with_caves)
+		print("prepare_ms=", (Time.get_ticks_usec() - at) / 1000.0, " caves=", with_caves)
 	var view := drive.view
 	var port: RefCounted = view.port
 	var known: Dictionary = port.known_land()
+	var known_houses: Array = port._world.buildings(0)
 	var above := _shaders(root)
 	for visit in [1, 2]:
 		for down in [true, false]:
@@ -52,12 +56,16 @@ func _journey() -> String:
 				for cell: Vector2i in known:
 					if not view.land.has_seen(cell):
 						return "lost sight of %s" % cell
-					if known[cell].feature not in ["", "tree"]:
+					# Trees are drawn by TerrainView and houses by HouseView, not LandView.
+					if known[cell].feature not in ["", "tree", "house"]:
 						features += 1
 						if view.land._entries.get(cell) != known[cell]:
 							return "lost a surface feature at %s" % cell
 				if features == 0 or features != view.land._entries.size() or not view.land._seen.is_empty():
 					return "unexpected surface snapshot after returning"
+				for row: Dictionary in known_houses:
+					if not view.houses._houses.has(row.at) and not view.houses._waiting.has(row.at):
+						return "lost a surface house at %s" % row.at
 				# Water in sight runs, and what is only remembered stands still.
 				var flowing: Dictionary = view.terrain._water._in_sight
 				for cell: Vector2i in known:
@@ -92,9 +100,23 @@ static func _shaders(from: Node) -> Dictionary[String, bool]:
 	return files
 
 
-## Everything below that was not already drawn `above`.
+## Everything below that was not already drawn `above`, plus both states of start_file's
+## cave_spacing_m (null vs allowed spacings) and the cave preparation shaders.
 func _all_prepared(above: Dictionary[String, bool]) -> String:
-	var preview := PrepareCave.new()
+	var prev_start := WorldPort.start_file
+	var tmp := DirAccess.create_temp("floor_cost_caves")
+	JourneyStart.at(tmp, 12, 0, 0)
+	if WorldPort.has_caves():
+		WorldPort.start_file = prev_start
+		return "WorldPort.has_caves() was true for cave_spacing_m: null"
+	for spacing: int in [40, 78, 1000]:
+		JourneyStart.at(tmp, 12, 0, spacing)
+		if not WorldPort.has_caves():
+			WorldPort.start_file = prev_start
+			return "WorldPort.has_caves() was false for cave_spacing_m: %d" % spacing
+	WorldPort.start_file = prev_start
+
+	var preview := PrepareCave.new(false)
 	root.add_child(preview)
 	var prepared := _shaders(preview)
 	preview.free()
@@ -103,7 +125,20 @@ func _all_prepared(above: Dictionary[String, bool]) -> String:
 	if fresh.is_empty():
 		return "no shader is first drawn below"
 	var missing := fresh.filter(func(file: String) -> bool: return not prepared.has(file))
-	return "" if missing.is_empty() else "drawn below, and not beforehand: %s" % [missing]
+	if not missing.is_empty():
+		return "drawn below, and not beforehand: %s" % [missing]
+
+	var cave_preview := PrepareCave.new(true)
+	root.add_child(cave_preview)
+	var cave_prepared := _shaders(cave_preview)
+	cave_preview.free()
+	for req: String in fresh + [
+		"res://explore/cave/daylight_shaft.gdshader",
+		"res://explore/cave/cave_crossfade.gdshader",
+	]:
+		if not cave_prepared.has(req):
+			return "cave PrepareCave(true) missing shader: %s" % req
+	return ""
 
 
 func _summary(ran: int) -> String:

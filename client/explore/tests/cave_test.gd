@@ -592,22 +592,30 @@ static func _parts(body: Node3D) -> Array:
 	return body.find_children("*", "MeshInstance3D", true, false)
 
 
-## Rock in an abandoned mine, plain masonry in a watchtower, masonry weathered in its own way in
-## a crypt and in ruins, as the world names the place. A kind of place nobody dressed is a hole in rock.
+## Every defined place gets the wall picture, stonework and tints from its definition,
+## and an undefined place is refused rather than silently taking another place's colours.
 func _each_place_has_its_walls() -> String:
-	var wanted := {"abandoned_mine": "v1/terrain/tile_bedrock", "watchtower": "v2/terrain/tile_old_tower_masonry",
-		"crypt": "v2/terrain/tile_old_crypt_masonry", "ruins": "v2/terrain/tile_old_ruins_masonry", "cellar": "v1/terrain/tile_bedrock",
-		"rock_cave": "v1/terrain/tile_bedrock"}
-	for place: String in wanted:
+	var places := CaveLook.places()
+	if places.is_empty():
+		return "no places defined"
+	for place: String in places:
+		var defined: Dictionary = places[place]
 		await _open(Below.hall(place))
 		var solid: ShaderMaterial = drive.view.terrain.cave.walls._materials.Walls
 		var side: Texture2D = solid.get_shader_parameter("side_picture")
-		if side.resource_path != "res://assets/%s.png" % wanted[place]:
-			return "\"%s\" is walled with %s" % [place, side.resource_path]
-		if solid.get_shader_parameter("rock") != wanted[place].ends_with("bedrock"):
+		var expected_side := CaveLook.PICTURES % [defined.face.folder, defined.face.picture]
+		if side.resource_path != expected_side:
+			return "\"%s\" is walled with %s, expected %s" % [place, side.resource_path, expected_side]
+		if solid.get_shader_parameter("rock") != (defined.stone != CaveLook.BUILT):
 			return "\"%s\" has the other shape" % place
-		if solid.get_shader_parameter("picked") != (place == "abandoned_mine"):
+		if solid.get_shader_parameter("picked") != (defined.stone == CaveLook.CUT):
 			return "\"%s\" tells wrongly whether people dug it" % place
+		if solid.get_shader_parameter("side_tint") != defined.side_tint \
+				or solid.get_shader_parameter("top_tint") != defined.top_tint \
+				or solid.get_shader_parameter("grey") != defined.grey:
+			return "\"%s\" tints or grey do not match definition" % place
+	if not CaveLook.look_for("cellar").is_empty():
+		return "undefined place 'cellar' fell back instead of being refused"
 	return ""
 
 

@@ -12,6 +12,8 @@ mod landscape;
 use landscape::{Channel, Growth};
 mod roads;
 mod settlements;
+mod town;
+use town::{Plot, Use};
 
 const AXES: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 
@@ -46,6 +48,11 @@ struct Plan {
     axis: (i32, i32),
     channel: Option<Channel>,
     growth: Growth,
+    /// What the settlements use every cell for.
+    uses: Vec<Use>,
+    plots: Vec<Plot>,
+    /// Each by the cell its door is in.
+    buildings: Vec<(Cell, goccha_map::Building)>,
 }
 
 pub(super) fn generate(input: &RegionInput, seed: u64) -> Result<Area, RegionError> {
@@ -127,6 +134,9 @@ fn candidate(input: &RegionInput, seed: u64) -> Result<Area, RegionError> {
             .map_or(AXES[(mix(seed) % 4) as usize], |river| river.axis(seed)),
         channel: None,
         growth: Growth::new(seed, side),
+        uses: vec![Use::Open; (side * side) as usize],
+        plots: Vec::new(),
+        buildings: Vec::new(),
     };
     let districts = p.districts();
     let [ridge, forest, fields, old] = districts;
@@ -147,7 +157,7 @@ fn candidate(input: &RegionInput, seed: u64) -> Result<Area, RegionError> {
     let ore = input.resources.contains(&Resource::Ore);
     let farm = input.resources.contains(&Resource::Farmland);
 
-    p.outskirts(input);
+    p.outskirts(input)?;
     let mut jobs = Vec::new();
     if ore {
         jobs.push((ridge, Livelihood::Mining));
@@ -171,10 +181,6 @@ fn candidate(input: &RegionInput, seed: u64) -> Result<Area, RegionError> {
         }
     }
     jobs.sort_by_key(|&(c, _)| mix(seed ^ p.index(c) as u64));
-    // Reserve every village square before selecting any neighbouring lots.
-    for &(c, _) in &jobs {
-        p.paint(c, Ground::Stone, None);
-    }
     for (i, &(c, job)) in jobs.iter().enumerate() {
         p.hamlet(c, job, i as u8)?;
     }
@@ -182,7 +188,10 @@ fn candidate(input: &RegionInput, seed: u64) -> Result<Area, RegionError> {
         p.connect(p.edge(edge), Ground::Road);
     }
     if let Some(c) = bank {
-        p.connect(offset(c, p.axis, T::BANK_GAP * 2, 0), Ground::Road);
+        let along = offset(c, p.axis, T::BANK_GAP * 2, 0);
+        if p.routable(along) {
+            p.connect(along, Ground::Road);
+        }
     }
     if ore {
         p.mine(ridge)?;
@@ -238,6 +247,7 @@ impl Plan {
         self.inside(c, 1)
             && self.tile(c).ground == Ground::Grass
             && self.tile(c).feature.is_none()
+            && self.vacant(c)
             && !self.sites.contains_key(&c)
     }
     fn site(&mut self, c: Cell, role: SiteRole, feature: Option<Feature>) {
@@ -259,12 +269,16 @@ impl Plan {
         self.site(c, SiteRole::Entrance(kind), Some(Feature::Entrance));
     }
     fn finish(self) -> Result<Area, RegionError> {
+        let id = |c| EntityId(self.index(c) as u32 + 1);
+        let raised: Vec<_> = (self.buildings.iter())
+            .map(|(door, building)| (id(*door), building.clone()))
+            .collect();
         let mut places = Vec::new();
         let mut roles = BTreeMap::new();
         for (&c, &role) in &self.sites {
             // Identity depends only on the visible cell, never on insertion
             // order or how many other sites exist behind the fog.
-            let id = EntityId(self.index(c) as u32 + 1);
+            let id = id(c);
             let kind = match self.tile(c).feature {
                 Some(Feature::Entrance) => EntityKind::DungeonEntrance,
                 Some(Feature::Landmark) => EntityKind::Landmark,
@@ -287,6 +301,7 @@ impl Plan {
         )
         .map_err(RegionError::Area)?
         .with_roles(roles);
+        area.raise(raised).map_err(|_| RegionError::Layout)?;
         // Prefer the outbound road in a tie. Only inspect the immediate
         // approaches, so unseen obstacles cannot turn the character.
         area.facing = AXES

@@ -73,7 +73,7 @@ fn the_ground_shows_what_is_within_reach_as_the_bag_will() {
 #[test]
 fn the_ground_and_the_question_tell_of_an_unknown_piece_only_its_weight() {
     let scene = |material: &str, wear: u32| {
-        let (mut w, other) = beside_another_appraiser(&cached(&CONTENT, material));
+        let (mut w, other) = beside_another_appraiser(&cached(&OWN, material));
         let sword = find(&w, "未鑑定の剣");
         let target = individual(&w, sword);
         w.individuals.wear_item(target, wear);
@@ -88,7 +88,15 @@ fn the_ground_and_the_question_tell_of_an_unknown_piece_only_its_weight() {
         scene("mithril", 0),
     ];
     let [iron, gold, mithril] = [scenes[0].3, scenes[1].3, scenes[3].3];
-    assert_eq!((iron, gold, mithril), (3600, 6120, 2160));
+    assert_eq!(
+        (iron, gold, mithril),
+        (
+            def_gear_weight(&OWN, "sword", "iron"),
+            def_gear_weight(&OWN, "sword", "gold"),
+            def_gear_weight(&OWN, "sword", "mithril"),
+        )
+    );
+    assert!(mithril < iron && iron < gold);
     let mut told = Vec::new();
     for max in [mithril - 1, mithril, iron - 1, iron, gold - 1, gold] {
         let mut shown = Vec::new();

@@ -61,6 +61,11 @@ func _untouched() -> String:
 					return "%s reads plants past plants.gd" % folder.path_join(file)
 	if looked < 50:
 		return "only %d of the game's scripts were found" % looked
+	Plants.set_wind_time(1.25)
+	Plants.set_wind_time(Plants.WIND_ROUND)
+	if not is_zero_approx(Plants.wind_time):
+		return "wind_time did not wrap to 0 at WIND_ROUND: %s" % Plants.wind_time
+	Plants.set_wind_time(0.0)
 	return "" if Plants.loaded() == 0 else "plants are read before anyone asks"
 
 
@@ -383,6 +388,12 @@ func _notices_a_difference() -> String:
 ## no finish takes a place in the renderer's table for each batch, and one that is still differs in the wind alone.
 func _shared() -> String:
 	var finishes := {}
+	if ProjectSettings.get_setting("shader_globals/wind_time").value != 0.0:
+		return "the wind clock does not start at 0"
+	var wind_code := FileAccess.get_file_as_string("res://plants/plant.gdshaderinc")
+	var real_time := RegEx.create_from_string("\\bTIME\\b")
+	if "global uniform float wind_time;" not in wind_code or real_time.search(wind_code) != null:
+		return "plant.gdshaderinc still depends on real TIME"
 	if _own().any(func(file: Dictionary) -> bool: return file.id not in Plants.ids()):
 		return "the test's own pieces are not in the list"
 	for id: String in Plants.ids():
@@ -422,8 +433,9 @@ func _game_said() -> String:
 		return "walls below ground are %s and %s high, the list says %s" % [CaveLook.HEIGHT, CaveLook.HEIGHT * CaveLook.LOW, said.wall]
 	if not is_equal_approx(said.wall.coping, CaveLook.LEVELS[3]):
 		return "the coping begins at %s, the list says %s" % [CaveLook.LEVELS[3], said.wall.coping]
+	var places := CaveLook.places()
 	for on: String in said.on.wall:
-		if on != "house" and (not CaveLook.PLACES.has(on) or CaveLook.PLACES[on].stone != CaveLook.BUILT):
+		if on != "house" and (not places.has(on) or places[on].stone != CaveLook.BUILT):
 			return "plants may climb %s, which has no masonry in the game" % on
 	for on: String in said.on.ground:
 		if on not in Menu.GROUNDS:

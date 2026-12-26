@@ -19,12 +19,12 @@ use goccha_items::{Bag, Item, Slot};
 pub(super) const NEAR: i32 = 700;
 
 pub(super) fn gear(id: &str, material: &str) -> Item {
-    let catalog = crate::explore::catalog(&CONTENT);
+    let catalog = crate::explore::catalog(&OWN);
     catalog.equipment(id, material).unwrap()
 }
 
 pub(super) fn supply(id: &str) -> Item {
-    let catalog = crate::explore::catalog(&CONTENT);
+    let catalog = crate::explore::catalog(&OWN);
     catalog.supply(id).unwrap().with_label(true)
 }
 
@@ -197,6 +197,7 @@ fn armor_worn_off_a_creature_beaten_in_ordinary_combat_serves_in_the_next_fight(
         let gate = gate(&w);
         walk(&mut w, gate);
         w.apply(Command::UseStairs).unwrap();
+        w.met_below();
         approach(&mut w);
         for _ in 0..48 {
             tick(&mut w);
@@ -301,6 +302,15 @@ fn refused_pickup(w: &mut World, id: ObservedId) {
 #[test]
 fn take_all_leaves_what_does_not_fit_by_cells_or_by_weight() {
     let free = 1_000_000;
+    let salve_g = shipped::def_item_weight(&OWN, "salve");
+    let whetstone_g = shipped::def_item_weight(&OWN, "whetstone");
+    let sword_g = shipped::def_gear_weight(&OWN, "sword", "iron");
+    let armor_g = shipped::def_gear_weight(&OWN, "scale_armor", "iron");
+    // Room for both salves and the whetstone, but neither gear piece.
+    let small_only = salve_g * 2 + whetstone_g + sword_g.min(armor_g) - 1;
+    // Room for one salve and the whetstone, not two salves.
+    let one_salve = salve_g + whetstone_g;
+    assert!(one_salve < salve_g * 2 && one_salve < sword_g.min(armor_g));
     for (cells, weight, taken, left, again) in [
         (
             32,
@@ -316,14 +326,14 @@ fn take_all_leaves_what_does_not_fit_by_cells_or_by_weight() {
         ),
         (
             32,
-            4050,
+            small_only,
             vec![("salve", 2), ("whetstone", 1)],
             vec![("sword", 1), ("scale_armor", 1)],
             TooHeavy,
         ),
         (
             32,
-            500,
+            one_salve,
             vec![("salve", 1), ("whetstone", 1)],
             vec![("salve", 1), ("sword", 1), ("scale_armor", 1)],
             TooHeavy,
@@ -406,7 +416,9 @@ fn a_body_says_beforehand_why_none_of_it_fits() {
     let pair = [(0, 0), (1, 0)];
     let block = [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)];
     let column = [(0, 0), (0, 1), (0, 2)];
-    let heavy = 1_000;
+    let sword_g = shipped::def_gear_weight(&OWN, "sword", "iron");
+    let armor_g = shipped::def_gear_weight(&OWN, "scale_armor", "iron");
+    let heavy = sword_g.min(armor_g) - 1;
     for (free, spare, expected) in [
         (&pair[..], 100_000, Some(NoSpace)),
         (&pair[..], heavy, Some(NoSpace)),
@@ -416,9 +428,9 @@ fn a_body_says_beforehand_why_none_of_it_fits() {
         // Either shape fits, then only the sword's.
         (&block, heavy, Some(TooHeavy)),
         (&column, heavy, Some(TooHeavy)),
-        (&block, 6_200, None),
-        (&column, 3_600, None),
-        (&column, 3_599, Some(TooHeavy)),
+        (&block, armor_g, None),
+        (&column, sword_g, None),
+        (&column, sword_g - 1, Some(TooHeavy)),
     ] {
         let (mut w, source) = crowded("iron", free, spare);
         let before = w.clone();
@@ -440,8 +452,13 @@ fn the_answer_beforehand_weighs_an_unknown_material_as_the_taking_does() {
     let iron = weight("iron");
     assert_eq!(
         (iron, weight("gold"), weight("mithril")),
-        (3600, 6120, 2160)
+        (
+            shipped::def_gear_weight(&OWN, "sword", "iron"),
+            shipped::def_gear_weight(&OWN, "sword", "gold"),
+            shipped::def_gear_weight(&OWN, "sword", "mithril"),
+        )
     );
+    assert!(weight("mithril") < iron && iron < weight("gold"));
     for material in circulating() {
         let real = weight(&material);
         for spare in [iron - 1, iron, real - 1, real] {
@@ -462,7 +479,21 @@ fn the_answer_beforehand_weighs_an_unknown_material_as_the_taking_does() {
 /// stays within the limit, the sword known or not.
 #[test]
 fn a_light_kit_shows_room_for_the_armor_before_its_sword_is_known() {
-    let light = cached(&CLAD, "mithril");
+    let base_light = cached(&CLAD, "mithril");
+    let kit_g = shipped::def_departure_weight(&base_light, None);
+    let armor_g = shipped::def_gear_weight(&base_light, "scale_armor", "iron");
+    let scroll_g = shipped::def_item_weight(&base_light, "scroll_identify");
+    let iron_sword_g = shipped::def_gear_weight(&base_light, "sword", "iron");
+    let mithril_sword_g = shipped::def_gear_weight(&base_light, "sword", "mithril");
+    // Leave room for the armor with the light mithril sword, not with a heavier iron one.
+    let margin = (iron_sword_g - mithril_sword_g) / 2;
+    let max_g = kit_g + armor_g + margin;
+    let light = shipped::edited(
+        &base_light,
+        Kind::Abilities,
+        None,
+        [("/effects/ordinary_load_g", max_g)],
+    );
     let definitions = Definitions {
         content: Some(&light),
         appraisal: Some(APPRAISAL),
@@ -474,6 +505,9 @@ fn a_light_kit_shows_room_for_the_armor_before_its_sword_is_known() {
     let path = dir.path().join("journey");
     let mut w = expedition_of(&light);
     for item in w.objects().items {
+        if item.name == "石材" {
+            continue;
+        }
         if w.query(Query::PickUp(item.observed_id)).is_err() {
             walk(&mut w, item.position);
         }
@@ -495,21 +529,24 @@ fn a_light_kit_shows_room_for_the_armor_before_its_sword_is_known() {
         let tier = w.vitals().unwrap().burden_tier;
         (bag.weight_g, bag.max_weight_g, tier)
     };
-    assert_eq!(load(&w), (22_560, 29_000, BurdenTier::Normal));
+    assert_eq!(load(&w), (kit_g, max_g, BurdenTier::Normal));
     assert_eq!(blocked(&w, source), None);
     let armor = row(&w, source, "scale_armor");
     loot(&mut w, source, armor, Take);
-    assert_eq!(load(&w), (28_760, 29_000, BurdenTier::Overburdened));
+    assert_eq!(load(&w), (kit_g + armor_g, max_g, BurdenTier::Overburdened));
     w.save_with(&path, definitions).unwrap();
     let mut back = World::resume_with(&path, definitions).unwrap();
     for w in [&mut w, &mut back] {
-        assert_eq!(load(w), (28_760, 29_000, BurdenTier::Overburdened));
+        assert_eq!(load(w), (kit_g + armor_g, max_g, BurdenTier::Overburdened));
         let bag = w.objects().bag.items;
         let sword = bag.iter().find(|i| i.name == "未鑑定の剣").unwrap();
         w.bag_action(BagAction::IdentifyScroll(sword.observed_id))
             .unwrap();
-        // Only the 100 g of the scroll is gone.
-        assert_eq!(load(w), (28_660, 29_000, BurdenTier::Overburdened));
+        // Only the scroll's weight is gone.
+        assert_eq!(
+            load(w),
+            (kit_g + armor_g - scroll_g, max_g, BurdenTier::Overburdened)
+        );
     }
     assert_eq!(back.objects(), w.objects());
 }
@@ -532,9 +569,13 @@ fn take_equip_is_all_or_nothing_and_needs_room_only_for_what_it_replaces() {
     assert_eq!((&*worn.weapon, &*worn.armor), ("sword", "scale_armor"));
     let spear = row(&w, other, "spear");
     denied(&mut w, other, LootAction::Row(spear, TakeEquip), NoSpace);
-    limit(&mut w, 4, 6200 + 3600 + 150 + 4199);
+    let armor_g = shipped::def_gear_weight(&OWN, "scale_armor", "iron");
+    let sword_g = shipped::def_gear_weight(&OWN, "sword", "iron");
+    let stone_g = shipped::def_item_weight(&OWN, "whetstone");
+    let spear_g = shipped::def_gear_weight(&OWN, "spear", "iron");
+    limit(&mut w, 4, armor_g + sword_g + stone_g + spear_g - 1);
     denied(&mut w, other, LootAction::Row(spear, TakeEquip), TooHeavy);
-    limit(&mut w, 4, 6200 + 3600 + 150 + 4200);
+    limit(&mut w, 4, armor_g + sword_g + stone_g + spear_g);
     loot(&mut w, other, spear, TakeEquip);
     assert_eq!(w.combatants()[0].weapon, "spear");
     assert_eq!(
@@ -734,7 +775,12 @@ fn rows_tell_nothing_of_an_unknown_material_but_its_weight() {
     let rows = shown.items;
     let sword = rows.iter().find(|r| r.item.slot == "hand").unwrap();
     assert_eq!(sword.item.name, "未鑑定の剣");
-    assert_eq!((sword.item.weight_g, sword.item.identified), (3600, false));
+    let iron_sword_g = shipped::def_gear_weight(&OWN, "sword", "iron");
+    let gold_sword_g = shipped::def_gear_weight(&OWN, "sword", "gold");
+    assert_eq!(
+        (sword.item.weight_g, sword.item.identified),
+        (iron_sword_g, false)
+    );
     assert_eq!(
         (sword.item.x, sword.item.y, sword.item.equipped),
         (-1, -1, false)
@@ -743,10 +789,10 @@ fn rows_tell_nothing_of_an_unknown_material_but_its_weight() {
     let salve = rows.iter().find(|r| r.item.slot.is_empty()).unwrap();
     assert_eq!(salve.actions, [Take, TakeUse]);
     let id = sword.item.observed_id;
-    limit(&mut dense, 32, 3600);
+    limit(&mut dense, 32, iron_sword_g);
     denied(&mut dense, b, LootAction::Row(id, Take), TooHeavy);
     denied(&mut dense, b, LootAction::Row(id, TakeEquip), TooHeavy);
-    limit(&mut dense, 32, 6120);
+    limit(&mut dense, 32, gold_sword_g);
     loot(&mut dense, b, id, Take);
 }
 
@@ -773,6 +819,7 @@ fn what_is_left_survives_the_stairs_and_the_disk() {
     let gate = gate(&w);
     walk(&mut w, gate);
     w.apply(Command::UseStairs).unwrap();
+    w.met_below();
     approach(&mut w);
     let source = enemy(&w);
     let body = w.attack_plan(source).unwrap();
@@ -941,9 +988,7 @@ fn a_body_names_supplies_as_the_bag_does_and_hides_what_is_unlabelled() {
     let mut w = clad_arena(|_| GRASS);
     let body = w.individuals.creatures()[0];
     outfit(&mut w, body, "iron");
-    let unlabelled = crate::explore::catalog(&CONTENT)
-        .supply("whetstone")
-        .unwrap();
+    let unlabelled = crate::explore::catalog(&OWN).supply("whetstone").unwrap();
     stock(&mut w, body, unlabelled, cell(3));
     let at = offset(here(&w), 0, -NEAR);
     place(&mut w, body, at, (0, 1000));

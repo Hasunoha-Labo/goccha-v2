@@ -137,6 +137,17 @@ impl Sightings {
         after.map(|(&id, &thing)| (id, thing))
     }
 
+    /// The same as [`Sightings::refresh`] with what was detected the last time.
+    pub(in crate::explore) fn look_on(&mut self, tick: u64) {
+        for id in &self.visible {
+            work!(1);
+            let state = &mut self.records.get_mut(id).unwrap().state;
+            let seen = state.sighting_mut();
+            seen.expect("whatever was taken since alters")
+                .last_seen_tick = tick;
+        }
+    }
+
     /// The handle of somebody in view, person or creature.
     pub(in crate::explore) fn visible_body(&self, target: PersistentId) -> Option<ObservedId> {
         let id = *self.by_target.get(&target)?;
@@ -185,18 +196,54 @@ impl Sightings {
         self.visible.retain(|&n| n != id);
     }
 
+    /// Record a carried item without placing it in `visible`, matching [`Associations::rebuild`].
+    pub(in crate::explore) fn record_carried(&mut self, target: PersistentId) {
+        let id = match self.by_target.get(&target) {
+            Some(&id) => id,
+            None => {
+                let id = self.number();
+                self.by_target.insert(target, id);
+                id
+            }
+        };
+        self.records.insert(
+            id,
+            Known {
+                target,
+                state: Seen::Carried,
+            },
+        );
+        self.visible.retain(|&other| other != id);
+    }
+
     /// Detections arrive after all movement, first those near and then those far off, both in
     /// persistent ID order, each fallen body followed by what it still holds.
     pub fn refresh(&mut self, detections: impl Iterator<Item = Known>) {
         work!(self.visible.len());
-        let before = std::mem::take(&mut self.visible);
-        for id in &before {
-            if let Some(s) = self.records.get_mut(id).unwrap().state.sighting_mut() {
+        let mut stack_moving = [ObservedId(std::num::NonZeroU32::MIN); 32];
+        let mut stack_len = 0usize;
+        let mut extra_moving = Vec::new();
+        for &id in &self.visible {
+            if let Some(s) = self.records.get_mut(&id).unwrap().state.sighting_mut() {
                 s.visible = false;
                 s.in_reach = false;
                 s.velocity = Velocity::default();
+                if s.moves {
+                    if stack_len < stack_moving.len() {
+                        stack_moving[stack_len] = id;
+                        stack_len += 1;
+                    } else {
+                        extra_moving.push(id);
+                    }
+                }
             }
         }
+        let mut unseen_mask: u32 = if stack_len == 32 {
+            u32::MAX
+        } else {
+            (1u32 << stack_len) - 1
+        };
+        self.visible.clear();
         for mut known in detections {
             work!(1);
             let id = match self.by_target.get(&known.target) {
@@ -207,13 +254,30 @@ impl Sightings {
                     id
                 }
             };
-            if let Some(told) = self.records.get(&id) {
-                known.state.keep_told(&told.state);
+            if unseen_mask != 0
+                && let Some(pos) = stack_moving[..stack_len].iter().position(|&m| m == id)
+            {
+                unseen_mask &= !(1u32 << pos);
             }
-            self.records.insert(id, known);
+            if let Some(told) = self.records.get_mut(&id) {
+                known.state.keep_told(&told.state);
+                *told = known;
+            } else {
+                self.records.insert(id, known);
+            }
             self.visible.push(id);
         }
-        for id in before {
+        while unseen_mask != 0 {
+            let pos = unseen_mask.trailing_zeros() as usize;
+            unseen_mask &= unseen_mask - 1;
+            let id = stack_moving[pos];
+            let gone = |s: &Sighting| s.moves && !s.visible;
+            if self.records[&id].state.sighting().is_some_and(gone) {
+                let lost = self.records.remove(&id).unwrap();
+                self.by_target.remove(&lost.target);
+            }
+        }
+        for id in extra_moving {
             let gone = |s: &Sighting| s.moves && !s.visible;
             if self.records[&id].state.sighting().is_some_and(gone) {
                 let lost = self.records.remove(&id).unwrap();

@@ -13,6 +13,8 @@ extends RefCounted
 
 const ItemLook := preload("res://explore/item_look.gd")
 const SLOTS: Array[String] = ["hand", "body"]
+## Those of them that are worn on the body, each a piece of its own (worn_piece.gd).
+const WORN: Array[String] = ["body"]
 const EMPTY := {"hand": "", "body": ""}
 ## After a slot's name, the key of what its piece is made of.
 const MATERIAL := "_material"

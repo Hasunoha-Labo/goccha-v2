@@ -4,7 +4,7 @@ extends SceneTree
 ## shorter only where it is still; what is quick keeps its size and its speed; and neighbours do not begin with the same in the same frame, whether they come
 ## down together or stand there as we come. The kinds of the list are judged by ``just wildlife check``, not here.
 
-const Turns := preload("res://wildlife/tests/turns.gd")
+const Turns := preload("res://wildlife/turns.gd")
 const FRAME := 1.0 / 30.0
 ## So many come down together, or come into view together.
 const FLOCK := 12

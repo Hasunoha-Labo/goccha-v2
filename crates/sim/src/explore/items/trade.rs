@@ -2,7 +2,7 @@
 //! worked out on copies first: the money, the pieces, and where they go in the bag.
 use super::inventory::{Change, Means, Placement, Stack};
 use crate::explore::{
-    ObservedId,
+    Calling, ObservedId,
     ecs::Individuals,
     identity::PersistentId,
     spatial::within,
@@ -75,6 +75,7 @@ impl Till {
 /// One piece of the bag for some goods, planned to the last cell.
 struct Bargain {
     keeper: PersistentId,
+    shop: PersistentId,
     terms: Terms,
     /// The piece sold, and what the traveller calls it.
     sold: (PersistentId, String),
@@ -87,7 +88,7 @@ impl Individuals {
         &self,
         observer: PersistentId,
         partner: ObservedId,
-    ) -> Result<(PersistentId, Arc<Prices>), TradeRefusal> {
+    ) -> Result<(PersistentId, PersistentId, Arc<Prices>), TradeRefusal> {
         let known = self
             .read_observer(observer, |seen, _| seen?.records.get(&partner).cloned())
             .ok_or(Unavailable)?;
@@ -102,26 +103,29 @@ impl Individuals {
         if !within(at, person.position, near) {
             return Err(Unavailable);
         }
-        let prices = self.shop(known.target).ok_or(Unavailable)?;
-        if self.fighter(known.target).is_some_and(|f| !f.alive()) {
+        let shop = self.kept_shop(known.target).ok_or(Unavailable)?;
+        let prices = self.shop(shop).ok_or(Unavailable)?;
+        if self.fighter(known.target).is_some_and(|f| !f.alive())
+            || self.calling(known.target) != Some(Calling::Shopkeeper)
+        {
             return Err(Unavailable);
         }
         if !within(at, person.position, TRADE_REACH) {
             return Err(OutOfReach);
         }
-        Ok((known.target, prices))
+        Ok((known.target, shop, prices))
     }
 
     /// Only through `observer`'s current sightings, in its own handle order. Every piece has a
     /// row of its own, supplies too: whoever sold one finds that same one to buy back, and no
     /// row tells two unidentified pieces alike.
-    fn shelf(&self, observer: PersistentId, keeper: PersistentId) -> Vec<Stack> {
+    fn shelf(&self, observer: PersistentId, shop: PersistentId) -> Vec<Stack> {
         self.read_observer(observer, |seen, _| {
             let records = seen.into_iter().flat_map(|s| &s.records);
             let piece = |(&id, known): (&ObservedId, &Known)| {
                 let target = known.target;
                 let on_show = matches!(&known.state, Seen::Held(s) if s.visible);
-                let item = self.stocked(keeper, target).filter(|_| on_show)?;
+                let item = self.stocked(shop, target).filter(|_| on_show)?;
                 Some(Stack {
                     known: self.recognizes(observer, target, &item),
                     members: vec![(id, target)],
@@ -153,14 +157,14 @@ impl Individuals {
 
     fn till(
         &self,
-        (owner, keeper): (PersistentId, PersistentId),
+        (owner, shop): (PersistentId, PersistentId),
         prices: &Prices,
         shelf: &[Stack],
     ) -> Result<Till, TradeRefusal> {
         let ask = |stack: &Stack| prices.ask(&stack.item, stack.known);
         Ok(Till {
             mine: self.purse(owner).ok_or(Unavailable)?,
-            theirs: self.purse(keeper).ok_or(Unavailable)?,
+            theirs: self.purse(shop).ok_or(Unavailable)?,
             asks: shelf.iter().filter_map(ask).collect(),
         })
     }
@@ -173,9 +177,9 @@ impl Individuals {
         piece: ObservedId,
         goods: &[ObservedId],
     ) -> Result<Bargain, TradeRefusal> {
-        let (keeper, prices) = self.trader(owner, partner)?;
-        let shelf = self.shelf(owner, keeper);
-        let till = self.till((owner, keeper), &prices, &shelf)?;
+        let (keeper, shop, prices) = self.trader(owner, partner)?;
+        let shelf = self.shelf(owner, shop);
+        let till = self.till((owner, shop), &prices, &shelf)?;
         let mut change = self.load(owner);
         let row = change.stacks().iter().position(|s| s.id() == piece);
         let row = row.ok_or(Unavailable)?;
@@ -219,6 +223,7 @@ impl Individuals {
             .or(short);
         Ok(Bargain {
             keeper,
+            shop,
             terms: Terms {
                 price_money: price,
                 goods_money: worth,
@@ -251,6 +256,7 @@ impl Individuals {
     ) -> Result<(), TradeRefusal> {
         let Bargain {
             keeper,
+            shop,
             terms,
             sold: (target, name),
             goods,
@@ -259,14 +265,14 @@ impl Individuals {
         if let Some(refusal) = terms.refusal {
             return Err(refusal);
         }
-        self.shelve(owner, keeper, target, name, tick);
+        self.shelve(owner, keeper, shop, target, name, tick);
         for (id, target) in goods {
             // `settle` writes the planned cells.
             self.take(owner, id, target, Placement::CORNER);
         }
         match terms.price_money.checked_sub(terms.goods_money) {
-            Some(rest) => self.hand_over(keeper, owner, rest),
-            None => self.hand_over(owner, keeper, terms.goods_money - terms.price_money),
+            Some(rest) => self.hand_over(shop, owner, rest),
+            None => self.hand_over(owner, shop, terms.goods_money - terms.price_money),
         }
         self.settle(owner, change);
         Ok(())
@@ -277,9 +283,9 @@ impl Individuals {
         observer: PersistentId,
         partner: ObservedId,
     ) -> Result<TradeView, TradeRefusal> {
-        let (keeper, prices) = self.trader(observer, partner)?;
-        let shelf = self.shelf(observer, keeper);
-        let till = self.till((observer, keeper), &prices, &shelf)?;
+        let (_, shop, prices) = self.trader(observer, partner)?;
+        let shelf = self.shelf(observer, shop);
+        let till = self.till((observer, shop), &prices, &shelf)?;
         let means = self.hands(observer);
         let buying = |stack: &Stack| {
             let mut row = self.purchase(observer, &prices, stack).row(stack, means);
@@ -307,9 +313,9 @@ impl Individuals {
             TradeAction::Buy(id) => (id, None),
             TradeAction::BuyTo(id, x, y) => (id, Some((x, y))),
         };
-        let (keeper, prices) = self.trader(owner, partner)?;
+        let (_, shop, prices) = self.trader(owner, partner)?;
         self.purse(owner).ok_or(Unavailable)?;
-        let shelf = self.shelf(owner, keeper);
+        let shelf = self.shelf(owner, shop);
         let stack = shelf.iter().find(|s| s.id() == id).ok_or(Unavailable)?;
         let money = self.purchase(owner, &prices, stack).accept()?;
         let member = stack.members[0];
@@ -317,7 +323,7 @@ impl Individuals {
         change.store(member, &stack.item, stack.known, at)?;
         // `settle` writes the planned cell.
         self.take(owner, member.0, member.1, Placement::CORNER);
-        self.hand_over(owner, keeper, money);
+        self.hand_over(owner, shop, money);
         self.settle(owner, change);
         Ok(())
     }

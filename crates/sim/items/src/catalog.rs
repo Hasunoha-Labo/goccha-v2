@@ -2,7 +2,7 @@
 //! the definitions; nothing here depends on how they are written.
 use super::harm::{force, swung};
 use super::loot::{Dice, Grading, Loot, Origin};
-use super::{Form, Gear, GearKey, Item, Material, Slot, Strike, Wear};
+use super::{Form, Gear, GearKey, Item, Material, Slot, Strike, Swing, Wear};
 use std::collections::BTreeMap;
 use std::num::{NonZeroU16, NonZeroU32};
 
@@ -23,6 +23,19 @@ pub struct Weapon {
     pub reach: i32,
     pub windup: u32,
     pub recovery: u32,
+}
+
+impl Weapon {
+    /// One that strikes with this form at this reach and is swung like that.
+    pub fn new(form: Form, reach: i32, swing: Swing) -> Self {
+        Self {
+            form,
+            grams: swing.behind(),
+            reach,
+            windup: swing.windup(),
+            recovery: swing.recovery(),
+        }
+    }
 }
 
 /// A weapon or an armor before it is made of anything.

@@ -160,10 +160,7 @@ impl Memory {
                     k.far_visible.push(index);
                 }
             }
-            k.low.x = k.low.x.min(cell.x);
-            k.low.y = k.low.y.min(cell.y);
-            k.high.x = k.high.x.max(cell.x);
-            k.high.y = k.high.y.max(cell.y);
+            k.extent.take(cell);
             k.land.update(
                 area.width() as usize,
                 cell,
@@ -185,11 +182,23 @@ impl Memory {
             let place = area.places()[i];
             if place.position != memory.position
                 || place.kind != memory.kind
-                || !k.land.known(memory.position.cell())
+                || !match area.building(id) {
+                    // Any of its walls, and both its door and front seen close by once it is known what it is for.
+                    Some((standing, building)) => {
+                        covered(building).any(|c| k.land.known(c))
+                            && (memory.detail.is_none()
+                                || (k.land.is_near(standing.door)
+                                    && k.land.is_near(standing.front())))
+                    }
+                    None => k.land.known(memory.position.cell()),
+                }
                 || memory.last_seen_tick > tick
                 || k.entities.insert(id, memory).is_some()
             {
                 return None;
+            }
+            if let Some((_, building)) = area.building(id) {
+                k.take_up(area, covered(building));
             }
             // A non-controlled walker may have last sampled land on an earlier tick.
             // A look from too far to tell a role says nothing against one told before.
@@ -199,7 +208,10 @@ impl Memory {
                 return None;
             }
         }
-        current.is_empty().then_some(k)
+        let unseen = |(id, building): (EntityId, _)| {
+            k.entities.contains_key(&id) || !covered(building).any(|c| k.land.known(c))
+        };
+        (current.is_empty() && area.built().all(unseen)).then_some(k)
     }
 }
 
@@ -345,7 +357,11 @@ mod tests {
                         assert_eq!(a.land.blocked(cell), b.land.blocked(cell));
                     }
                 }
-                let stops = |k: &Knowledge| k.land.stops(k.low, k.high).collect::<Vec<_>>();
+                let stops = |k: &Knowledge| {
+                    k.land
+                        .stops(k.extent.low, k.extent.high)
+                        .collect::<Vec<_>>()
+                };
                 assert_eq!(stops(&a), stops(&b));
             }
         }
@@ -400,5 +416,51 @@ mod tests {
             place.1.detail = wrong;
             assert!(m.rebuild(&area, close, 3, false).is_none(), "{wrong:?}");
         }
+    }
+
+    #[test]
+    fn a_building_role_in_a_save_needs_its_front_seen_close_by() {
+        use crate::explore::area::level_town;
+        use crate::explore::surface::{BuildingRole, Settlement};
+        use goccha_map::Facing;
+
+        let role = BuildingRole::GeneralStore;
+        let (mut area, built) = level_town((44, 44), &[(role, Cell::new(26, 18), Facing::West, 0)]);
+        area.raise(built.clone()).unwrap();
+        let id = built[0].0;
+        let standing = *area.building(id).unwrap().0;
+        let far = Cell::new(5, 20);
+        let mut k = Knowledge::of_traveller(&area, SurfaceTuning::STANDARD);
+        k.perceive(&area, far, 0);
+        assert!(
+            k.entities()
+                .iter()
+                .any(|e| e.id == id && e.detail.is_none())
+        );
+        assert!(k.memory().rebuild(&area, far, 0, false).is_some());
+
+        // Claiming the role when front() is unknown or only marked afar must be rejected.
+        let mut claimed = k.memory();
+        let entry = claimed.places.iter_mut().find(|(i, _)| *i == id).unwrap();
+        entry.1.detail = Some(SiteRole::Building {
+            settlement: Settlement::Town,
+            role,
+        });
+        assert!(claimed.clone().rebuild(&area, far, 0, false).is_none());
+
+        // Even if front() somehow sits in known land as afar, the role is still rejected.
+        let front = standing.front();
+        claimed.cells.push((
+            claimed.revision,
+            LandView {
+                cell: front,
+                tile: area.tile(front).unwrap(),
+                corners: area.corners(front).unwrap(),
+                visible: false,
+            },
+        ));
+        claimed.afar.push(front);
+        claimed.afar.sort_by_key(|c| (c.y, c.x));
+        assert!(claimed.clone().rebuild(&area, far, 0, false).is_none());
     }
 }

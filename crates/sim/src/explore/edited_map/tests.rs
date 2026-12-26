@@ -1,6 +1,7 @@
 //! `studio-land.json` and `studio-house.json` are real saves: the World Studio's own page was
 //! operated through its controls and its save button pressed. `studio-walk.json` is what the
-//! studio's own `walkable` said of the first one then.
+//! studio's own `walkable` said of the first one then, on the land it was drawn on:
+//! tools/test_map_samples.py holds the rule to it with that land.
 use super::*;
 use crate::explore::items::shipped::CONTENT;
 use crate::explore::surface::{laid, on_bare_grass};
@@ -19,7 +20,6 @@ macro_rules! file {
 }
 const SAVED: &str = file!("client/explore/tests/maps/studio-land.json");
 const HOUSE: &str = file!("client/explore/tests/maps/studio-house.json");
-const WALK: &str = file!("client/explore/tests/maps/studio-walk.json");
 /// [`SAVED`] in today's format.
 const TODAY: &str = file!("client/explore/tests/maps/land.json");
 const KEPT: &str = file!("crates/map/land.json");
@@ -208,7 +208,7 @@ fn the_export_is_the_same_every_time_and_holds_the_whole_land() {
     let kept: Value = LAND.manifest().parse().unwrap();
     let (grounds, tiles) = (&kept["ground"], (side + 1) * (side + 1));
     let index = |c: Cell| tiles + c.y as usize * side + c.x as usize;
-    assert_eq!(grounds[usize::from(bytes[index(LAND.start)])], "road");
+    assert_eq!(grounds[usize::from(bytes[index(LAND.start)])], "cartway");
     let on = |c: Cell| &kept["standing"][usize::from(bytes[side * side + index(c)])];
     assert_eq!(on(LAND.start), "none");
     let shown = ["town.house", "crypt", "memorial", "rockfall"].map(|kind| on(place(kind)));
@@ -365,23 +365,6 @@ fn the_largest_studio_save_converts_to_a_file_that_is_read() {
 }
 
 // Playing on it.
-
-#[test]
-fn the_studio_and_the_game_agree_on_where_one_can_stand() {
-    let studio: Value = WALK.parse().unwrap();
-    let (land, _) = draw(&redrawn(SAVED)).unwrap();
-    let (west, north) = (studio["x"].as_i64().unwrap(), studio["y"].as_i64().unwrap());
-    let rows = studio["rows"].as_array().unwrap();
-    let mut blocked = 0;
-    for (y, row) in rows.iter().enumerate() {
-        for (x, there) in row.as_str().unwrap().chars().enumerate() {
-            let cell = Cell::new(west as i32 + x as i32, north as i32 + y as i32);
-            assert_eq!(there == '.', land.walkable(cell), "{cell:?}");
-            blocked += usize::from(there == '#');
-        }
-    }
-    assert!(rows.len() == 48 && blocked > 40, "{blocked}");
-}
 
 #[test]
 fn a_walk_crosses_the_edits_and_ends_at_a_fence_that_only_the_map_has() {
@@ -563,7 +546,7 @@ fn a_town_with_its_doors_shut_is_played_without_a_shopkeeper_and_told() {
     let shut = |kinds: &[&str]| map(json!([]), json!([]), ground(doors(kinds), "fence"));
     let settled =
         |w: &mut World| crate::explore::residents::settle(w.area_mut(), CONTENT.shopkeeper()).len();
-    assert_eq!(settled(&mut without_a_map()), 1);
+    assert_eq!(settled(&mut without_a_map()), 2);
     let mut kinds = LAND.sites.iter().map(|s| s.kind.as_str());
     let work = kinds
         .find(|kind| kind.starts_with("hamlet_1.workshop."))
@@ -579,7 +562,7 @@ fn a_town_with_its_doors_shut_is_played_without_a_shopkeeper_and_told() {
         let (mut world, report) = begin(&shut(&kinds)).unwrap();
         assert_eq!(report.cut_off, told, "{kinds:?}");
         let town = kinds[0].starts_with("town");
-        assert_eq!(settled(&mut world), usize::from(!town), "{kinds:?}");
+        assert_eq!(settled(&mut world), if town { 0 } else { 2 }, "{kinds:?}");
         go(&mut world, 5, 0);
         assert!(saved(&world) == saved(&resumed(&saved(&world))));
     }
@@ -599,7 +582,6 @@ fn a_hamlet_is_told_of_by_what_it_lives_on() {
         let role = |role| SiteRole::Building {
             settlement: Settlement::Hamlet(4),
             role,
-            frontage: (0, 1),
         };
         let told = Duty::Tell(format!("hamlet.{name}"));
         let (at, door) = (Cell::new(3, 3), Cell::new(3, 4));

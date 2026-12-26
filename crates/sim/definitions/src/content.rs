@@ -1,11 +1,12 @@
 //! The definitions a new game is made from, read together because they refer to each other.
 use crate::ability::{Abilities, Born, Effects, TRAVELLER};
+use crate::animal::{Animal, Animals};
 use crate::caravan::{Caravan, TradingHouse};
 use crate::chest::{Chests, Contents};
 use crate::departure::{Departure, Good};
 use crate::dweller::Dwellers;
 use crate::enemy::{Enemies, Enemy, Layer};
-use crate::item::{BagCell, Item, Items, Kind as ItemKind, Slot};
+use crate::item::{BagCell, Effect as SupplyEffect, Item, Items, Kind as ItemKind, Slot};
 use crate::loot::Loot;
 use crate::material::{Grounds, Material, Materials, Properties, Substance, Substances};
 use crate::person::{People, Person};
@@ -22,6 +23,7 @@ pub const MATERIALS: &str = "content/materials/materials.json";
 pub const SUBSTANCES: &str = "content/materials/substances.json";
 pub const ITEMS: &str = "content/items/items.json";
 pub const ENEMIES: &str = "content/enemies/enemies.json";
+pub const ANIMALS: &str = "content/animals/animals.json";
 pub const PEOPLE: &str = "content/people/people.json";
 pub const ABILITIES: &str = "content/people/abilities.json";
 pub const DWELLERS: &str = "content/dungeons/dwellers.json";
@@ -45,6 +47,7 @@ pub struct Rules {
     substances: Substances,
     items: Items,
     enemies: Enemies,
+    animals: Animals,
     people: People,
     abilities: Abilities,
     loot: Loot,
@@ -100,6 +103,7 @@ pub enum Kind {
     Substance,
     Item,
     Enemy,
+    Animal,
     Person,
     Abilities,
     Dwellers,
@@ -175,6 +179,7 @@ impl Content {
             Kind::Substance => put_record(&mut self.rules.substances.records, change),
             Kind::Item => put_record(&mut self.rules.items.records, change),
             Kind::Enemy => put_record(&mut self.rules.enemies.records, change),
+            Kind::Animal => put_record(&mut self.rules.animals.records, change),
             Kind::Person => put_record(&mut self.rules.people.records, change),
             Kind::Abilities => put_only(&mut self.rules.abilities, change),
             Kind::Dwellers => put_only(&mut self.dwellers, change),
@@ -379,6 +384,7 @@ impl Rules {
             substances: one(SUBSTANCES, &text)?,
             items: one(ITEMS, &text)?,
             enemies: one(ENEMIES, &text)?,
+            animals: one(ANIMALS, &text)?,
             people: one(PEOPLE, &text)?,
             abilities: one(ABILITIES, &text)?,
             loot: one(LOOT, &text)?,
@@ -396,6 +402,7 @@ impl Rules {
         self.substances.check().map_err(|f| f.in_file(SUBSTANCES))?;
         self.items.check().map_err(|f| f.in_file(ITEMS))?;
         self.enemies.check().map_err(|f| f.in_file(ENEMIES))?;
+        self.animals.check().map_err(|f| f.in_file(ANIMALS))?;
         self.people.check().map_err(|f| f.in_file(PEOPLE))?;
         self.abilities.check().map_err(|f| f.in_file(ABILITIES))?;
         self.loot.check().map_err(|f| f.in_file(LOOT))?;
@@ -408,10 +415,13 @@ impl Rules {
     fn references(&self) -> Result<(), Refusal> {
         self.one_of_each().map_err(|f| f.in_file(SUBSTANCES))?;
         self.enemy_stuff().map_err(|f| f.in_file(ENEMIES))?;
+        self.animal_stuff().map_err(|f| f.in_file(ANIMALS))?;
         self.people_stuff().map_err(|f| f.in_file(PEOPLE))?;
         self.enemy_gear().map_err(|f| f.in_file(ENEMIES))?;
         self.enemy_remains().map_err(|f| f.in_file(ENEMIES))?;
+        self.animal_remains().map_err(|f| f.in_file(ANIMALS))?;
         self.no_enemy_either().map_err(|f| f.in_file(PEOPLE))?;
+        self.no_animal_clash().map_err(|f| f.in_file(ANIMALS))?;
         self.everybody_able().map_err(|f| f.in_file(ABILITIES))?;
         self.loot_materials().map_err(|f| f.in_file(LOOT))?;
         self.worths().map_err(|f| f.in_file(PRICES))
@@ -437,6 +447,13 @@ impl Rules {
     fn enemy_stuff(&self) -> Result<(), Fault> {
         for (i, enemy) in self.enemies().iter().enumerate() {
             self.known(&format!("records[{i}]"), &enemy.layers, &enemy.attack.of)?;
+        }
+        Ok(())
+    }
+
+    fn animal_stuff(&self) -> Result<(), Fault> {
+        for (i, animal) in self.animals().iter().enumerate() {
+            self.known(&format!("records[{i}]"), &animal.layers, &animal.attack.of)?;
         }
         Ok(())
     }
@@ -503,11 +520,55 @@ impl Rules {
         Ok(())
     }
 
+    fn animal_remains(&self) -> Result<(), Fault> {
+        for (i, animal) in self.animals().iter().enumerate() {
+            let Some(remains) = &animal.remains else {
+                continue;
+            };
+            let at = |field: &str| format!("records[{i}].remains.{field}");
+            let item = self.item(&remains.item, || at("item"))?;
+            let edible = matches!(
+                item.kind,
+                ItemKind::Resource(_)
+                    | ItemKind::Supply(crate::item::Supply {
+                        effect: SupplyEffect::Eat(_)
+                    })
+            );
+            if !edible {
+                return Err(Fault::new(
+                    at("item"),
+                    format!("{} is neither a resource nor food", item.id),
+                ));
+            }
+            let (most, limit) = (remains.most_count.get(), self.bag_cell().stack(item));
+            if most > limit {
+                let reason = format!("{most} is more than a stack of {} holds, {limit}", item.id);
+                return Err(Fault::new(at("most_count"), reason));
+            }
+        }
+        Ok(())
+    }
+
     /// One id never means a person here and an enemy there.
     fn no_enemy_either(&self) -> Result<(), Fault> {
         for (i, person) in self.people().iter().enumerate() {
             if self.enemies().iter().any(|enemy| enemy.id == person.id) {
                 let reason = format!("{} is an enemy", person.id);
+                return Err(Fault::new(format!("records[{i}].id"), reason));
+            }
+        }
+        Ok(())
+    }
+
+    /// One id never means an animal here and an enemy or person there.
+    fn no_animal_clash(&self) -> Result<(), Fault> {
+        for (i, animal) in self.animals().iter().enumerate() {
+            if self.enemies().iter().any(|enemy| enemy.id == animal.id) {
+                let reason = format!("{} is an enemy", animal.id);
+                return Err(Fault::new(format!("records[{i}].id"), reason));
+            }
+            if self.people().iter().any(|person| person.id == animal.id) {
+                let reason = format!("{} is a person", animal.id);
                 return Err(Fault::new(format!("records[{i}].id"), reason));
             }
         }
@@ -660,6 +721,10 @@ impl Rules {
         &self.enemies.records
     }
 
+    pub fn animals(&self) -> &[Animal] {
+        &self.animals.records
+    }
+
     pub fn people(&self) -> &[Person] {
         &self.people.records
     }
@@ -700,6 +765,7 @@ impl Rules {
         let bodies = (
             sorted(self.substances()),
             sorted(self.enemies()),
+            sorted(self.animals()),
             sorted(self.people()),
             able,
         );

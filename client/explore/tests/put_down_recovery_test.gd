@@ -22,9 +22,9 @@ func _put_down_and_take() -> String:
 		return failure
 	await _open("put_down")
 	failure = await _take(["鉄製の剣", "薬草軟膏"])
-	if failure != "":
-		return failure
-	failure = drive.gather()
+	if failure == "":
+		failure = await _take(["鉄製の槍", "鉄製の胸当て", "鉄製の鱗鎧", "未鑑定の剣",
+				"砥石", "砥石", "薬草軟膏", "鑑定の巻物", "携帯食", "携帯食"])
 	if failure != "":
 		return failure
 	# The vest worn leaves the room in the tray that the second armour needs, and weighs the same.

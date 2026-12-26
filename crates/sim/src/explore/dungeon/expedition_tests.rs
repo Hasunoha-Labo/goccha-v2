@@ -6,7 +6,7 @@ use crate::explore::dungeon;
 use crate::explore::spatial::{Plane, clear_segment, within};
 use crate::explore::{
     Change, Content, Kind, SiteRole,
-    items::shipped::{CLAD, CONTENT},
+    items::shipped::{CLAD, CONTENT, OWN},
 };
 use crate::explore::{
     CombatantKind, ObservedId, Phase, Query, RegionInput, TICK_MICROS, TICKS_PER_SECOND,
@@ -29,7 +29,7 @@ const VITALS: &str = include_str!("../../../../../content/vitals/metabolism.tsv"
 const RING: &str = "silver_ring";
 
 static DEFINITIONS: LazyLock<Definitions> = LazyLock::new(|| Definitions {
-    content: Some(&CONTENT),
+    content: Some(&OWN),
     appraisal: Some(APPRAISAL),
     combat: Some(COMBAT),
     vitals: Some(VITALS),
@@ -42,7 +42,7 @@ fn begin(seed: u64, content: &Content, combat: &str, dungeons: Dungeons) -> Worl
 }
 
 fn expedition(seed: u64) -> World {
-    begin(seed, &CONTENT, COMBAT, Dungeons::built_in())
+    begin(seed, &OWN, COMBAT, Dungeons::built_in())
 }
 
 /// How far the kind notices.
@@ -98,9 +98,7 @@ fn fighters_on(w: &World, plane: Plane) -> Vec<(PersistentId, Pos)> {
 
 /// Every ring in the world, on a floor or carried.
 fn rings(w: &World) -> Vec<(Option<Plane>, Option<Pos>)> {
-    let ring = crate::explore::content::catalog(&CONTENT)
-        .find(RING)
-        .unwrap();
+    let ring = crate::explore::content::catalog(&OWN).find(RING).unwrap();
     w.individuals
         .projection()
         .1
@@ -196,7 +194,7 @@ fn a_journey_with_every_dungeon_is_the_one_its_own_seed_begins() {
     let bytes = |w: &World| postcard::to_allocvec(&w.save_state()).unwrap();
     let start = |seed| {
         let dungeons = Dungeons::built_in();
-        let given = Given::at_midnight(&CONTENT, APPRAISAL, COMBAT, VITALS, dungeons);
+        let given = Given::at_midnight(&OWN, APPRAISAL, COMBAT, VITALS, dungeons);
         UnderWay::with_every_dungeon(seed, SurfaceTuning::STANDARD, &given)
             .and_then(UnderWay::arrive)
             .unwrap()
@@ -214,10 +212,9 @@ fn fighting(events: &[Event]) -> bool {
 }
 
 #[test]
-fn every_entrance_keeps_one_ring_out_of_sight_and_one_creature_in_view_with_a_way_past() {
+fn every_entrance_keeps_one_ring_out_of_sight_and_a_way_past_its_dwellers() {
     let (mut floors, mut lands) = (0, std::collections::BTreeSet::new());
     let (mut straight, mut round, mut guarded) = (0, 0, 0);
-    let mut posts = BTreeMap::new();
     for seed in 0..12 {
         let w = expedition(seed);
         let gates = gates(&w);
@@ -227,17 +224,15 @@ fn every_entrance_keeps_one_ring_out_of_sight_and_one_creature_in_view_with_a_wa
             let layout = plane.layout(&w.area).unwrap();
             assert!(rings(&w).contains(&(Some(plane), Some(layout.relic.center()))));
             let stair = area.start().center();
-            let watches = watches(&w, plane, &CONTENT);
-            let (home, sight) = watches[0];
-            // The combat rules chose the post the layout keeps a way past.
-            assert_eq!(home, layout.post.center(), "{seed} {plane:?}");
-            assert!(!within(stair, home, sight), "{seed} {plane:?}");
-            assert!(clear_segment(stair, home, |c| area.opaque(c)));
-            let way = quiet_way(&w, plane, &CONTENT).unwrap_or_else(|| panic!("{seed} {plane:?}"));
+            for (home, sight) in watches(&w, plane, &OWN) {
+                assert!(!within(stair, home, sight), "{seed} {plane:?}");
+                assert!(
+                    !clear_segment(stair, home, |c| area.opaque(c)),
+                    "{seed} {plane:?}"
+                );
+            }
+            let way = quiet_way(&w, plane, &OWN).unwrap_or_else(|| panic!("{seed} {plane:?}"));
             let short = route(area, area.start(), layout.relic, |_| false).unwrap();
-            *posts
-                .entry(home.cell().distance_squared(area.start()))
-                .or_insert(0) += 1;
             straight += short.len() - 1;
             round += way.len() - 1;
             guarded += usize::from(way.len() > short.len());
@@ -246,9 +241,8 @@ fn every_entrance_keeps_one_ring_out_of_sight_and_one_creature_in_view_with_a_wa
         }
     }
     println!(
-        "expedition floors: {floors}, all different; {guarded} with a creature on every \
-         shortest way; mean steps to the ring: {} shortest, {} unnoticed; \
-         squared tiles to the posted creature: {posts:?}",
+        "expedition floors: {floors}, all different; {guarded} with a dweller on every \
+         shortest way; mean steps to the ring: {} shortest, {} unnoticed",
         straight / floors,
         round / floors
     );
@@ -359,13 +353,13 @@ fn a_trip_for_the_ring_through_files_is_the_trip_without_them() {
             t.reopen();
             t.play(|w| w.apply(Command::UseStairs).unwrap());
             assert_eq!(t.cut.individuals.plane(t.cut.control.0), plane);
-            // On arrival the danger is in view and the treasure is not.
+            // On arrival neither treasure nor any dweller is in sight of the stairs.
             let seen = t.cut.objects();
-            assert!(seen.items.is_empty() && seen.combatants.len() == 2);
+            assert!(seen.items.is_empty() && seen.combatants.len() == 1);
             t.reopen();
 
             let waiting = fighters_on(&t.uncut, plane);
-            let way = quiet_way(&t.uncut, plane, &CONTENT).unwrap();
+            let way = quiet_way(&t.uncut, plane, &OWN).unwrap();
             let half = way.len() / 2;
             assert!(!fighting(&t.play(|w| follow(w, &way[..=half]))));
             t.reopen();
@@ -380,13 +374,29 @@ fn a_trip_for_the_ring_through_files_is_the_trip_without_them() {
             assert!(!fighting(&t.play(|w| follow(w, &back))), "{seed} {plane:?}");
             assert_eq!(fighters_on(&t.cut, plane), waiting);
 
-            assert!(fighting(&t.play(fell)));
-            t.reopen();
+            let fought = !waiting.is_empty();
+            if fought {
+                let area = plane.area(&t.uncut.area).unwrap();
+                let to_foe = route(area, area.start(), waiting[0].1.cell(), |_| false).unwrap();
+                t.play(|w| {
+                    for leg in 1..to_foe.len() {
+                        follow(w, &to_foe[leg - 1..=leg]);
+                        if w.objects().combatants.len() > 1 {
+                            w.apply(Command::Stop).unwrap();
+                            break;
+                        }
+                    }
+                });
+                assert!(fighting(&t.play(fell)));
+                t.reopen();
+            }
             let landing = t.cut.return_stair().unwrap();
             t.play(|w| {
-                w.apply(Command::MoveTo(landing)).unwrap();
-                while w.query(Query::UseStairs).is_err() {
-                    w.advance(TICK_MICROS);
+                if w.query(Query::UseStairs).is_err() {
+                    let area = plane.area(&w.area).unwrap();
+                    let here = w.observe().player.position.cell();
+                    let back = route(area, here, landing.cell(), |_| false).unwrap();
+                    follow(w, &back);
                 }
             });
             let known = |w: &World| -> BTreeMap<_, _> {
@@ -409,7 +419,17 @@ fn a_trip_for_the_ring_through_files_is_the_trip_without_them() {
             again.retain(|cell, _| below.contains_key(cell));
             assert_eq!(again, below);
             assert_eq!(fighters_on(&t.cut, plane).len(), waiting.len());
-            assert_eq!(t.cut.objects().combatants[1].phase, Phase::Fallen);
+            if fought {
+                let fallen = t
+                    .cut
+                    .individuals
+                    .creatures()
+                    .into_iter()
+                    .filter(|&id| t.cut.individuals.plane(id) == plane)
+                    .filter(|&id| t.cut.individuals.fighter(id).unwrap().state().hp == 0)
+                    .count();
+                assert!(fallen >= 1, "{seed} {plane:?}: felled dweller rose again");
+            }
             let left = t.cut.objects().items;
             assert!(left.iter().all(|i| i.appearance != RING), "{left:?}");
             t.play(|w| w.apply(Command::UseStairs).unwrap());
@@ -492,7 +512,7 @@ fn keeps_the_sight_it_was_recorded_with(radius: i32) {
     // The build that recorded it is gone: compare with this one's journey.
     let path = t.dir.path().join("journey");
     t.uncut = World::resume_with(&path, *DEFINITIONS).unwrap();
-    let way = quiet_way(&t.uncut, old.0, &CONTENT).unwrap();
+    let way = quiet_way(&t.uncut, old.0, &OWN).unwrap();
     let half = &way[..=way.len() / 2];
     t.play(|w| follow(w, half));
     t.reopen();
@@ -669,7 +689,7 @@ fn a_file_opens_only_where_its_floors_are_still_dug_the_same() {
         let same = !kinds.contains(kind);
         opened[usize::from(same)] += 1;
         let back = World::resume_with(&path, with(&edited));
-        let other = begin(seed, &CONTENT, COMBAT, Dungeons::laid_by(&edited));
+        let other = begin(seed, &OWN, COMBAT, Dungeons::laid_by(&edited));
         if same {
             assert_eq!(back.unwrap().observe(), w.observe());
             assert_eq!(other.area, w.area);
@@ -695,8 +715,8 @@ fn a_file_opens_only_where_its_floors_are_still_dug_the_same() {
     assert!(opened[0] > 0 && opened[1] > 0, "{kinds:?}: {opened:?}");
 }
 
-/// Change only the enemy and its posting: every floor makes room for the creature
-/// it describes, without a second table to keep in step.
+/// Change only how far the enemy sees and where it is posted: the land and every floor it lives
+/// on make room for it, without a second table to keep in step.
 #[test]
 fn floors_make_room_for_whatever_territory_the_encounter_table_gives() {
     let territory = |sight: i32, posting: i32| {
@@ -707,7 +727,12 @@ fn floors_make_room_for_whatever_territory_the_encounter_table_gives() {
             "/pursuit/sight_units",
             sight,
         );
-        let content = CONTENT.with(&[change]).unwrap();
+        let lives = |place: &str| {
+            let one = json!([{"enemy": "iron_beetle", "count": 1}]);
+            Change::new(Kind::Dwellers, None, &format!("/places/{place}"), one)
+        };
+        let lives = ["abandoned_mine", "crypt", "ruins", "watchtower"].map(lives);
+        let content = OWN.with(&[&[change][..], &lives].concat()).unwrap();
         (content, COMBAT.replace("iron_beetle\t6", &posted))
     };
     // The crypt is dug for the most its own file allows, and no journey begins with more.
@@ -722,6 +747,7 @@ fn floors_make_room_for_whatever_territory_the_encounter_table_gives() {
     };
     for (sight, posting) in [(3000, 8), (4096, 5), (5200, 7)] {
         let (content, combat) = territory(sight, posting);
+        let mut lived = 0;
         for seed in [7, 8] {
             let own = Dungeons::built_in();
             let own = if sight > 4096 {
@@ -733,15 +759,19 @@ fn floors_make_room_for_whatever_territory_the_encounter_table_gives() {
                 own
             };
             let w = begin(seed, &content, &combat, own);
+            let surface_home = fighters_on(&w, Plane::default())[0].1;
+            assert!(!within(w.area.start().center(), surface_home, sight));
             for (plane, _) in gates(&w) {
-                let area = plane.area(&w.area).unwrap();
-                let home = fighters_on(&w, plane)[0].1;
                 let at = format!("{sight} {posting} {seed} {plane:?}");
-                assert_eq!(home, plane.layout(&w.area).unwrap().post.center(), "{at}");
-                assert!(!within(area.start().center(), home, sight), "{at}");
+                let arrival = plane.area(&w.area).unwrap().start().center();
+                for (home, sees) in watches(&w, plane, &content) {
+                    assert!(!within(arrival, home, sees), "{at}");
+                    lived += 1;
+                }
                 assert!(quiet_way(&w, plane, &content).is_some(), "{at}");
             }
         }
+        assert!(lived > 0, "{sight}: it lives nowhere");
     }
     // A territory that reaches the arrival is refused, whatever the seed.
     let (content, combat) = territory(4800, 5);
@@ -761,33 +791,62 @@ fn floors_make_room_for_whatever_territory_the_encounter_table_gives() {
 }
 
 #[test]
-fn walking_straight_ahead_meets_a_real_attack_below_every_entrance() {
+fn walking_to_dwellers_meets_a_real_attack_below_every_populated_entrance() {
+    let mut fought = 0;
     for seed in [7, 8] {
         let mut w = expedition(seed);
         for (plane, gate) in gates(&w) {
+            let foes = fighters_on(&w, plane);
+            if foes.is_empty() {
+                continue;
+            }
             stand_at(&mut w, gate);
             w.apply(Command::UseStairs).unwrap();
-            let home = fighters_on(&w, plane)[0].1;
-            let here = w.observe().player.position;
-            let ahead = MoveIntent::new(i64::from(home.x - here.x), i64::from(home.y - here.y));
-            w.apply(Command::SetMove(ahead)).unwrap();
-            let raised = (0..10 * TICKS_PER_SECOND).any(|_| {
-                w.advance(TICK_MICROS);
-                w.objects().combatants[1].phase == Phase::Windup
-            });
-            assert!(raised, "{seed} {plane:?}: never challenged");
-            // Retreat by the stairs before the blow lands, then leave.
-            w.apply(Command::MoveTo(here)).unwrap();
-            for _ in 0..10 * TICKS_PER_SECOND {
-                w.advance(TICK_MICROS);
-                if w.query(Query::UseStairs).is_ok() {
-                    break;
+            let path = {
+                let area = plane.area(&w.area).unwrap();
+                route(area, area.start(), foes[0].1.cell(), |_| false).unwrap()
+            };
+            let mut raised = false;
+            for leg in 1..path.len() {
+                follow(&mut w, &path[leg - 1..=leg]);
+                if w.objects().combatants.len() > 1 {
+                    let here = w.observe().player.position;
+                    let target = w.objects().combatants[1].position;
+                    let ahead =
+                        MoveIntent::new(i64::from(target.x - here.x), i64::from(target.y - here.y));
+                    w.apply(Command::SetMove(ahead)).unwrap();
+                    raised = (0..10 * TICKS_PER_SECOND).any(|_| {
+                        w.advance(TICK_MICROS);
+                        w.objects()
+                            .combatants
+                            .iter()
+                            .skip(1)
+                            .any(|c| c.phase == Phase::Windup)
+                    });
+                    if raised {
+                        break;
+                    }
                 }
             }
+            assert!(raised, "{seed} {plane:?}: never challenged");
+            fought += 1;
+            // Retreat to the stairs and leave.
+            let back = {
+                let area = plane.area(&w.area).unwrap();
+                route(
+                    area,
+                    w.observe().player.position.cell(),
+                    area.start(),
+                    |_| false,
+                )
+                .unwrap()
+            };
+            follow(&mut w, &back);
             w.apply(Command::UseStairs).unwrap();
             assert!(w.return_stair().is_none());
         }
     }
+    assert!(fought >= 2, "{fought}");
 }
 
 /// Below ground the character is told which kind of place they are in, after a resume too,

@@ -3,8 +3,8 @@ extends SceneTree
 ## and farther until it lets go, it stands still at no time until it strikes, and given the ticks it is drawn for it draws back no quicker than it was drawn.
 
 const Wildlife := preload("res://wildlife/wildlife.gd")
-const Rhythm := preload("res://wildlife/tests/rhythm.gd")
-const Blow := preload("res://wildlife/tests/blow.gd")
+const Rhythm := preload("res://wildlife/rhythm.gd")
+const Blow := preload("res://wildlife/blow.gd")
 const TICK := 1.0 / 64.0
 const FRAME := 1.0 / 60.0
 ## Of the ends of trunk and head the one that goes farthest goes so far in a frame [m]. It has set off after so many frames, and from then on may go less far

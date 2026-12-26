@@ -23,8 +23,22 @@ const STEP: u64 = (STEP_MILLIMETRES * UNITS_PER_TILE as i64 * WALK_DENOMINATOR
 const BODY_GRAMS: u32 = 65_000;
 /// Of a body and all it carries, the part that a foot brings down with it.
 const FOOT_PERMILLE: u32 = 63;
-/// Of what is worn, the part that knocks together at a step.
-const SHAKEN_PERMILLE: u32 = 500;
+/// Of what is worn, the part that knocks together at a step. Derived from the real armour weights
+/// (vest 3.9 kg, scale armour 10.0 kg) so that a walk on stone stays at the main anchors (iron vest
+/// 5.57 m vs 5.57 m, iron scale armour 7.75 m vs 7.76 m, every shipped armour/material/ground walk
+/// within 3 %).
+const SHAKEN_PERMILLE: u32 = 304;
+/// How long a step would be as the speed goes to nothing. What is worn shakes as fast as the body in
+/// it bends and stretches, which goes by the steps in a second and not by the way they make, and
+/// steps get shorter with the speed as well: evenly from [`STEP_MILLIMETRES`] at a walk down to this.
+/// Measured on the drawn body (`client/actor/gait.gd`, `crouch.gd`; root mean square of how fast the
+/// trunk and the thighs turn against the hips and the shins against the thighs): 753 degrees a second
+/// at 2.4 m/s, and 458 where it creeps at 0.48 m/s, with a third of the steps but each of them bent
+/// further. That is 608 per mille at a fifth of the speed, which 77 gives. Without the knees, by the
+/// trunk and the thighs that armor of the body hangs over, it is 526, which would be 108. The owner
+/// chose the stronger effect of 77 on purpose (#120), by how far a creep in iron scale armor is heard
+/// on stone: 4.18 m with this, 3.63 m with 108.
+const SHORTEST_STEP_MILLIMETRES: u64 = 77;
 /// What everybody walks on. No footwear is in the game yet.
 const SOLE: &str = "leather";
 /// What somebody takes a piece for whose substance they do not know.
@@ -38,6 +52,25 @@ fn ring(own: &Properties) -> u64 {
     u64::from(own.hardness.get() * (100 - own.absorbent.get()))
 }
 
+/// How each kind of ground rings under a foot, in the order of [`Terrain::GROUNDS`].
+pub fn ground_rings(content: &Rules) -> [(Ground, u64); 8] {
+    let own = content.grounds();
+    Terrain::GROUNDS.map(|ground| {
+        let id = match ground {
+            Ground::Grass => &own.grass,
+            Ground::Road => &own.road,
+            Ground::Dirt => &own.dirt,
+            Ground::Water => &own.water,
+            Ground::Rock => &own.rock,
+            Ground::Stone => &own.stone,
+            Ground::Cartway => &own.cartway,
+            Ground::Footway => &own.footway,
+        };
+        let properties = content.properties(id.as_str());
+        (ground, ring(properties.expect("a checked set")))
+    })
+}
+
 /// How every substance rings, as the definitions have it.
 #[derive(Debug, PartialEq, Eq)]
 pub(in crate::explore) struct Acoustics {
@@ -48,27 +81,13 @@ pub(in crate::explore) struct Acoustics {
 
 impl Acoustics {
     pub(super) fn new(content: &Rules) -> Self {
-        let of = |id: &str| ring(content.properties(id).expect("a checked set"));
-        let own = content.grounds();
         Self {
             materials: content
                 .materials()
                 .iter()
                 .map(|m| (m.id.to_string(), ring(&m.properties_percent)))
                 .collect(),
-            grounds: Terrain::GROUNDS.map(|ground| {
-                let id = match ground {
-                    Ground::Grass => &own.grass,
-                    Ground::Road => &own.road,
-                    Ground::Dirt => &own.dirt,
-                    Ground::Water => &own.water,
-                    Ground::Rock => &own.rock,
-                    Ground::Stone => &own.stone,
-                    Ground::Cartway => &own.cartway,
-                    Ground::Footway => &own.footway,
-                };
-                of(id.as_str())
-            }),
+            grounds: ground_rings(content).map(|(_, ring)| ring),
         }
     }
 
@@ -76,28 +95,39 @@ impl Acoustics {
         self.materials.get(id).copied().unwrap_or_default()
     }
 
-    /// How far a step carries [mm] for a body with `load` grams on it, of which it wears so many of
-    /// this substance, on this ground and at this speed.
-    fn step(
+    /// How far a step carries [mm] for a body with `load` grams on it, of which it wears these
+    /// pieces of these substances, on this ground and at this speed.
+    fn step<'a>(
         &self,
         load: u32,
-        worn: Option<(u32, &str)>,
+        worn: impl IntoIterator<Item = (u32, &'a str)>,
         ground: Ground,
         mm_per_second: u64,
     ) -> u32 {
         let foot = Strike {
             grams: (BODY_GRAMS + load) * FOOT_PERMILLE / 1000,
             rings: (self.of_material(SOLE), self.grounds[ground as usize]),
+            mm_per_second,
         };
-        let shaken = worn.map(|(grams, material)| {
+        let shaken = worn.into_iter().map(|(grams, material)| {
             let own = self.of_material(material);
             Strike {
                 grams: grams * SHAKEN_PERMILLE / 1000,
                 rings: (own, own),
+                mm_per_second: bends(mm_per_second),
             }
         });
-        carries([foot].into_iter().chain(shaken), mm_per_second)
+        carries([foot].into_iter().chain(shaken))
     }
+}
+
+/// How fast a body bends that goes at this speed, told as the speed of the walk at which it bends as
+/// fast: the same at a full walk, nothing for one that stands, and never less for a faster one.
+fn bends(mm_per_second: u64) -> u64 {
+    const LONGEST: u64 = STEP_MILLIMETRES as u64;
+    const WALK: u64 = WALK_MILLIMETRES_PER_SECOND as u64;
+    let grown = (LONGEST - SHORTEST_STEP_MILLIMETRES) * mm_per_second;
+    mm_per_second * LONGEST * WALK / (SHORTEST_STEP_MILLIMETRES * WALK + grown)
 }
 
 /// How far something is heard, and how far each cell within it is [mm], and those next to them, so
@@ -108,19 +138,23 @@ pub struct Reach {
     pub cells: Vec<(Cell, u32)>,
 }
 
-/// So much of one substance against another.
+/// So much of one substance against another, and how fast.
 #[derive(Clone, Copy, Debug)]
 struct Strike {
     grams: u32,
     rings: (u64, u64),
+    mm_per_second: u64,
 }
 
 /// How far an ordinary ear can be [mm] and just hear these at once. What they strike with adds up,
 /// and the distance goes with its square root.
-fn carries(all: impl IntoIterator<Item = Strike>, mm_per_second: u64) -> u32 {
-    let of = |s: Strike| u128::from(s.grams) * u128::from(s.rings.0) * u128::from(s.rings.1);
+fn carries(all: impl IntoIterator<Item = Strike>) -> u32 {
+    let of = |s: Strike| {
+        let rings = u128::from(s.rings.0) * u128::from(s.rings.1);
+        u128::from(s.grams) * rings * u128::from(s.mm_per_second).pow(2)
+    };
     let all: u128 = all.into_iter().map(of).sum();
-    let far = (all * u128::from(mm_per_second).pow(2) / FAINTEST).isqrt();
+    let far = (all / FAINTEST).isqrt();
     u32::try_from(far).unwrap_or(u32::MAX)
 }
 

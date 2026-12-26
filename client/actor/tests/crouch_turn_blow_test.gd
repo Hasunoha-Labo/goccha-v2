@@ -11,7 +11,7 @@ const Blow := preload("res://actor/fall_blow.gd")
 const StruckSway := preload("res://actor/struck_sway.gd")
 
 const RATES: Array[float] = [30.0, 60.0, 144.0, 240.0]
-const WEAPONS: Array[String] = ["", "sword", "spear"]
+const WEAPONS: Array[String] = ["", "sword", "spear", "great_sword", "halberd"]
 const ARMORS: Array[String] = ["", "vest", "scale_armor"]
 const CASES := 120
 

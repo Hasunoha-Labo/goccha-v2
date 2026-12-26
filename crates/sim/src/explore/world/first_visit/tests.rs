@@ -8,7 +8,7 @@ use super::Unvisited;
 use crate::explore::dungeon::{self, EntryLaws, FloorLaws};
 use crate::explore::ecs::audit::Flaw;
 use crate::explore::fixture::start_text;
-use crate::explore::items::shipped::CONTENT;
+use crate::explore::items::shipped::OWN;
 use crate::explore::surface::mouths;
 use crate::explore::{
     Change, Dungeons, EntranceKind, Kind, RegionInput, SiteRole, Start, TICK_MICROS,
@@ -32,8 +32,8 @@ fn definitions<'a>(content: &'a Content, dungeons: Dungeons<'a>) -> Definitions<
     }
 }
 
-fn shipped() -> Definitions<'static> {
-    definitions(&CONTENT, Dungeons::built_in())
+fn own() -> Definitions<'static> {
+    definitions(&OWN, Dungeons::built_in())
 }
 
 /// As far apart as the caves of the game are to be [m].
@@ -44,7 +44,7 @@ fn begun(seed: u64, apart: Option<i32>) -> World {
 }
 
 fn begun_by(seed: u64, apart: Option<i32>, dungeons: Dungeons) -> Result<World, Refusal> {
-    let mut given = Given::at_midnight(&CONTENT, APPRAISAL, COMBAT, VITALS, dungeons);
+    let mut given = Given::at_midnight(&OWN, APPRAISAL, COMBAT, VITALS, dungeons);
     given.start = Start::read(&start_text(8, 0)).unwrap();
     given.start.cave_spacing = apart;
     UnderWay::with_every_dungeon(seed, SurfaceTuning::STANDARD, &given)?.arrive()
@@ -128,7 +128,8 @@ fn a_cave_is_the_same_whenever_and_in_whatever_order_it_is_entered() {
         leave(&mut back);
         back.advance(TICK_MICROS);
     }
-    let mut kinds = std::collections::BTreeSet::new();
+    let colony = OWN.dwellers().places.rock_cave.iter();
+    let colony: usize = colony.map(|own| own.count.get() as usize).sum();
     for &cave in caves {
         // One is as it was made when nobody has moved there yet.
         let mut alone = NEW.clone();
@@ -137,12 +138,10 @@ fn a_cave_is_the_same_whenever_and_in_whatever_order_it_is_entered() {
         assert_eq!((area.clone(), there.clone()), found(&forth, cave));
         assert_eq!(area, found(&back, cave).0);
         assert_eq!(there.len(), found(&back, cave).1.len());
-        assert!(there.iter().any(|one| one.starts_with("Some(Creature")));
+        let creatures = there.iter().filter(|one| one.starts_with("Some(Creature"));
+        assert_eq!(creatures.count(), colony);
         assert!(!there.iter().any(|one| one.contains("silver_ring")));
-        kinds.insert(there.len());
     }
-    // Some have room for the bats and some do not.
-    assert!(kinds.len() > 1, "{kinds:?}");
     assert_eq!(forth.chest_contents().len(), NEW.chest_contents().len());
 }
 
@@ -158,7 +157,7 @@ fn same(cut: &World, uncut: &World, cave: EntityId) {
 #[test]
 fn a_journey_keeps_the_caves_it_has_yet_to_visit() {
     let swarm = json!([{"enemy": "cave_bat", "count": 8}]);
-    let dwellers = |of| CONTENT.with(&[Change::new(Kind::Dwellers, None, "/places/rock_cave", of)]);
+    let dwellers = |of| OWN.with(&[Change::new(Kind::Dwellers, None, "/places/rock_cave", of)]);
     let (nobody, swarm) = (dwellers(json!([])).unwrap(), dwellers(swarm).unwrap());
     let wide = LAYOUTS.replace("rock_cave\t32\t26\t3\t2", "rock_cave\t44\t34\t3\t3");
     assert_ne!(wide, LAYOUTS);
@@ -166,7 +165,7 @@ fn a_journey_keeps_the_caves_it_has_yet_to_visit() {
     let path = dir.path().join("journey");
     let caves = &caves(&NEW)[..4];
     let mut uncut = NEW.clone();
-    uncut.save_with(&path, shipped()).unwrap();
+    uncut.save_with(&path, own()).unwrap();
     let built_in = Dungeons::built_in();
     let laid = Dungeons {
         layouts: &wide,
@@ -255,7 +254,9 @@ fn an_audit_takes_in_a_new_cave_and_nothing_else_new() {
     }
     // The same creatures once more, on a floor that was there.
     let posted = w.unvisited.clone().unwrap();
-    w.post(Plane::below(caves[0]), &posted.beasts).unwrap();
+    let one = std::iter::once(("iron_beetle", 1));
+    let put = w.settle(Plane::below(caves[0]), one, &posted.beasts);
+    assert_eq!(put.unwrap().len(), 1);
     assert_eq!(audit.check(&w).unwrap_err().flaw, Flaw::Extra);
 }
 
@@ -318,7 +319,7 @@ fn any_kind_of_place_is_dug_on_entry_where_its_row_says_so() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("journey");
     for &id in ruins.iter().chain(&caves[..2]) {
-        w.save_with(&path, definitions(&CONTENT, layouts(&text)))
+        w.save_with(&path, definitions(&OWN, layouts(&text)))
             .unwrap();
         visit(&mut w, id);
         audit.check(&w).unwrap();
@@ -330,7 +331,7 @@ fn any_kind_of_place_is_dug_on_entry_where_its_row_says_so() {
         assert!(there.iter().any(|one| one.starts_with("Some(Creature")));
         // Also where the row is back at the start since: the journey says what waits.
         for now in [layouts(&text), Dungeons::built_in()] {
-            let now = definitions(&CONTENT, now);
+            let now = definitions(&OWN, now);
             let mut unmade = World::resume_with(&path, now).unwrap();
             visit(&mut unmade, id);
             same(&unmade, &w, id);
@@ -353,8 +354,8 @@ fn any_kind_of_place_is_dug_on_entry_where_its_row_says_so() {
     );
 
     // A journey that began with them dug keeps them, whatever the row says later.
-    NEW.save_with(&path, shipped()).unwrap();
-    let later = definitions(&CONTENT, layouts(&text));
+    NEW.save_with(&path, own()).unwrap();
+    let later = definitions(&OWN, layouts(&text));
     assert!(World::resume_with(&path, later).unwrap() == *NEW);
 }
 

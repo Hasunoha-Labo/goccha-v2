@@ -7,9 +7,42 @@
 //! cells it is written in ([`goccha_map::Plan`]), so it is written in the cells to the south or
 //! east of its line: the rooms are the same size whichever way the house faces.
 use super::dungeon::mix;
-use goccha_definitions::house::{Annex, House, ROOM_CELLS};
+use super::surface::{BuildingRole, Livelihood};
+use goccha_definitions::house::{Annex, FILE, House, Houses, Kind, ROOM_CELLS};
 use goccha_map::{Building, Catalogue, Cell, Facing, Plan, Storey, Thing};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
+
+/// What the settlements are built from, as it is in the repository this was built from. A land
+/// follows from its seed alone, so the sizes of its houses are as fixed as the breadth of its roads.
+pub(super) struct Shipped {
+    pub houses: Houses,
+    pub known: Catalogue,
+}
+
+pub(super) static SHIPPED: LazyLock<Shipped> = LazyLock::new(|| {
+    let houses = include_str!("../../../../content/houses/houses.json");
+    let exterior = include_str!("../../../../client/exterior/catalog.json");
+    let furniture = include_str!("../../../../client/furniture/catalog.json");
+    Shipped {
+        houses: goccha_definitions::read(FILE, houses).expect("valid built-in houses"),
+        known: Catalogue::read(exterior, furniture).expect("valid built-in catalogues"),
+    }
+});
+
+/// What a building of this role is built as.
+pub(super) fn kind(role: BuildingRole) -> Kind {
+    use Livelihood::*;
+    match role {
+        BuildingRole::GeneralStore => Kind::GeneralStore,
+        BuildingRole::TavernInn => Kind::TavernInn,
+        BuildingRole::TownHall => Kind::TownHall,
+        BuildingRole::Chapel => Kind::Chapel,
+        BuildingRole::House => Kind::House,
+        BuildingRole::Workshop(Mining | Trade) => Kind::Smithy,
+        BuildingRole::Workshop(Farming | Fishing | Forestry) => Kind::Storehouse,
+    }
+}
 
 /// The rows of a house as it stands in the world, from the ground up.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -315,6 +348,18 @@ fn windows(marks: &mut BTreeMap<Cell, char>, kept: &BTreeSet<Cell>, side: (i32, 
             marks.insert(run[n - 1 - i], 'w');
         }
     }
+}
+
+/// The rows of a storey as they show from outside: nothing within the outer cells is told.
+pub fn outside(plan: &Plan) -> Vec<String> {
+    let mut rows = plan.rows();
+    for c in plan.cells() {
+        if SIDES.iter().all(|&side| plan.covers(beside(c, side))) {
+            let at = c.x as usize;
+            rows[c.y as usize].replace_range(at..=at, ".");
+        }
+    }
+    rows
 }
 
 /// `house` built with its north-west corner at `at`; `None` where `known` lacks a name of the

@@ -4,8 +4,16 @@
   "places": {
     "abandoned_mine": [
       {
-        "enemy": "cave_bat",
+        "enemy": "slime",
         "count": 3
+      },
+      {
+        "enemy": "cave_spider",
+        "count": 1
+      },
+      {
+        "enemy": "cave_spider",
+        "count": 1
       }
     ],
     "crypt": [

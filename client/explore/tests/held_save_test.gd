@@ -16,7 +16,10 @@ func _sidestep() -> String:
 	if is_equal_approx(drive.view.camera.yaw, FreeCamera.QUARTER_YAW):
 		return "the view was not turned, so this shows nothing"
 	drive.hold(KEY_UP, true)
-	_play(70)
+	for i in 240:
+		if _toward_foe().length() <= 3.85 * GocchaExplore.UNITS_PER_TILE:
+			break
+		drive.frame(TICK)
 	drive.hold(KEY_UP, false)
 	if not _until_windup(100):
 		return "no charge"

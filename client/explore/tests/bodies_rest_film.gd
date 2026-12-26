@@ -215,6 +215,7 @@ func _film_six_dying() -> String:
 			for i in bodies.size():
 				_show(bodies[i], rows[i], clock, sways[i])
 			_look(_spot, 8.2 if view_name == "near" else PLAY, 31.0 if view_name == "near" else 39.0, 0.50)
+			view.terrain.run_wind(1.0 / FPS)
 			await RenderingServer.frame_post_draw
 			film.add(root.get_texture().get_image())
 		var err := film.finish()
@@ -273,6 +274,7 @@ func _film_mimic(how: String) -> String:
 			seen = tgt if not seen.is_finite() else seen.lerp(tgt, 0.09)
 			focus = seen
 		_look(focus, NEAR if how == "near" else PLAY, 31.0 if how == "near" else 39.0, 0.40)
+		view.terrain.run_wind(1.0 / FPS)
 		await RenderingServer.frame_post_draw
 		film.add(root.get_texture().get_image())
 	mimic.free()

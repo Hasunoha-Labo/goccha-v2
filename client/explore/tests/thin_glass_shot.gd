@@ -15,6 +15,7 @@ extends "res://explore/tests/glass_shot.gd"
 const Wood := preload("res://explore/tests/wood_world.gd")
 const Vegetation := preload("res://explore/v1_look/vegetation.gd")
 const Plants := preload("res://plants/plants.gd")
+const Things := preload("res://explore/see_through/things.gd")
 const Prepare := preload("res://explore/see_through/prepare.gd")
 const OwnLook := preload("res://explore/see_through/own_look.gd")
 const Kit := preload("res://explore/v1_look/kit.gd")
@@ -99,13 +100,31 @@ func _goes_from_afar_too(drive: Driver, tree: Vector2i) -> void:
 static func _standing(things: Dictionary, at: Vector2) -> Wood:
 	var world: Wood = Wood.grown([], at)
 	for cell: Vector2i in things:
-		world.stand(cell, things[cell])
+		if things[cell] == "house":
+			_build(world, cell)
+		else:
+			world.stand(cell, things[cell])
 	world.look()
 	return world
 
 
+## A house of the towns whose north-east cell is `cell`.
+static func _build(world: Wood, cell: Vector2i) -> void:
+	for house: Dictionary in Wood.houses("house"):
+		var north: String = house.storeys[0].rows[0]
+		if not north.ends_with("_"):
+			world.build(house, cell - Vector2i(north.length() - 1, 0))
+			return
+
+
+## What stands in `cell`, whoever draws it.
+static func _standing_in(view: Node3D, cell: Vector2i) -> Things.Standing:
+	var house: Things.Standing = view.houses.standing(cell)
+	return house if house != null else view.land.standing(cell)
+
+
 func _show(view: Node3D, shown: bool) -> void:
-	for holder: Node3D in view.terrain.get_children() + view.land.get_children():
+	for holder: Node3D in view.terrain.get_children() + view.land.get_children() + view.houses.get_children():
 		for node in holder.get_children():
 			if node.name.begins_with("Thin_"):
 				node.get_node("Staying").visible = shown
@@ -211,7 +230,7 @@ func _change_of_form_of_what_is_remembered(feature: String, hour: int) -> void:
 	drive.frame(3.0)
 	for i in 90:
 		drive.frame()
-	if world.land(0)[cell].visible or drive.view.land.standing(cell).memory != 1.0:
+	if world.land(0)[cell].visible or _standing_in(drive.view, cell).memory != 1.0:
 		failures.append("the %s is not out of sight" % feature)
 	print("%s, remembered at %d:00" % [feature, hour])
 	for view: Array in [[39.0, 15.5], [12.0, 40.0]]:
@@ -246,7 +265,6 @@ func _a_plant_looks_as_it_does(id: String, shape: String, far: bool) -> void:
 	var world := _standing({cell: "fence"}, Vector2(18.5, 14.5))
 	world.clock.hour = 12
 	var drive := _drive(world, 0)
-	Engine.time_scale = 0.0
 	var land: Node3D = drive.view.land
 	var node: MeshInstance3D = land.get_node("Cell_%d_%d" % [cell.x, cell.y])
 	node.mesh = Plants.mesh(id, shape, "", "", far)
@@ -290,7 +308,6 @@ func _a_plant_looks_as_it_does(id: String, shape: String, far: bool) -> void:
 	node.set_meta("visible", false)
 	land._make_whole(cell)
 	await _dimmed_shows_nowhere(drive, cell, [39.0, 15.5], id)
-	Engine.time_scale = 1.0
 	await drive.dispose()
 
 
@@ -370,9 +387,12 @@ func _as_it_begins_to_go(drive: Driver, cell: Vector2i, view: Array) -> Array[Im
 	drive.view.camera.distance = view[1]
 	drive.frame(0.0)
 	var pictures: Array[Image] = []
-	for step: Array in [[{}, 60.0], [{cell: true}, 0.001], [{cell: true}, 60.0]]:
-		drive.view.terrain.thin(step[0], step[1])
-		drive.view.land.thin(step[0], step[1])
+	# A tree is the terrain's; a house goes by the first of its cells.
+	var standing := _standing_in(drive.view, cell)
+	var place := cell if standing == null else standing.cell
+	for step: Array in [[{}, 60.0], [{place: true}, 0.001], [{place: true}, 60.0]]:
+		for source: Node3D in [drive.view.terrain, drive.view.land, drive.view.houses]:
+			source.thin(step[0], step[1])
 		pictures.append(await _shot())
 	return pictures
 
@@ -380,8 +400,6 @@ func _as_it_begins_to_go(drive: Driver, cell: Vector2i, view: Array) -> Array[Im
 ## The same wood twice, and once with an opponent behind a tree who is told of but out of sight.
 func _nothing_unseen_shows() -> void:
 	var pictures: Array[Image] = []
-	# Hold wind still across takes so swaying pines do not differ between identical frames.
-	Engine.time_scale = 0.0
 	for other: bool in [false, true, false]:
 		var world: Wood = Wood.grown([Vector2i(14, 18), Vector2i(12, 14)], Vector2(15.0, 17.9))
 		if other:
@@ -390,7 +408,6 @@ func _nothing_unseen_shows() -> void:
 		var drive := _drive(world, 0)
 		pictures.append(await _shot())
 		await drive.dispose()
-	Engine.time_scale = 1.0
 	pictures[1].save_png("/out/unseen.png")
 	for i: int in [2, 1]:
 		var differ := _differ(pictures[0], pictures[i])

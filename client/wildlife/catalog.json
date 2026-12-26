@@ -5554,6 +5554,7 @@
       "coat": "a65c2c",
       "dark": "3b2a22",
       "eye": "120e0c",
+      "mouth": "7d5650",
       "nose": "241f1d",
       "white": "bdb6a8"
      },
@@ -5565,6 +5566,7 @@
       "coat": "56575b",
       "dark": "29282a",
       "eye": "120e0c",
+      "mouth": "7d5650",
       "nose": "241f1d",
       "white": "a9a9a6"
      },
@@ -5576,6 +5578,7 @@
       "coat": "bdbcb6",
       "dark": "a3a29d",
       "eye": "120e0c",
+      "mouth": "7d5650",
       "nose": "241f1d",
       "white": "c4c4bf"
      },
@@ -5599,11 +5602,41 @@
       "root",
       "chest"
      ],
-     "loose": [],
-     "bytes": 167524,
-     "triangles": 776,
-     "surfaces": 5,
-     "joints": 19,
+     "loose": [
+      "head",
+      "jaw",
+      "thigh_b_l",
+      "thigh_b_r",
+      "thigh_f_l",
+      "thigh_f_r"
+     ],
+     "mouth": {
+      "joint": "jaw",
+      "parent": "head",
+      "hinge_m": [
+       0.0,
+       0.03125,
+       0.03125
+      ],
+      "upper_m": [
+       0.0,
+       0.0,
+       0.125
+      ],
+      "lower_m": [
+       0.0,
+       0.0,
+       0.125
+      ],
+      "depth_m": 0.09375,
+      "open_deg": 72.0,
+      "shut_deg": 0.0,
+      "inside": "mouth"
+     },
+     "bytes": 138820,
+     "triangles": 716,
+     "surfaces": 6,
+     "joints": 20,
      "size_m": [
       0.125,
       0.469,
@@ -5630,19 +5663,24 @@
      ],
      "radius_m": 0.483,
      "sweep_low_m": [
-      -0.188,
+      -0.186,
       -0.004,
       -0.483
      ],
      "sweep_high_m": [
-      0.175,
-      0.474,
-      0.389
+      0.176,
+      0.478,
+      0.422
      ],
      "turn_dps": {
       "rest": 0.0,
-      "move": 27.6,
-      "run": 97.0
+      "move": 27.5,
+      "run": 96.6,
+      "stalk": 78.2,
+      "bite": 0.0
+     },
+     "reach_m": {
+      "bite": 0.359
      },
      "motions": {
       "rest": {
@@ -5736,6 +5774,70 @@
        "fits_mps": [
         2.0,
         6.5
+       ]
+      },
+      "stalk": {
+       "seconds": 0.8,
+       "cycles": 3,
+       "stride_m": 0.32,
+       "speed_mps": 1.2,
+       "contacts": [
+        {
+         "joint": "foot_f_l",
+         "start": 0.02,
+         "share": 0.54
+        },
+        {
+         "joint": "foot_f_r",
+         "start": 0.52,
+         "share": 0.54
+        },
+        {
+         "joint": "foot_b_l",
+         "start": 0.8,
+         "share": 0.54
+        },
+        {
+         "joint": "foot_b_r",
+         "start": 0.3,
+         "share": 0.54
+        }
+       ]
+      },
+      "bite": {
+       "seconds": 0.633333,
+       "cycles": 1,
+       "stride_m": 0.0,
+       "speed_mps": 0.0,
+       "contacts": [
+        {
+         "joint": "foot_f_l",
+         "start": 0.0,
+         "share": 1.0
+        },
+        {
+         "joint": "foot_f_r",
+         "start": 0.0,
+         "share": 1.0
+        },
+        {
+         "joint": "foot_b_l",
+         "start": 0.0,
+         "share": 1.0
+        },
+        {
+         "joint": "foot_b_r",
+         "start": 0.0,
+         "share": 1.0
+        }
+       ],
+       "once": true,
+       "strikes": 0.266667,
+       "lets_go": 0.2,
+       "part": "head",
+       "fits_ticks": [
+        6,
+        20
        ]
       }
      },

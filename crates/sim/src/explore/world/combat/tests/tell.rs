@@ -124,3 +124,55 @@ fn the_blow_keeps_to_the_tell_at_its_edges() {
         }
     }
 }
+
+/// A charging windup reports its rush length in `tell.rush_ticks`, matching the final ticks over
+/// which the body actually moves; a standing windup reports 0; and changing `windup_ticks` or
+/// `ram.duration_ticks` in the enemy definition moves both the reported tell and the rush itself.
+#[test]
+fn a_charge_tell_gives_the_rush_length_and_follows_the_definition() {
+    let standing = raised();
+    assert_eq!(standing.combatants()[1].tell.unwrap().rush_ticks, 0);
+    assert_eq!(standing.combatants()[0].tell, None);
+
+    for (windup, ram_ticks) in [(48u64, 16u64), (64, 12), (40, 24)] {
+        let changes = [
+            ("/attack/windup_ticks", windup),
+            ("/ram/duration_ticks", ram_ticks),
+        ]
+        .map(|(field, ticks)| Change::new(Kind::Enemy, Some("iron_beetle"), field, ticks));
+        let content = OWN.with(&changes).unwrap();
+        let mut w = facing(&content).at_once();
+        let view = w.combatants();
+        let forward = direction(view[0].position, view[1].position);
+        w.apply(Command::SetMove(forward)).unwrap();
+        for _ in 0..70 {
+            tick(&mut w);
+        }
+        w.apply(Command::Stop).unwrap();
+        assert!((0..100).any(|_| cue(&tick(&mut w), view[1].observed_id, Cue::Windup)));
+        let foe = w.combatants()[1].clone();
+        let tell = foe.tell.expect("charging windup has a tell");
+        assert_eq!(foe.phase_end_tick - foe.phase_start_tick, windup);
+        assert_eq!(tell.rush_ticks, ram_ticks);
+
+        // Step the traveller aside so the charge runs unhindered for all of its ticks.
+        let me = w.control.0;
+        let aim = foe.aim.unwrap();
+        w.individuals.move_character(me, |p, _, _| {
+            p.x += aim.y();
+            p.y -= aim.x();
+        });
+        let mut moved_ticks = Vec::new();
+        for _ in 0..windup {
+            let before = w.combatants()[1].position;
+            tick(&mut w);
+            let after = w.combatants()[1].position;
+            if after != before {
+                moved_ticks.push(w.tick - foe.phase_start_tick);
+            }
+        }
+        let first_rush = windup - ram_ticks + 1;
+        let expected: Vec<u64> = (first_rush..=windup).collect();
+        assert_eq!(moved_ticks, expected, "windup={windup}, ram={ram_ticks}");
+    }
+}

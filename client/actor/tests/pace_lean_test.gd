@@ -6,7 +6,6 @@ extends "res://actor/tests/struck_sway_test.gd"
 const PaceLean := preload("res://actor/pace_lean.gd")
 const WALK := 2.4
 const RAMP := 6.0
-const WEAPONS: Array[String] = ["", "sword", "spear"]
 ## [the way it wants to go, ticks]: from a stand to a walk, to a stand, about, and to a stand.
 const COURSE := [[0, 8], [1, 44], [0, 44], [1, 30], [-1, 70], [0, 40]]
 ## How far it leans while the speed changes, and the most it ever does [rad].
@@ -17,19 +16,26 @@ const SMOOTH := 0.008
 const WITH_IT := 0.2
 
 
+## The hero with each weapon, and with none.
+static func bodies() -> Array:
+	return [""] + Array(CombatGear.weapon_keys())
+
+
 func _run() -> void:
 	_find_hardest()
-	var failures: Array[String] = []
-	for check: Callable in [_leans_with_the_speed, _is_the_same_at_any_frame_rate, _a_wall_and_a_warp_do_not_throw_it, _keeps_its_blow_true, _adds_to_a_blow]:
+	Shares.run(self, _trial)
+
+
+## What has nothing to do with a weapon is tried once, with none.
+func _trial(weapon: String) -> String:
+	if weapon != "":
+		return _adds_to_a_blow(weapon)
+	var failures := PackedStringArray()
+	for check: Callable in [_leans_with_the_speed, _is_the_same_at_any_frame_rate, _a_wall_and_a_warp_do_not_throw_it, _keeps_its_blow_true, _adds_to_a_blow.bind(weapon)]:
 		var failure: String = check.call()
 		if failure != "":
 			failures.append("%s: %s" % [check.get_method(), failure])
-	if not failures.is_empty():
-		push_error("\n".join(failures))
-		quit(1)
-		return
-	print("GOCCHA_TEST_OK")
-	quit()
+	return "\n".join(failures)
 
 
 ## What the world would report of COURSE, tick by tick: {speed, at, heading}.
@@ -120,21 +126,20 @@ func _keeps_its_blow_true() -> String:
 
 ## Four of the hero: with neither, with either and with both. With both, no part of the body changes
 ## its pace by more than with each added up, and a little for the parts turning each other's way.
-func _adds_to_a_blow() -> String:
+func _adds_to_a_blow(weapon: String) -> String:
 	var worst := {"lean": [0.0, ""], "over": [0.0, ""]}
 	var kick := _kick(HERO)
-	for weapon in WEAPONS:
-		var own: Array = EnemyRecord.wielded(weapon) if weapon != "" else [16, 6, 28]
-		for struck in range(8, 200, 12):
-			for begins: int in [-1000, struck - own[0] - own[1] - 4, struck - own[0] + 3, struck - 3, struck + 14]:
-				if begins < 0 and begins != -1000:
-					continue
-				var seen := _beside(weapon, own, begins, struck)
-				var what := "%s, struck at %d, own blow at %d" % [weapon, struck, begins]
-				if seen.lean > worst.lean[0]:
-					worst.lean = [seen.lean, what]
-				if seen.over > worst.over[0]:
-					worst.over = [seen.over, what]
+	var own: Array = EnemyRecord.wielded(weapon) if weapon != "" else [16, 6, 28]
+	for struck in range(8, 200, 12):
+		for begins: int in [-1000, struck - own[0] - own[1] - 4, struck - own[0] + 3, struck - 3, struck + 14]:
+			if begins < 0 and begins != -1000:
+				continue
+			var seen := _beside(weapon, own, begins, struck)
+			var what := "%s, struck at %d, own blow at %d" % [weapon, struck, begins]
+			if seen.lean > worst.lean[0]:
+				worst.lean = [seen.lean, what]
+			if seen.over > worst.over[0]:
+				worst.over = [seen.over, what]
 	print("the lean alone changes a part's pace by %.4f m a tick at most (%s); beside a blow, which kicks it by %.4f, by %.4f more than both (%s)" % [
 			worst.lean[0], worst.lean[1], kick, worst.over[0], worst.over[1]])
 	if worst.lean[0] > SMOOTH:

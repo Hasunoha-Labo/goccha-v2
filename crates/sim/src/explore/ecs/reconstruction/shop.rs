@@ -1,7 +1,10 @@
-//! Wire form of a shopkeeper, and of the house its caravan comes from. The prices and the rules of
+//! Wire form of a shop, and of the house its caravan comes from. The prices and the rules of
 //! a visit travel in the header with the definitions they are in.
+use super::records::TiesRecord;
+use crate::explore::Area;
 use crate::explore::trade::caravan::{Caravan, Range};
-use crate::explore::trade::{Prices, Shop, TradingHouse};
+use crate::explore::trade::{Prices, Shift, Shop, TradingHouse};
+use goccha_deeds::Ties;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -11,6 +14,10 @@ pub(super) struct ShopRecord {
     #[serde(skip)]
     prices: Option<Arc<Prices>>,
     range: Range,
+    shift: Option<Shift>,
+    #[serde(with = "TiesRecord")]
+    ties: Ties,
+    vacant_since: Option<u64>,
 }
 
 impl From<Shop> for ShopRecord {
@@ -18,6 +25,9 @@ impl From<Shop> for ShopRecord {
         Self {
             prices: Some(shop.prices),
             range: shop.range,
+            shift: shop.shift,
+            ties: shop.ties,
+            vacant_since: shop.vacant_since,
         }
     }
 }
@@ -27,10 +37,15 @@ impl ShopRecord {
         self.prices = Some(Arc::clone(prices));
     }
 
-    pub(super) fn restore(self) -> Option<Shop> {
-        Some(Shop {
+    pub(super) fn restore(self, surface: &Area, tick: u64) -> Option<Shop> {
+        let ok = self.vacant_since.is_none_or(|s| s <= tick)
+            && self.shift.is_none_or(|sh| sh.valid(surface));
+        ok.then_some(Shop {
             prices: self.prices?,
             range: self.range,
+            shift: self.shift,
+            ties: self.ties,
+            vacant_since: self.vacant_since,
         })
     }
 }

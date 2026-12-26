@@ -493,11 +493,11 @@ fn an_ordered_walk_ends_against_it_or_goes_round() {
 #[test]
 fn the_creatures_walk_as_they_did() {
     for (kind, told) in [
-        ("iron_beetle", (1819, 62, 0xd71b_86da_4d1a_9da8)),
-        ("cave_bat", (2098, 0, 0xffd6_54ff_cc54_80d6)),
+        ("iron_beetle", (1743, 49, 0x995e_cd26_e035_cb01)),
+        ("cave_bat", (2096, 0, 0x4560_79b3_bf34_f50d)),
     ] {
         let rules = RULES.replace("iron_beetle", kind);
-        let base = region().with_encounter(&rules, &CONTENT).unwrap();
+        let base = region().with_encounter(&rules, &OWN).unwrap();
         let base = base.with_foe_ahead();
         let (me, it) = (base.control.0, base.individuals.creatures()[0]);
         let home = base.position(it);

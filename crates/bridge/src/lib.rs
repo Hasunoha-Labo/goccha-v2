@@ -1,12 +1,13 @@
-use goccha_sim::explore::definitions::place::Places;
+use goccha_sim::explore::definitions::{Value, place::Places};
 use goccha_sim::explore::{
-    BagView, BuildingRole, Cell, Chain, Command, Content, Dungeons, ELEVATION_UNITS_PER_STEP,
-    EntityId, EntityKind, EntityView, EntranceKind, Event, Fault, Feature, Floor, Given, Ground,
-    LandView, Leads, Livelihood, LootRefusal, LootView, MAX_HEIGHT_STEPS, MAX_TICKS_PER_ADVANCE,
-    MILLIMETRES_PER_HEIGHT_STEP, MILLIMETRES_PER_TILE, MOVE_FULL, MoveIntent, OldKind, PersonView,
-    Pos, Refusal, RegionInput, RescueRefusal, Rules, Settlement, SiteRole, Start, Stone,
-    SurfaceTuning, TICK_MICROS, TICKS_PER_SECOND, Terrain, TradeRefusal, TradeView, UNITS_PER_TILE,
-    UnderWay, Velocity, VitalsView, World, fixture,
+    BagView, BuildingRole, BuildingView, Cell, Chain, Command, Content, Dungeons,
+    ELEVATION_UNITS_PER_STEP, EntityId, EntityKind, EntityView, EntranceKind, Event, Fault,
+    Feature, Floor, Given, Ground, LandView, Leads, Livelihood, LootRefusal, LootView,
+    MAX_HEIGHT_STEPS, MAX_TICKS_PER_ADVANCE, MILLIMETRES_PER_HEIGHT_STEP, MILLIMETRES_PER_TILE,
+    MOVE_FULL, MoveIntent, OldKind, Outside, PersonView, Pos, Refusal, RegionInput, RescueRefusal,
+    Rules, Settlement, SiteRole, Start, Stone, SurfaceTuning, TICK_MICROS, TICKS_PER_SECOND,
+    Terrain, TradeRefusal, TradeView, UNITS_PER_TILE, UnderWay, Velocity, VitalsView, World,
+    fixture,
 };
 use godot::prelude::*;
 
@@ -282,6 +283,15 @@ impl GocchaExplore {
     #[constant]
     const RAMP_MILLISECONDS: i64 = SurfaceTuning::STANDARD.ramp_milliseconds;
 
+    /// How near the stairs the world lets them be taken, in position units.
+    #[constant]
+    const STAIRS_REACH_UNITS: i64 = goccha_sim::explore::STAIRS_REACH as i64;
+    /// The cells of a bag, across and down.
+    #[constant]
+    const BAG_COLUMNS: i64 = goccha_sim::explore::BAG_COLUMNS as i64;
+    #[constant]
+    const BAG_ROWS: i64 = goccha_sim::explore::BAG_ROWS as i64;
+
     #[constant]
     const DEFAULT_RADIUS_M: i64 = SurfaceTuning::STANDARD.radius_m as i64;
 
@@ -391,6 +401,114 @@ impl GocchaExplore {
             .unwrap_or_default()
             .as_str()
             .into()
+    }
+
+    /// What a kind of enemy or wild animal is called, from `content/enemies/enemies.json`
+    /// or `content/animals/animals.json` under `root`. "" for anything else or an unreadable file.
+    #[func]
+    fn enemy_name(root: GString, kind: GString) -> GString {
+        use goccha_sim::explore::definitions::{
+            animal::Animals,
+            content::{ANIMALS, ENEMIES},
+            enemy::Enemies,
+            read,
+        };
+        let root = root.to_string();
+        let base = std::path::Path::new(&root);
+        let Ok(text) = std::fs::read_to_string(base.join(ENEMIES)) else {
+            return GString::new();
+        };
+        let Ok(enemies) = read::<Enemies>(ENEMIES, &text) else {
+            return GString::new();
+        };
+        let kind = kind.to_string();
+        if let Some(enemy) = enemies.records.iter().find(|e| e.id.as_str() == kind) {
+            return enemy.name.as_str().into();
+        }
+        let Ok(text) = std::fs::read_to_string(base.join(ANIMALS)) else {
+            return GString::new();
+        };
+        let Ok(animals) = read::<Animals>(ANIMALS, &text) else {
+            return GString::new();
+        };
+        animals
+            .records
+            .iter()
+            .find(|animal| animal.id.as_str() == kind)
+            .map(|animal| animal.name.as_str())
+            .unwrap_or_default()
+            .into()
+    }
+
+    /// Every weapon by its id, in the order of the definitions under `root`, as it is before anybody
+    /// takes it up: "size" and "broken_size" (width, height and thickness), "radius" and "strikes_at"
+    /// (how far from the hand its weight and what strikes lie), all 1024 to a metre; "width_mm" of what
+    /// strikes, whether that is an "edge" and a "point"; whether it takes "both_hands"; and "loads", how
+    /// hard it is to swing beside the least that takes both, by the id of its material and by "" as it
+    /// is defined. It tells of no piece in the world. {} and an error in the log if the rules cannot be read.
+    #[func]
+    fn weapons(root: GString) -> VarDictionary {
+        let mut told = VarDictionary::new();
+        let rules = match rules(&root) {
+            Ok(rules) => rules,
+            Err(refusal) => {
+                godot_error!("{refusal}");
+                return told;
+            }
+        };
+        let sides = |[x, y, z]: [u32; 3]| Vector3i::new(x as i32, y as i32, z as i32);
+        for weapon in goccha_sim::explore::weapons(&rules) {
+            let mut loads = vdict! { "" => weapon.load };
+            for (material, load) in &weapon.loads {
+                loads.set(material.as_str(), *load);
+            }
+            let row = vdict! {
+                "size" => sides(weapon.size),
+                "broken_size" => sides(weapon.broken_size),
+                "radius" => i64::from(weapon.radius),
+                "strikes_at" => i64::from(weapon.strikes_at),
+                "width_mm" => i64::from(weapon.form.width),
+                "edge" => weapon.form.is_edge(),
+                "point" => weapon.form.is_point(),
+                "both_hands" => weapon.both_hands,
+                "loads" => &loads,
+            };
+            told.set(weapon.id.as_str(), &row);
+        }
+        told
+    }
+
+    /// What a blow knocks off each material and substance, by its id: "drops", "sparks",
+    /// "splinters", "chips", "grains" or "" for nothing. {} and an error in the log if the rules under
+    /// `root` cannot be read.
+    #[func]
+    fn sheds(root: GString) -> VarDictionary {
+        let mut told = VarDictionary::new();
+        match rules(&root) {
+            Ok(rules) => {
+                for (of, shed) in goccha_sim::explore::sheds(&rules) {
+                    told.set(of, shed.code());
+                }
+            }
+            Err(refusal) => godot_error!("{refusal}"),
+        }
+        told
+    }
+
+    /// How each kind of ground rings under a foot, from 0 to 10,000, by its name in terrain() and
+    /// land(). {} and an error in the log if the rules under `root` cannot be read.
+    #[func]
+    fn ground_rings(root: GString) -> VarDictionary {
+        let mut rings = VarDictionary::new();
+        match rules(&root) {
+            Ok(rules) => {
+                for (ground, ring) in goccha_sim::explore::ground_rings(&rules) {
+                    rings.set(ground_name(ground), ring as i64);
+                }
+            }
+            Err(refusal) => godot_error!("{refusal}"),
+        }
+        rings
     }
 
     /// Start a named development scenario, or null on invalid or missing data.
@@ -551,6 +669,12 @@ impl GocchaExplore {
             error,
             |begun| vdict! { "under_way" => &Gd::from_object(begun).to_variant() },
         )
+    }
+
+    /// Whether the text of content/journey/start.json places natural caves on the land.
+    #[func]
+    fn start_has_caves(start: GString) -> bool {
+        Start::read(&start.to_string()).is_ok_and(Start::has_caves)
     }
 
     /// The number of the land this journey is on, also of a resumed one. `expedition` begins the
@@ -920,6 +1044,9 @@ impl GocchaExplore {
                     "leads" => leads_name(stair.leads),
                     "outside" => stair.outside,
                 };
+                if let Some(walk) = stair.walk {
+                    way.set("walk", &walk_steps_record(walk));
+                }
                 if let Some(steps) = stair.steps {
                     let (x, y) = steps.towards;
                     way.set("towards", Vector2i::new(x, y));
@@ -933,6 +1060,7 @@ impl GocchaExplore {
         vdict! {
             "ways" => &ways,
             "available" => self.world.query(goccha_sim::explore::Query::UseStairs).is_ok(),
+            "walk_in" => self.world.passage_walk_steps().is_some(),
             "return_at" => &stair.map_or(Variant::nil(), |p| pos(p).to_variant()),
             "place" => self.world.place_below().map_or("", entrance_name),
         }
@@ -959,7 +1087,13 @@ impl GocchaExplore {
         for e in &o.entities {
             #[cfg(test)]
             budget::COPIES.set(budget::COPIES.get() + 1);
-            entities.push(&entity_record(e));
+            let mut rec = entity_record(e);
+            if e.kind == EntityKind::DungeonEntrance
+                && let Some(walk) = self.world.observed_walk_steps(e.id)
+            {
+                rec.set("walk", &walk_steps_record(walk));
+            }
+            entities.push(&rec);
         }
         let p = &o.player;
         let full = MOVE_FULL as f32;
@@ -1005,6 +1139,19 @@ impl GocchaExplore {
             sizes.set(name, i64::from(longest));
         }
         sizes
+    }
+
+    /// The longest side the rules take a building of this ground footprint, height, door side and
+    /// porch to have, in UNITS_PER_TILE.
+    #[func]
+    fn noticed_building(wide: i32, deep: i32, storeys: i32, out: Vector2i, has_porch: bool) -> i64 {
+        i64::from(goccha_sim::explore::noticed_building(
+            wide,
+            deep,
+            storeys,
+            (out.x, out.y),
+            has_porch,
+        ))
     }
 
     /// What the traveller knows of themselves, or an empty dictionary for a body without
@@ -1186,6 +1333,17 @@ impl GocchaExplore {
         out
     }
 
+    /// The buildings the character has seen any part of that are new to it since `since_revision`,
+    /// or not as they were: an array of {"at": Vector2i, the north-west corner of its rows,
+    /// "height": of its floor [steps], "storeys": [{"rows": [String]}] from the ground up, as they
+    /// show from outside, "look": as exterior.gd takes it, "fires": [[x, y]], where its chimneys
+    /// come out in the rows of the ground, "visible": whether any of it is in sight}.
+    #[func]
+    fn buildings(&self, since_revision: i64) -> VarArray {
+        let told = self.world.buildings_since(since_revision.max(0) as u64);
+        told.iter().map(|b| building_row(b).to_variant()).collect()
+    }
+
     /// What stands on each cell of land(0), for the map: `cells` are the indices of those cells row
     /// by row, `features` has a byte for every cell of the area (0 where it was never seen, 1 where
     /// it is bare and 2 and up in the order of features()), and `afar` are the indices of those
@@ -1274,10 +1432,62 @@ impl GocchaExplore {
     }
 }
 
+fn building_row(b: &BuildingView) -> VarDictionary {
+    let storey = |rows: &Vec<String>| {
+        let rows: VarArray = rows.iter().map(|row| row.to_variant()).collect();
+        vdict! { "rows" => &rows }.to_variant()
+    };
+    let storeys: VarArray = b.storeys.iter().map(storey).collect();
+    let mut look = VarDictionary::new();
+    for (name, value) in &b.look {
+        look.set(name.as_str(), &choice(value));
+    }
+    let fires = b.fires.iter();
+    let fires: VarArray = fires.map(|f| varray![f.x, f.y].to_variant()).collect();
+    vdict! {
+        "at" => cell(b.at),
+        "height" => i64::from(b.height),
+        "storeys" => &storeys,
+        "look" => &look,
+        "fires" => &fires,
+        "visible" => b.visible,
+    }
+}
+
+/// What was chosen for a building's look, as it is written in its file.
+fn choice(value: &Value) -> Variant {
+    match value {
+        Value::Null => Variant::nil(),
+        Value::Bool(b) => b.to_variant(),
+        Value::Number(n) => match n.as_i64() {
+            Some(whole) => whole.to_variant(),
+            None => n.as_f64().map_or(Variant::nil(), |part| part.to_variant()),
+        },
+        Value::String(s) => s.to_variant(),
+        Value::Array(all) => all.iter().map(choice).collect::<VarArray>().to_variant(),
+        Value::Object(fields) => {
+            let mut out = VarDictionary::new();
+            for (name, value) in fields {
+                out.set(name.as_str(), &choice(value));
+            }
+            out.to_variant()
+        }
+    }
+}
+
 impl GocchaExplore {
     fn known_floor(&self, number: i64) -> Option<Floor> {
         let floors = self.world.known_floors();
         floors.get(usize::try_from(number).ok()?).copied()
+    }
+}
+
+fn walk_steps_record(walk: goccha_sim::explore::WalkSteps) -> VarDictionary {
+    vdict! {
+        "towards" => Vector2i::new(walk.towards.0, walk.towards.1),
+        "line" => i64::from(walk.line),
+        "half_width" => i64::from(walk.half_width),
+        "shift" => i64::from(walk.shift),
     }
 }
 
@@ -1338,7 +1548,6 @@ fn person(own: &Option<PersonView>) -> VarDictionary {
     own.as_ref()
         .map_or_else(VarDictionary::new, objects::person)
 }
-
 fn land_entry(world: &World, l: LandView) -> VarDictionary {
     #[cfg(test)]
     budget::COPIES.set(budget::COPIES.get() + 1);
@@ -1384,6 +1593,7 @@ fn events(events: Vec<Event>) -> Array<VarDictionary> {
                 cue,
                 weapon,
                 through,
+                outside,
             } => {
                 let mut told = vdict! {
                     "kind" => "combat",
@@ -1396,6 +1606,16 @@ fn events(events: Vec<Event>) -> Array<VarDictionary> {
                 }
                 if let Some(through) = through {
                     told.set("through", i64::from(through));
+                }
+                // What the blow met is made of, "" for armor whose material does not show, and with
+                // armor its look.
+                match outside {
+                    Some(Outside::Body(of)) => told.set("outside", of.as_str()),
+                    Some(Outside::Worn { look, material }) => {
+                        told.set("outside", material.unwrap_or_default().as_str());
+                        told.set("worn", look.as_str());
+                    }
+                    None => {}
                 }
                 told
             }
@@ -1437,6 +1657,22 @@ fn events(events: Vec<Event>) -> Array<VarDictionary> {
                 "kind" => "hunger_tier",
                 "tick" => tick as i64,
                 "tier" => tier.key(),
+            },
+            Event::FloorChanged {
+                tick,
+                from,
+                to,
+                towards,
+                shift,
+                down,
+            } => vdict! {
+                "kind" => "floor_changed",
+                "tick" => tick as i64,
+                "from" => cell(from),
+                "to" => cell(to),
+                "towards" => Vector2i::new(towards.0, towards.1),
+                "shift" => i64::from(shift),
+                "down" => down,
             },
         });
     }
@@ -1593,7 +1829,6 @@ const fn building_kind(role: BuildingRole) -> SiteRole {
     SiteRole::Building {
         settlement: Settlement::Town,
         role,
-        frontage: (0, 1),
     }
 }
 

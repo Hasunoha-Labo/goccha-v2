@@ -34,8 +34,18 @@ fn material_weight_reaches_the_bag_once_and_stays_on_the_same_ecs_individual() {
         let plate = EquipmentProfile::worn(None, item).plate?;
         Some((plate.depth, plate.stuff.hardness()))
     };
+    let content = &crate::explore::items::shipped::CONTENT;
+    let expected_weight =
+        crate::explore::items::shipped::def_gear_weight(content, "scale_armor", "adamantite");
+    let expected_plate = (
+        crate::explore::items::shipped::def_plate_depth(content, "scale_armor"),
+        crate::explore::items::shipped::def_hardness(content, "adamantite"),
+    );
     assert_eq!(plate(w.individuals.item(other).as_ref()), None);
-    assert_eq!(plate(w.individuals.item(target).as_ref()), Some((219, 100)));
+    assert_eq!(
+        plate(w.individuals.item(target).as_ref()),
+        Some(expected_plate)
+    );
     let before = w.clone();
     assert_eq!(w.query(Query::PickUp(seen)), Ok(()));
     assert_eq!(w, before);
@@ -43,9 +53,9 @@ fn material_weight_reaches_the_bag_once_and_stays_on_the_same_ecs_individual() {
     let carried = w.clone();
     let view = carried.objects();
     carried.individuals.read_observer(w.control.0, |_, bag| {
-        assert_eq!(bag.unwrap().weight_g, 11160)
+        assert_eq!(bag.unwrap().weight_g, expected_weight)
     });
-    assert_eq!(view.bag.weight_g, 11160);
+    assert_eq!(view.bag.weight_g, expected_weight);
     assert_eq!(view.bag.items.len(), 1);
     assert_eq!(view.bag.items[0].weight_g, view.bag.weight_g);
     assert_eq!(view.bag.items[0].observed_id, seen);
@@ -74,7 +84,7 @@ fn material_weight_reaches_the_bag_once_and_stays_on_the_same_ecs_individual() {
         2
     );
     assert_eq!(parts.item, before.individuals.item(target));
-    assert_eq!(plate(parts.item.as_ref()), Some((219, 100)));
+    assert_eq!(plate(parts.item.as_ref()), Some(expected_plate));
     assert_eq!(
         carried.individuals.item(other),
         before.individuals.item(other)

@@ -8,23 +8,32 @@ extends SceneTree
 
 const Driver := preload("res://explore/tests/driver.gd")
 const CaseRunner := preload("res://explore/tests/case_runner.gd")
+const OwnNumbers := preload("res://explore/tests/own_numbers.gd")
 const WorldPort := preload("res://explore/world_port.gd")
 const UNIT := GocchaExplore.UNITS_PER_TILE
 const OPPONENT_KEYS := [
-	"armor", "heading", "kind", "observed_id", "phase", "phase_end_tick", "phase_start_tick",
-	"position", "weapon",
+	"act", "armor", "heading", "kind", "observed_id", "phase", "phase_end_tick", "phase_start_tick",
+	"position", "velocity", "weapon",
 ]
-## Added to an opponent's row only while it winds up: the ground its blow covers.
-const TELL_KEYS := ["far", "far_half", "near", "near_half", "reach"]
+## Added to an opponent's row only while it winds up: the ground its blow covers and any rush length.
+const TELL_KEYS := ["far", "far_half", "near", "near_half", "reach", "rush_ticks"]
 const CONTROLLED_KEYS := [
-	"armor", "heading", "hp", "kind", "max_hp", "observed_id", "phase", "phase_end_tick",
-	"phase_start_tick", "position", "weapon",
+	"act", "armor", "heading", "hp", "kind", "max_hp", "observed_id", "phase", "phase_end_tick",
+	"phase_start_tick", "position", "velocity", "weapon",
 ]
 const COMBAT_EVENT_KEYS := ["cue", "kind", "observed_id", "tick"]
 ## A swing also tells what it was made with.
 const SWING_EVENT_KEYS := ["cue", "kind", "observed_id", "tick", "weapon"]
 ## And a block how much came through all the same.
-const BLOCK_EVENT_KEYS := ["cue", "kind", "observed_id", "through", "tick"]
+const BLOCK_EVENT_KEYS := ["cue", "kind", "observed_id", "outside", "through", "tick"]
+## A piece of armour that met the blow also tells its look.
+const ARMOR_EVENT_KEYS := ["cue", "kind", "observed_id", "outside", "through", "tick", "worn"]
+const HURT_EVENT_KEYS := ["cue", "kind", "observed_id", "outside", "tick"]
+## What a row says of a piece in the hand and on the body, field by field.
+const WORDS := {
+	"hand": "^勢い (?<force>\\d+)　硬さ (?<hardness>\\d+)(　もろい)?　間合い (?<reach>[\\d.]+) m　予備 (?<windup>[\\d.]+) 秒 / 硬直 (?<recovery>[\\d.]+) 秒$",
+	"body": "^厚さ (?<thickness>[\\d.]+) mm　硬さ (?<hardness>\\d+)(　もろい)?$",
+}
 const FIGHT_TICKS := 1200
 ## A resting world advances this far at once, and shows a new minute well within this many strides.
 const STRIDE := GocchaExplore.MAX_TICKS_PER_ADVANCE
@@ -43,7 +52,14 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	# Start exactly as `just run` does: the default scene picks its own world.
+	# With numbers of the tests' own, so that the fight below ends as it says whatever the game is tuned to.
+	var own := DirAccess.create_temp("own")
+	var failure := OwnNumbers.put(own.get_current_dir())
+	if failure != "":
+		push_error(failure)
+		quit(1)
+		return
+	# Else start as `just run` does: the default scene picks its own world.
 	var view: Node3D = load(Driver.SCENE).instantiate()
 	root.add_child(view)
 	view.set_process(false)
@@ -141,7 +157,7 @@ func _rows_are_public(port: RefCounted) -> String:
 		if keys != expected:
 			return "opponent row exposes %s" % [keys]
 		var cell := Vector2i((Vector2(row.position) / UNIT).floor())
-		if not land.has(cell) or not land[cell].visible:
+		if (port.is_below() or port.is_near(row.position)) and (not land.has(cell) or not land[cell].visible):
 			return "opponent %d listed at %s, which the observer does not see" % [row.observed_id, cell]
 	if controlled != 1:
 		return "expected one controlled row, got %d" % controlled
@@ -204,8 +220,8 @@ func _malformed_handles_change_nothing() -> String:
 
 
 ## A bag holding an issued sword, the departure cache's unidentified sword and a salve
-## shows the cache sword under its type with the weight of its silver, totals what
-## the rows show, and nothing the bridge returns names the hidden material.
+## shows the cache sword under its type, totals what the rows show, and nothing the bridge
+## returns names the hidden material.
 func _mixed_bag_shows_only_what_is_known() -> String:
 	var port: RefCounted = _port()
 	var taken := {}
@@ -228,8 +244,7 @@ func _mixed_bag_shows_only_what_is_known() -> String:
 		return "bag total %d is not the sum %d of its rows" % [port.objects.bag.weight_g, total]
 	var cache: Dictionary = rows[taken["未鑑定の剣"]]
 	var issued: Dictionary = rows[taken["鉄製の剣"]]
-	if cache.identified or cache.name != "未鑑定の剣" or cache.weight_g != 3240 or issued.weight_g != 3600 \
-			or cache.appearance != issued.appearance:
+	if cache.identified or cache.name != "未鑑定の剣" or cache.appearance != issued.appearance:
 		return "the unidentified sword shows more than its type: %s" % [cache]
 	var shown := var_to_str([port._world.snapshot(), port._world.object_snapshot()])
 	for word: String in _cache_material():
@@ -249,22 +264,34 @@ func _cache_material() -> Array[String]:
 	return [material.id, material.name.trim_suffix("製")]
 
 
+## The numbers of a piece as the same row says them in words, by field, and how far each may be off
+## as those are rounded.
+func _in_words(row: Dictionary) -> Dictionary:
+	var said := RegEx.create_from_string(WORDS[row.slot]).search(row.description)
+	if said == null:
+		return {}
+	var rounding := 0.005
+	var numbers := {"hardness": [said.get_string("hardness").to_float(), 0.0]}
+	if row.slot == "body":
+		numbers.thickness = [said.get_string("thickness").to_float() * 100.0, 0.001]
+		return numbers
+	numbers.force = [said.get_string("force").to_float(), 0.0]
+	numbers.reach = [said.get_string("reach").to_float() * UNIT, rounding * UNIT + 0.001]
+	for part: String in ["windup", "recovery"]:
+		var ticks: float = _port().ticks_per_second()
+		numbers[part + "_ticks"] = [said.get_string(part).to_float() * ticks, rounding * ticks + 0.001]
+	return numbers
+
+
 ## Rows carry gear_stats only for gear their holder has identified, with exactly the fields
-## of its slot as integers. Putting on another piece changes no other row's numbers. Plays
-## its own new game without a scene, so the fight below starts as before.
+## of its slot as integers, the same as the row says in words. Putting on another piece changes no
+## other row's numbers, and knowing a piece changes nothing of its weight. Plays its own new game
+## without a scene, so the fight below starts as before.
 func _gear_stats_need_identification() -> String:
 	var port := WorldPort.new()
 	port.observe()
-	var stats := {
-		"鉄製の剣": {"force": 30, "hardness": 60, "reach": 1536, "windup_ticks": 10, "recovery_ticks": 16},
-		"鉄製の槍": {"force": 28, "hardness": 60, "reach": 2304, "windup_ticks": 20, "recovery_ticks": 24},
-		"鉄製の胸当て": {"thickness": 75, "hardness": 60},
-		"鉄製の鱗鎧": {"thickness": 219, "hardness": 60},
-		"未鑑定の剣": null,
-		"薬草軟膏": null,
-	}
 	var ids := {}
-	for name: String in stats:
+	for name: String in ["鉄製の剣", "鉄製の槍", "鉄製の胸当て", "鉄製の鱗鎧", "未鑑定の剣", "薬草軟膏"]:
 		for row: Dictionary in port.objects.items:
 			if row.visible and row.name == name:
 				ids[name] = row.observed_id
@@ -275,6 +302,12 @@ func _gear_stats_need_identification() -> String:
 		if taken != "":
 			return "%s: %s" % [name, taken]
 		port.observe()
+	var stats := {}
+	var weights := {}
+	for name: String in ids:
+		var row := _carried(port, ids[name])
+		stats[name] = null if name in ["未鑑定の剣", "薬草軟膏"] else row.get("gear_stats", {})
+		weights[name] = row.get("weight_g")
 	var slot := DirAccess.create_temp("gear")
 	var path := slot.get_current_dir().path_join("旅.goccha")
 	var failure := _rows_show(port, ids, stats)
@@ -288,11 +321,12 @@ func _gear_stats_need_identification() -> String:
 		if worn != BagContract.ACCEPTED:
 			return "could not wear %s: %s" % [name, worn]
 		if name == "未鑑定の剣":
-			# Silver is lighter than iron and as hard.
-			stats[name] = stats["鉄製の剣"].merged({"recovery_ticks": 15}, true)
+			stats[name] = _carried(port, ids[name]).get("gear_stats", {})
 		failure = _rows_show(port, ids, stats)
 		if failure != "":
 			return "wearing %s: %s" % [name, failure]
+		if _carried(port, ids[name]).weight_g != weights[name]:
+			return "wearing %s changed its weight from %s" % [name, weights[name]]
 	failure = _rows_survive_the_save(port, path, ids, stats)
 	return "" if failure == "" else "with the cache sword known: " + failure
 
@@ -314,21 +348,29 @@ func _rows_survive_the_save(port: RefCounted, path: String, ids: Dictionary, sta
 ## `stats` maps each taken item to its expected gear_stats, or null for an absent key.
 func _rows_show(port: RefCounted, ids: Dictionary, stats: Dictionary) -> String:
 	for name: String in stats:
-		var rows: Array = port.objects.bag.items.filter(
-			func(r: Dictionary) -> bool: return r.observed_id == ids[name])
-		if rows.size() != 1:
-			return "%s has %d bag rows" % [name, rows.size()]
-		var row: Dictionary = rows[0]
+		var row := _carried(port, ids[name])
+		if row.is_empty():
+			return "%s has not one bag row" % name
 		if stats[name] == null:
 			if row.has("gear_stats"):
 				return "%s exposes %s" % [name, row.gear_stats]
 			continue
-		if not row.has("gear_stats") or row.gear_stats != stats[name]:
-			return "%s shows %s" % [name, row.get("gear_stats")]
-		for value: Variant in row.gear_stats.values():
-			if typeof(value) != TYPE_INT:
-				return "%s has a number that is not an integer: %s" % [name, row.gear_stats]
+		if row.get("gear_stats") != stats[name]:
+			return "%s shows %s, not %s" % [name, row.get("gear_stats"), stats[name]]
+		var words := _in_words(row)
+		if words.is_empty() or words.size() != row.gear_stats.size():
+			return "%s shows %s and says '%s'" % [name, row.gear_stats, row.description]
+		for field: String in words:
+			var value: Variant = row.gear_stats.get(field)
+			if typeof(value) != TYPE_INT or absf(value - words[field][0]) > words[field][1]:
+				return "the %s of %s is %s, and the row says '%s'" % [field, name, value, row.description]
 	return ""
+
+
+## The one row of the bag for that handle, or {}.
+func _carried(port: RefCounted, id: int) -> Dictionary:
+	var rows: Array = port.objects.bag.items.filter(func(r: Dictionary) -> bool: return r.observed_id == id)
+	return rows[0] if rows.size() == 1 else {}
 
 
 ## The rest rows of a body law table: every how many world minutes, how much, in which tiers.
@@ -422,7 +464,8 @@ func _windup_precedes_damage_and_loot_is_taken_once() -> String:
 				continue
 			var keys := event.keys()
 			keys.sort()
-			if keys != {"swing": SWING_EVENT_KEYS, "block": BLOCK_EVENT_KEYS}.get(event.get("cue"), COMBAT_EVENT_KEYS) or not event.observed_id in [0, foe_id]:
+			var block := ARMOR_EVENT_KEYS if event.has("worn") else BLOCK_EVENT_KEYS
+			if keys != {"swing": SWING_EVENT_KEYS, "block": block, "hurt": HURT_EVENT_KEYS}.get(event.get("cue"), COMBAT_EVENT_KEYS) or not event.observed_id in [0, foe_id]:
 				return "combat event exposes %s" % [event]
 			if event.cue == "hurt" and event.observed_id == 0:
 				hurt_ticks.append(event.tick)

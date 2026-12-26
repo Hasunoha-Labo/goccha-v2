@@ -22,22 +22,57 @@
         {
           "item": "sword",
           "material": "iron",
-          "weight": 1
+          "weight": 2
         },
         {
           "item": "spear",
+          "material": "iron",
+          "weight": 2
+        },
+        {
+          "item": "dagger",
+          "material": "iron",
+          "weight": 2
+        },
+        {
+          "item": "hatchet",
+          "material": "iron",
+          "weight": 2
+        },
+        {
+          "item": "mace",
+          "material": "iron",
+          "weight": 2
+        },
+        {
+          "item": "war_hammer",
+          "material": "iron",
+          "weight": 1
+        },
+        {
+          "item": "battle_axe",
+          "material": "iron",
+          "weight": 1
+        },
+        {
+          "item": "great_sword",
+          "material": "iron",
+          "weight": 1
+        },
+        {
+          "item": "halberd",
           "material": "iron",
           "weight": 1
         },
         {
           "item": "scale_armor",
           "material": "iron",
-          "weight": 1
+          "weight": 7
         },
         {
           "item": "vest",
           "material": "iron",
-          "weight": 1
+          "weight": 7
         }
       ]
     },

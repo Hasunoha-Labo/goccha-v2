@@ -52,46 +52,6 @@ fn lived(floor: &Storey) -> &Lived {
     }
 }
 
-/// A map to look at: `cargo test … a_picture -- --ignored --nocapture`.
-#[test]
-#[ignore = "prints two crypts"]
-fn a_picture() {
-    for (_, built, _) in [&DUG[0], &DUG[SEEDS as usize]] {
-        for (nth, floor) in floors(built, Turn::ALL[0]).iter().enumerate() {
-            let (area, own) = (&floor.area, lived(floor));
-            let tomb = built.floors[nth].tomb;
-            for y in 0..area.height() {
-                let row = (0..area.width()).map(|x| {
-                    let c = Cell::new(x, y);
-                    let way = floor.ways.iter().find(|way| way.at == c);
-                    match area.tile(c).unwrap() {
-                        _ if way.is_some_and(|way| way.leads == Leads::Up) => '<',
-                        _ if way.is_some_and(|way| way.leads == Leads::Down) => '>',
-                        _ if way.is_some() => 'B',
-                        _ if own.post == Some(c) => 'I',
-                        _ if own.den.contains(&c) => 'd',
-                        _ if own.goal == Some(c) => '*',
-                        _ if own.gifts.iter().any(|gift| gift.at.cell() == c) => 'g',
-                        _ if tomb.is_some_and(|tomb| tomb.takes(c)) => 'T',
-                        tile if tile.feature == Some(Feature::Pillar) => 'O',
-                        tile if tile.feature == Some(Feature::Opening) => '=',
-                        tile if tile.ground == Ground::Water => '~',
-                        tile if tile.ground != Ground::Rock => '.',
-                        _ => match own.walls.get(&c) {
-                            Some(stone) if stone.old => '@',
-                            Some(stone) if stone.is_failing() => '%',
-                            Some(_) => '#',
-                            None => ' ',
-                        },
-                    }
-                });
-                println!("{}", row.collect::<String>());
-            }
-            println!();
-        }
-    }
-}
-
 /// The limits on tries leave much to spare, so that no journey falls back on the crypt that is
 /// the same everywhere.
 #[test]
@@ -702,22 +662,4 @@ fn only_passages_are_left_as_earth() {
         }
     }
     assert!(passages > DUG.len(), "{passages}");
-}
-
-/// How often each piece is put down: `cargo test … how_a_crypt_is -- --ignored --nocapture`.
-#[test]
-#[ignore = "prints a count"]
-fn how_a_crypt_is_furnished() {
-    let mut count: BTreeMap<(usize, &str), usize> = BTreeMap::new();
-    let mut most = 0;
-    for (_, things, nth) in furnished() {
-        most = most.max(things.len());
-        for thing in things {
-            *count.entry((nth, thing.piece)).or_default() += 1;
-        }
-    }
-    println!("{} crypts, at most {most} on a floor", DUG.len());
-    for ((nth, piece), n) in count {
-        println!("{nth} {piece} {:.1}", n as f64 / DUG.len() as f64);
-    }
 }

@@ -8,8 +8,9 @@ const CombatGear := preload("res://actor/combat_gear.gd")
 const Footfall := preload("res://actor/tests/footfall_test.gd")
 const PosedBody := preload("res://actor/tests/posed_body.gd")
 const HeadOverlap := preload("res://actor/tests/head_overlap.gd")
+const Shares := preload("res://actor/tests/shares.gd")
 const SkinContract := preload("res://actor/skin_contract.gd")
-const WornBody := preload("res://actor/worn_body.gd")
+const WornPiece := preload("res://actor/worn_piece.gd")
 const LEGS: Array[int] = [SkinContract.REGION_LEG_L, SkinContract.REGION_LEG_R]
 const HZ := 60.0
 ## As fast as anybody goes low [m/s].
@@ -35,7 +36,7 @@ const ANKLE := 49.2
 ## A sole this near to the ground bears [m].
 const BEARS := 0.002
 
-var bodies := PosedBody.new()
+var posed := PosedBody.new()
 
 
 func _initialize() -> void:
@@ -43,22 +44,29 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for check: Callable in [_low_in_every_look, _a_foot_leaves_once_the_other_bears, _feet_stay_put_in_turns, _up_into_a_blow_and_down_again,
-			_in_earnest]:
-		var failure: String = check.call()
-		if failure != "":
-			push_error("%s: %s" % [check.get_method(), failure])
-			quit(1)
-			return
-	print("GOCCHA_TEST_OK")
-	quit()
+	Shares.run(self, _trial)
 
 
-static func _looks() -> Array[Dictionary]:
+## What it may have in its hand (shares.gd).
+static func bodies() -> Array:
+	return [""] + Array(CombatGear.weapon_keys())
+
+
+## What does not depend on what it holds is tried once, with nothing.
+func _trial(hand: String) -> String:
+	var failures := PackedStringArray()
+	for check: Callable in [_low_in_every_look, _up_into_a_blow_and_down_again]:
+		failures.append(check.call(hand))
+	if hand == "":
+		for check: Callable in [_a_foot_leaves_once_the_other_bears, _feet_stay_put_in_turns, _in_earnest]:
+			failures.append(check.call())
+	return "\n".join(Array(failures).filter(func(failure: String) -> bool: return failure != ""))
+
+
+static func _looks(hand: String) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for body: String in WornBody.data().looks:
-		for hand: String in [""] + CombatGear.WEAPONS.keys():
-			out.append({"hand": hand, "body": body})
+	for body: String in [""] + WornPiece.keys():
+		out.append({"hand": hand, "body": body})
 	return out
 
 
@@ -88,10 +96,10 @@ func _measure(figure: Node3D) -> Dictionary:
 			var b: Vector3 = at.call(joint[2] % side)
 			var c: Vector3 = at.call(joint[3] % side)
 			out[joint[0]] = maxf(out[joint[0]], rad_to_deg((b - a).angle_to(c - b)))
-	for cell: Array in bodies.cells(figure):
+	for cell: Array in posed.cells(figure):
 		if not cell[0] in LEGS:
 			out.hem = minf(out.hem, cell[2].y - CORNER)
-	for point: Vector3 in bodies.weapon(figure):
+	for point: Vector3 in posed.weapon(figure):
 		out.weapon = minf(out.weapon, point.y)
 	return out
 
@@ -134,8 +142,8 @@ func _over_motions(look: Dictionary, low: bool) -> Dictionary:
 	return worst
 
 
-func _low_in_every_look() -> String:
-	for look in _looks():
+func _low_in_every_look(hand: String) -> String:
+	for look in _looks(hand):
 		var stood := _over_motions(look, false)
 		var worst := _over_motions(look, true)
 		print("  %s: %s" % [look, worst])
@@ -247,9 +255,9 @@ static func _toes_up(figure: Node3D, side: String) -> float:
 
 ## Struck out from low down, it stands up into the blow and is down again after it, without a leap from
 ## one picture to the next and with a foot on the ground all the while.
-func _up_into_a_blow_and_down_again() -> String:
+func _up_into_a_blow_and_down_again(hand: String) -> String:
 	const LEAPS := 0.05
-	for look in _looks():
+	for look in _looks(hand):
 		var low := _figure(look, true)
 		var upright := _figure(look, false)
 		var head := HeadOverlap.new(low)

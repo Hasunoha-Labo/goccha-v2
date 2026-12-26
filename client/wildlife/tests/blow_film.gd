@@ -9,8 +9,8 @@ extends RefCounted
 ## nearer than the nose of the standing body, and where it misses, beyond that. What is not played from standing, as a bite in the run, is not shown here as it is in the game.
 
 const Wildlife := preload("res://wildlife/wildlife.gd")
-const Rhythm := preload("res://wildlife/tests/rhythm.gd")
-const Blow := preload("res://wildlife/tests/blow.gd")
+const Rhythm := preload("res://wildlife/rhythm.gd")
+const Blow := preload("res://wildlife/blow.gd")
 const CombatEffects := preload("res://explore/combat_effects.gd")
 const CombatView := preload("res://explore/combat_view.gd")
 const StruckSway := preload("res://actor/struck_sway.gd")
@@ -98,7 +98,7 @@ func _strike(film_: Object, folder: String, row: Dictionary, clip: String, ticks
 		if hits and since_hit >= 0.0:
 			if not hit_fired:
 				hit_fired = true
-				effects.impact(false, 1.0, hero_pos + Vector3.UP * contact_h - ahead * TOUCHED, ahead, hit_tick, 0, film_.view.player)
+				effects.impact(false, 1.0, hit_tick, 0, film_.view.player)
 				sway = StruckSway.new()
 				var fb := FallBlow.unseen(hero_face, TOUCHED, contact_h)
 				fb.toward = ahead
@@ -128,6 +128,7 @@ func _strike(film_: Object, folder: String, row: Dictionary, clip: String, ticks
 		elif anim_now >= 0.0:
 			Rhythm.show(bones, player.get_animation(clip), Blow.at(said, anim_now * Blow.TICKS, ticks), minf(1.0, anim_now / FADE))
 		frame += 1
+		film_.view.terrain.run_wind(1.0 / FPS)
 		await RenderingServer.frame_post_draw
 		film_._save(film_.root.get_texture().get_image(), "%s/frame_%04d.png" % [folder, frame])
 	effects.clear()

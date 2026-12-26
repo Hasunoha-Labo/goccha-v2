@@ -6,6 +6,7 @@ extends SceneTree
 const Driver := preload("res://explore/tests/driver.gd")
 const Town := preload("res://explore/tests/town_world.gd")
 const Cases := preload("res://explore/tests/case_runner.gd")
+const DrawnHit := preload("res://explore/tests/drawn_hit.gd")
 const HouseView := preload("res://explore/house_view.gd")
 const LandView := preload("res://explore/land_view.gd")
 const Daylight := preload("res://explore/daylight.gd")
@@ -24,7 +25,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	await Cases.run(self, [_none_is_missing_nearby, _is_there_after_the_stairs, _comes_into_view_once, _looks_remembered_out_of_sight, _is_made_anew,
-			_is_seen_through_as_a_whole, _no_sun_falls_in, _a_thread_draws_the_same],
+			_is_seen_through_as_a_whole, _a_click_means_the_house, _right_click_partially_seen_house_and_front_occluder, _no_sun_falls_in, _a_thread_draws_the_same],
 			_close, func(count: int) -> String: return "houses in the scene: %d cases%s" % [count, _summary])
 
 
@@ -68,7 +69,7 @@ func _none_is_missing_nearby() -> String:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 240
 	var houses: Dictionary[Vector2i, Dictionary] = {}
-	var all := Town.kinds("house")
+	var all := Town.houses("house")
 	for i in 12:
 		houses[Vector2i(4 + i % 6 * 10, 6 + i / 6 * 16)] = all[i]
 	await _town(Vector2(8.0, 3.0), houses)
@@ -97,11 +98,88 @@ func _none_is_missing_nearby() -> String:
 	return ""
 
 
+## Wherever a house is clicked and from whichever side, the walk is to the point of its ground nearest
+## the character; beside it the click means the ground. Of a house that is seen through nothing is in
+## the pointer's way.
+func _a_click_means_the_house() -> String:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 235
+	var on := 0
+	var beside := 0
+	var edge := 0
+	for kind: String in KINDS:
+		var at := Vector2i(30, 18)
+		await _town(Vector2.ONE, {at: Town.houses(kind)[0]})
+		var cells := HouseView.cells_of(world.standing[at])
+		var middle := Vector2(at) + Vector2(cells[-1] - at + Vector2i.ONE) * 0.5
+		for side: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+			world.warp(middle - side * 9.0)
+			drive.face(side)
+			# All of the house is on the screen.
+			drive.view.camera.distance = 26.0
+			var wrong := _all_stand()
+			if wrong != "":
+				return wrong
+			var house := _house(at)
+			var here := drive.here()
+			var nearest := Vector2.INF
+			for cell in cells:
+				var inside := Vector2(cell) + Vector2.ONE * 0.05
+				var near := here.clamp(inside, inside + Vector2.ONE * 0.9)
+				if here.distance_to(near) < here.distance_to(nearest):
+					nearest = near
+			var drawn := PackedVector3Array()
+			for body: MeshInstance3D in house.outside.bodies:
+				drawn.append_array(body.global_transform * body.mesh.get_faces())
+			var plain: PackedVector3Array = house.global_transform * house.met.get_faces()
+			var camera: Camera3D = drive.view.camera
+			var box := house.global_transform * house.met.get_aabb()
+			for i in 32:
+				var aim := box.position + box.size * Vector3(rng.randf_range(-0.3, 1.3), rng.randf_range(0.02, 1.1), rng.randf_range(-0.3, 1.3))
+				var screen := camera.unproject_position(aim)
+				if not camera.get_viewport().get_visible_rect().has_point(screen):
+					continue
+				var from := camera.project_position(screen, camera.near)
+				var along := camera.project_ray_normal(screen)
+				var hit := DrawnHit.first_face(drawn, from, along).is_finite()
+				if hit != DrawnHit.first_face(plain, from, along).is_finite():
+					edge += 1
+					continue
+				if _is_under_the_hud(screen):
+					continue
+				var asked := _click_asks(screen)
+				if hit:
+					on += 1
+					if asked.distance_to(nearest) > 0.01:
+						return "a click on the %s asked for %s, not for %s" % [kind, asked, nearest]
+				else:
+					beside += 1
+					if cells.has(Vector2i(asked.floor())):
+						return "a click beside the %s asked for %s, in the house" % [kind, asked]
+	_summary += ", clicked %d times, %d beside it, %d on an edge the shade leaves out" % [on, beside, edge]
+	return "" if on > 200 and beside > 20 and edge * 10 < on else "too few clicks: %s" % _summary
+
+
+## Whether the clock or another part of the screen's own takes a click there.
+func _is_under_the_hud(at: Vector2) -> bool:
+	return drive.view.find_children("*", "Control", true, false).any(func(part: Control) -> bool:
+		return part.is_visible_in_tree() and part.mouse_filter == Control.MOUSE_FILTER_STOP and part.get_global_rect().has_point(at))
+
+
+func _click_asks(at: Vector2) -> Vector2:
+	var issued: Array = drive.view.port.issued
+	var before := issued.size()
+	drive.click(MOUSE_BUTTON_LEFT, at)
+	if issued.size() == before or issued[-1][0] != "move_to":
+		return Vector2.INF
+	return Vector2(issued[-1][1]) / GocchaExplore.UNITS_PER_TILE
+
+
 ## The view starts anew on another floor, and back above ground every house the character knows is there.
 func _is_there_after_the_stairs() -> String:
 	var houses: Dictionary[Vector2i, Dictionary] = {}
 	for i in 4:
-		houses[Vector2i(4 + i * 14, 8)] = Town.kinds("house")[i]
+		houses[Vector2i(4 + i * 14, 8)] = Town.houses("house")[i]
 	await _town(Vector2(8.0, 5.0), houses)
 	var wrong := _all_stand()
 	if wrong != "":
@@ -123,7 +201,7 @@ func _is_there_after_the_stairs() -> String:
 ## meanwhile.
 func _comes_into_view_once() -> String:
 	var at := Vector2i(20, 14)
-	var houses := Town.kinds("house")
+	var houses := Town.houses("house")
 	await _town(Vector2(12.0, 15.0), {})
 	for i in 4:
 		drive.frame(0.02)
@@ -147,7 +225,7 @@ func _comes_into_view_once() -> String:
 func _looks_remembered_out_of_sight() -> String:
 	var at := Vector2i(20, 14)
 	var stone := Vector2i(18, 12)
-	await _town(Vector2(4.0, 4.0), {at: Town.kinds("house")[0]})
+	await _town(Vector2(4.0, 4.0), {at: Town.houses("house")[0]})
 	world.stand(stone, "landmark")
 	var wrong := _all_stand()
 	if wrong != "":
@@ -172,7 +250,7 @@ func _looks_remembered_out_of_sight() -> String:
 ## What it was stays until what it is now is ready, and it never comes into view a second time.
 func _is_made_anew() -> String:
 	var at := Vector2i(20, 14)
-	var houses := Town.kinds("house")
+	var houses := Town.houses("house")
 	await _town(Vector2(4.0, 20.0), {at: houses[0]})
 	var wrong := _all_stand()
 	if wrong != "":
@@ -199,7 +277,7 @@ func _is_made_anew() -> String:
 func _is_seen_through_as_a_whole() -> String:
 	for i in KINDS.size():
 		var at := Vector2i(20, 14)
-		var house: Dictionary = Town.kinds(KINDS[i])[i % 4]
+		var house: Dictionary = Town.houses(KINDS[i])[i % 4]
 		await _town(Vector2(4.0, 4.0), {at: house})
 		var wrong := _all_stand()
 		if wrong != "":
@@ -247,6 +325,60 @@ func _plant_in(cells: Array[Vector2i]) -> String:
 	return "" if others > 0 else "no plant grows anywhere"
 
 
+## Right-clicking an unseen roof or eave of a partially seen house still opens the generic house
+## menu without leaking its use, and a closer tree before a house wins the pointer ray.
+func _right_click_partially_seen_house_and_front_occluder() -> String:
+	var at := Vector2i(26, 16)
+	var sample: Dictionary = Town.houses("general_store")[0]
+	var cells := HouseView.cells_of({"at": at, "storeys": sample.storeys})
+	var south := cells[-1]
+	# Stand within SIGHT (4 m) of the south wall only, well outside SIGHT of the north-west corner.
+	await _close()
+	var cells_map := Town.meadow(Vector2i(64, 40))
+	for cell in cells:
+		cells_map[cell].feature = "house"
+	world = load("res://explore/tests/town_world.gd").new(cells_map, Vector2(south) + Vector2(0.5, 2.5))
+	world.build(sample, at)
+	drive = Driver.new(self, world)
+	drive.view.camera.distance = 22.0
+	var wrong := _all_stand()
+	if wrong != "":
+		return wrong
+	var house := _house(at)
+	if drive.view.land.has_seen(at) or not drive.view.land.has_seen(south):
+		return "expected %s unseen and %s seen" % [at, south]
+	# Aim at the unseen north-west part of the house wall/roof.
+	var camera: Camera3D = drive.view.camera
+	var aim := Vector3(at.x + 1.5, house.global_transform.origin.y + 1.2, at.y + 1.5)
+	var screen := camera.unproject_position(aim)
+	var found: Dictionary = drive.view.pointer.at(screen)
+	if found.get("kind") != "ground" or not drive.view.land.has_seen(found.cell):
+		return "pointing at the unseen roof returned %s" % [found]
+	drive.view.menu.open(found, screen)
+	var labels: Array = drive.view.menu.menu.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+	if not drive.view.menu.is_open() or not labels.has("家"):
+		return "right-clicking a partially seen house opened %s" % [labels if drive.view.menu.is_open() else "nothing"]
+	drive.view.menu.close()
+	# A landmark standing in the eave cell in front of the house wins a ray that meets both.
+	var front := Vector2i(south.x, south.y + 1)
+	cells_map = Town.meadow(Vector2i(64, 40))
+	for cell in cells:
+		cells_map[cell].feature = "house"
+	cells_map[front].feature = "landmark"
+	await _close()
+	world = load("res://explore/tests/town_world.gd").new(cells_map, Vector2(front) + Vector2(0.5, 3.0))
+	world.build(sample, at)
+	drive = Driver.new(self, world)
+	wrong = _all_stand()
+	if wrong != "":
+		return wrong
+	var mark_from := Vector3(front.x + 0.5, 1.0, front.y + 3.5)
+	var hit: Dictionary = drive.view.land.pointed_in(front, mark_from, Vector3.FORWARD, 10.0)
+	if hit.get("cell") != front:
+		return "the closer landmark in %s lost to the house: %s" % [front, hit]
+	return ""
+
+
 ## The shadow of a house has no hole: from anywhere on the ground inside its walls the sun is hidden
 ## at every hour. Else a patch of light would lie there when the house is seen through. A ray may still
 ## slip past where two parts meet; a window left open lets in ten times as many as are allowed here.
@@ -256,7 +388,7 @@ func _no_sun_falls_in() -> String:
 	var rays := 0
 	var through := []
 	for i in KINDS.size() * 2:
-		var house: Dictionary = Town.kinds(KINDS[i % KINDS.size()])[i % 4]
+		var house: Dictionary = Town.houses(KINDS[i % KINDS.size()])[i % 4]
 		var outside := Exterior.outside(house)
 		var shape: TriangleMesh = outside.shade.mesh.generate_triangle_mesh()
 		outside.free()
@@ -286,7 +418,7 @@ static func _in_a_wall(point: Vector3, cells: Array[Vector2i]) -> bool:
 ## What a thread works out for the see-through parts are the faces the house is drawn with.
 func _a_thread_draws_the_same() -> String:
 	for kind: String in KINDS:
-		var house: Dictionary = Town.kinds(kind)[1]
+		var house: Dictionary = Town.houses(kind)[1]
 		var drawn := Exterior.draw(house)
 		var outside := Exterior.stand(drawn)
 		var one := 0.0

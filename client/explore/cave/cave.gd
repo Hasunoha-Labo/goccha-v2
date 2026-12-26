@@ -158,7 +158,7 @@ func _lay(over: Material, bodies: Array) -> void:
 		else:
 			_darkened.erase(id)
 		for part: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
-			if dark and part.material_overlay == null and part.name != "Ring":
+			if dark and part.material_overlay == null and part.name != "Ring" and part.name != "DaylightShaft":
 				part.material_overlay = over
 			elif not dark and part.material_overlay == over:
 				part.material_overlay = null

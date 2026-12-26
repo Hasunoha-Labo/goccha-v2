@@ -35,7 +35,7 @@ extends SceneTree
 ##            Both robe sides are one region here.
 ##   arms:    it may not add to the body's own count of free arm cells closer than OVERLAP to
 ##            the head, trunk, legs or the other arm, in any sample (the measure of
-##            worn_clearance_test.gd).
+##            worn_clearance.gd).
 ## The samples are standing, walking, running, the throw, an attack, a hurt without a blow, the
 ## collapse, and a blow taken from SIDES_STRUCK sides, whose sway (struck_sway.gd) leans the
 ## body furthest and outlasts the hurt: standing on, and running on from it. One line holds in

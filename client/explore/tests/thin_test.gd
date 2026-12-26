@@ -30,7 +30,7 @@ const HOME := Vector2(16.5, 16.5)
 const PLACE := Vector2i(14, 18)
 const BEHIND := Vector2(15.0, 18.0)
 ## Every kind that stands free on the land.
-const KINDS: Array[String] = ["tree", "rock", "house", "landmark", "entrance", "fence", "stones"]
+const KINDS: Array[String] = ["tree", "rock", "landmark", "entrance", "fence", "stones"]
 ## How high the plants of #264 are, which stay solid with the foot [m].
 const FOOT := 0.3132
 ## A thing further off the line to a body than its reach and half the body's width stays whole. So
@@ -48,9 +48,9 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	await Cases.run(self, [_all_that_hide_the_player_and_no_other, _others_in_sight_read_too, _a_horn_reads_too, _unseen_changes_nothing,
+	await Cases.run(self, [_all_that_hide_the_player_and_no_other, _every_entrance_keeps_the_body_visible, _others_in_sight_read_too, _a_horn_reads_too, _unseen_changes_nothing,
 			_goes_and_comes_back_gently, _survives_a_rebuilt_chunk, _what_stands_there_changes, _pointer_meets_what_is_drawn,
-			_foot_and_rest_make_up_the_whole, _a_plant_keeps_its_look, _thinning_adds_no_new_work, _all_is_drawn_as_the_land_loads, _is_made_ready_below_ground_too, _is_drawn_in_order, _nothing_is_left_from_near, _a_house_of_parts_goes_as_one, _leaves_the_rest_alone],
+			_foot_and_rest_make_up_the_whole, _a_plant_keeps_its_look, _thinning_adds_no_new_work, _all_is_drawn_as_the_land_loads, _is_made_ready_below_ground_too, _is_drawn_in_order, _nothing_is_left_from_near, _a_house_of_parts_goes_as_one, _hides_agrees_with_boxes_at_every_slope, _leaves_the_rest_alone],
 			_close, func(count: int) -> String: return "thin things: %d cases%s" % [count, _summary])
 
 
@@ -80,7 +80,7 @@ func _settle() -> void:
 ## The nodes drawing things see-through, by cell.
 func _thin() -> Dictionary:
 	var found := {}
-	for holder: Node in drive.view.terrain.get_children() + drive.view.land.get_children():
+	for holder: Node in drive.view.terrain.get_children() + drive.view.land.get_children() + drive.view.houses.get_children():
 		for node: Node in holder.get_children():
 			if node.name.begins_with("Thin_"):
 				found[Vector2i(floori(node.global_position.x), floori(node.global_position.z))] = node
@@ -106,10 +106,23 @@ func _drawn_whole(cell: Vector2i) -> bool:
 ## each thing that covers some of the player is thin, from however far it does; each thin thing
 ## stands between the player and the camera, and is high enough there to hide something.
 func _all_that_hide_the_player_and_no_other() -> String:
+	var hiding := {}
+	# Between them every kind but the low stones comes before the player.
+	for layout: int in [4, 8]:
+		var wrong := await _hide_the_player(layout, hiding)
+		if wrong != "":
+			return "in layout %d %s" % [layout, wrong]
+	return "" if hiding.size() == KINDS.size() - 1 else "the towns prove too little: only %s hid the player" % hiding
+
+
+## In a town whose things lie as `layout` has it; counts in `hiding` how often each kind hid the player.
+func _hide_the_player(layout: int, hiding: Dictionary) -> String:
 	var things: Dictionary[Vector2i, String] = {}
+	var dice := RandomNumberGenerator.new()
+	dice.seed = layout
 	for y in range(4, 30, 2):
 		for x in range(4, 30, 2):
-			things[Vector2i(x, y)] = KINDS[(x / 2 + y / 2 * 3) % KINDS.size()]
+			things[Vector2i(x, y)] = KINDS[dice.randi() % KINDS.size()]
 	await _land(things, Vector2(5.5, 5.5))
 	for y in range(5, 30, 4):
 		for x in range(5, 30, 4):
@@ -125,7 +138,6 @@ func _all_that_hide_the_player_and_no_other() -> String:
 		for point in faces:
 			box = box.expand(point)
 		shapes[cell] = [faces, box]
-	var hiding := {}
 	var most := 0
 	var farthest := 0.0
 	var below := 0
@@ -168,9 +180,65 @@ func _all_that_hide_the_player_and_no_other() -> String:
 						hiding[kind] = hiding.get(kind, 0) + 1
 						farthest = maxf(farthest, off.length())
 			drive.drag(MOUSE_BUTTON_RIGHT, Vector2(-45.0 / Driver.DEGREES_PER_PIXEL, 0.0))
-	if hiding.size() < KINDS.size() - 1 or farthest < 4.0 or below < 8:
+	if farthest < 4.0 or below < 8:
 		return "the town proves too little: %s hid the player, the farthest %.1f m off, %d were too low" % [hiding, farthest, below]
 	_summary += ", %s hid the player, the farthest %.1f m off, %d were too low, at most %d thin at once" % [hiding, farthest, below, most]
+	return ""
+
+
+## Every kind of entrance (ordinary stone stair, shaft, cave mouth) hides no more of the body than
+## on main across a ring of camera directions: standing inside an entrance or shaft still thins its
+## arch whenever it covers the hero, and a cave mouth stays solid only from the open front while
+## thinning when the camera looks through its back rock or when the hero stands behind it.
+func _every_entrance_keeps_the_body_visible() -> String:
+	var cell := Vector2i(16, 16)
+	var entrance_thinned := 0
+	var cave_solid_front := 0
+	var cave_thinned_back := 0
+	for kind: String in ["entrance", "shaft", "cave_mouth"]:
+		await _land({cell: kind}, Vector2(cell.x + 0.5, cell.y + 1.4))
+		var faces := _whole(cell)
+		if faces.is_empty():
+			return "no mesh drawn for %s at %s" % [kind, cell]
+		for place_name: String in ["inside", "behind"]:
+			var stand := Vector2(cell.x + 0.5, cell.y + 0.65) if place_name == "inside" else Vector2(cell.x + 0.5, cell.y - 0.55)
+			world.warp(stand)
+			drive.frame()
+			drive.view.camera.pitch = drive.view.camera.QUARTER_PITCH
+			for turn in 8:
+				drive.view.camera.yaw = wrapf(drive.view.camera.QUARTER_YAW + turn * 45.0, -180.0, 180.0)
+				_settle()
+				var thin := _thin()
+				var at: Vector3 = drive.view.player.position
+				var eye: Vector3 = drive.view.camera.global_position
+				var share: float = Cover.hidden(Cover.figure(at), faces, drive.view.camera).share
+				var is_thin := thin.has(cell)
+				var thing: Things.Standing = drive.view.land.standing(cell)
+				var main_thin := thing != null and thing.hides(at, eye, Foreground.HALF_WIDTH)
+				if kind == "cave_mouth" and place_name == "inside":
+					var front_view := (eye.z - at.z) > 0.1
+					if front_view:
+						if is_thin:
+							return "cave_mouth thinned while hero descended from front at yaw %.0f" % drive.view.camera.yaw
+						cave_solid_front += 1
+					elif (share > TOUCHED or main_thin) and not is_thin:
+						return "cave_mouth inside hid %.2f of hero from behind (yaw %.0f) without thinning" % [share, drive.view.camera.yaw]
+					elif is_thin:
+						cave_thinned_back += 1
+				else:
+					# Must thin whenever main's rule thins (never hiding more of the body than main).
+					if main_thin and not is_thin:
+						return "%s (%s) hid %.2f of hero at yaw %.0f without thinning (main thins)" % [kind, place_name, share, drive.view.camera.yaw]
+					if kind != "shaft" and share > TOUCHED and not is_thin:
+						return "%s (%s) hid %.2f of hero at yaw %.0f without thinning" % [kind, place_name, share, drive.view.camera.yaw]
+					if kind == "entrance" and place_name == "inside" and is_thin:
+						entrance_thinned += 1
+					if kind == "cave_mouth" and place_name == "behind" and is_thin:
+						cave_thinned_back += 1
+	if entrance_thinned < 2:
+		return "ordinary entrance inside only thinned at %d camera angles (expected >= 2)" % entrance_thinned
+	if cave_solid_front < 2 or cave_thinned_back < 2:
+		return "cave_mouth visibility coverage too narrow: front_solid=%d back_thin=%d" % [cave_solid_front, cave_thinned_back]
 	return ""
 
 
@@ -178,7 +246,7 @@ func _all_that_hide_the_player_and_no_other() -> String:
 ## back when they are gone; an opponent the view cannot read does not.
 func _others_in_sight_read_too() -> String:
 	var at := Vector2i(BEHIND * UNIT)
-	for thing: String in ["house", "rock"]:
+	for thing: String in ["landmark", "rock"]:
 		await _land({PLACE: thing}, BEHIND + Vector2(3.0, 0.0))
 		if not _thin().is_empty():
 			return "a %s with nobody behind it is thin" % thing
@@ -248,7 +316,7 @@ func _foe(at: Vector2) -> Dictionary:
 ## even before the player; once seen it goes, though it is only remembered by then.
 func _unseen_changes_nothing() -> String:
 	var at := Vector2i(BEHIND * UNIT)
-	for kind: String in ["tree", "rock", "house"]:
+	for kind: String in ["tree", "rock", "landmark"]:
 		await _land({PLACE: kind}, BEHIND + Vector2(3.0, 0.0))
 		world.rows.append(_foe(BEHIND).merged({"visible": false}, true))
 		world.people.append(_person(BEHIND).merged({"visible": false}, true))
@@ -280,7 +348,7 @@ func _unseen_changes_nothing() -> String:
 		_settle()
 		if world.land(0)[far].visible or _thin().keys() != [far]:
 			return "a remembered %s before the player is not seen through" % kind
-		if kind != "house":
+		if kind != "landmark":
 			continue
 		var drawn: Node3D = _thin()[far]
 		var dim: MeshInstance3D = drawn.get_node("StayingDim")
@@ -364,12 +432,12 @@ func _survives_a_rebuilt_chunk() -> String:
 	return ""
 
 
-## A house that is another thing when it is seen again, or none: what leaves is whole as it goes, and
+## A tower that is another thing when it is seen again, or none: what leaves is whole as it goes, and
 ## what comes goes see-through once it is there.
 func _what_stands_there_changes() -> String:
-	await _land({PLACE: "house"}, BEHIND)
+	await _land({PLACE: "landmark"}, BEHIND)
 	var node: MeshInstance3D = drive.view.land.get_node("Cell_%d_%d" % [PLACE.x, PLACE.y])
-	for next: String in ["landmark", ""]:
+	for next: String in ["entrance", ""]:
 		world.truth[PLACE].feature = next
 		world.look()
 		drive.frame(0.0)
@@ -388,7 +456,7 @@ func _what_stands_there_changes() -> String:
 ## Through what is thinned of a thing a click reaches the ground that shows there; on its foot it
 ## means the thing, and the way up to it is as before.
 func _pointer_meets_what_is_drawn() -> String:
-	for kind: String in ["tree", "rock", "house"]:
+	for kind: String in ["tree", "rock", "landmark"]:
 		await _land({PLACE: kind}, BEHIND)
 		var camera: Camera3D = drive.view.camera
 		var root := Vector3(PLACE.x + 0.5, drive.view.terrain.height(Vector3(PLACE.x + 0.5, 0.0, PLACE.y + 0.5)), PLACE.y + 0.5)
@@ -427,7 +495,7 @@ func _pointer_meets_what_is_drawn() -> String:
 func _nothing_is_left_from_near() -> String:
 	if ProjectSettings.get_setting("shader_globals/see_through_rest").value != SeeThrough.REST:
 		return "the shaders do not begin with what stays"
-	await _land({PLACE: "house"}, BEHIND)
+	await _land({PLACE: "landmark"}, BEHIND)
 	var camera: Camera3D = drive.view.camera
 	var last := 0.0
 	var between := 0
@@ -436,9 +504,9 @@ func _nothing_is_left_from_near() -> String:
 		drive.frame()
 		var now := SeeThrough.rest
 		if camera.distance <= 5.0 and now != 0.0 or camera.distance >= FreeCamera.DISTANCE_RANGE.x and not is_equal_approx(now, SeeThrough.REST):
-			return "from %.1f m %.2f of the house is left" % [camera.distance, now]
+			return "from %.1f m %.2f of the tower is left" % [camera.distance, now]
 		if now < last or now > last + 0.06:
-			return "from %.1f m %.2f of the house is left, %.2f a little nearer" % [camera.distance, now, last]
+			return "from %.1f m %.2f of the tower is left, %.2f a little nearer" % [camera.distance, now, last]
 		between += int(now > 0.0 and now < SeeThrough.REST * 0.99)
 		last = now
 	if between < 5:
@@ -711,7 +779,20 @@ func _all_is_drawn_as_the_land_loads() -> String:
 				return "a tree or rock is of a kind that is not drawn as the land loads: %s" % [way]
 		one.free()
 	for kind: String in ["tree", "rock", "house", "cave_mouth"]:
-		await _land({PLACE: kind}, BEHIND)
+		if kind == "house":
+			await _land({}, BEHIND)
+			var sample: Dictionary = Wood.houses("house")[0]
+			var wide: int = (sample.storeys[0].rows[0] as String).length()
+			world.build(sample, PLACE - Vector2i(wide - 1, 0))
+			world.look()
+			for i in 400:
+				drive.frame(0.02)
+				if drive.view.houses._waiting.is_empty():
+					break
+				OS.delay_msec(2)
+			_settle()
+		else:
+			await _land({PLACE: kind}, Vector2(16.1, 16.5) if kind == "cave_mouth" else BEHIND)
 		var met := {}
 		for turned in 2:
 			for i in 8:
@@ -830,7 +911,7 @@ static func _area(faces: PackedVector3Array) -> float:
 ## what is behind.
 func _is_drawn_in_order() -> String:
 	var glowing := 0
-	for kind: String in ["tree", "rock", "house", "landmark"]:
+	for kind: String in ["tree", "rock", "landmark"]:
 		await _land({PLACE: kind}, BEHIND)
 		var node: Node3D = _thin()[PLACE]
 		var whole: GeometryInstance3D = node.get_node("Shadow")
@@ -954,6 +1035,67 @@ func _a_house_of_parts_goes_as_one() -> String:
 		if maxf(-box.position.x, box.end.x - 4.0) > Things.OVERHANG or maxf(-box.position.z, box.end.z - 4.0) > Things.OVERHANG:
 			return "the house reaches to %s" % box
 	_summary += ", a house of parts went %d times of 24" % went
+	return ""
+
+
+## Standing.hides() matches the direct per-box rule whether the eye is above, level with, or below
+## the foot, including multi-box forms where whole_box enters earlier than the hiding box.
+func _hides_agrees_with_boxes_at_every_slope() -> String:
+	var direct := func(thing: Things.Standing, point: Vector3, eye: Vector3, half: float) -> bool:
+		var back := thing.place.affine_inverse()
+		var foot := back * point
+		var to := back * eye
+		var flat := Vector2(to.x - foot.x, to.z - foot.z)
+		var far := flat.length()
+		var way := flat / far
+		var slope := (to.y - foot.y) / far
+		for box in thing.form.boxes:
+			var enters := Things.Standing._enters(box, foot.x, foot.z, way.x, way.y, half)
+			if enters < far and box.end.y > foot.y + slope * maxf(enters, 0.0):
+				return true
+		return false
+	var make_thing := func(boxes: Array[AABB]) -> Things.Standing:
+		var parts := Form.Parts.new()
+		for i in boxes.size():
+			parts.tops[Vector2i(i, 0)] = boxes[i]
+		var thing := Things.Standing.new()
+		thing.form = Form.new(parts, [] as Array[Material])
+		thing.place = Transform3D.IDENTITY
+		return thing
+	# Counterexample where eye is below feet and the nearer box is too low while the farther hides.
+	var two: Array[AABB] = [
+		AABB(Vector3(1.0, 0.0, -0.5), Vector3(1.0, 5.0, 1.0)),
+		AABB(Vector3(7.0, 0.0, -0.5), Vector3(1.0, 5.0, 1.0)),
+	]
+	var pair: Things.Standing = make_thing.call(two)
+	if not pair.hides(Vector3(0.0, 10.0, 0.0), Vector3(10.0, 0.0, 0.0), 0.3):
+		return "hides() missed a hiding box when the eye is below the foot"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 439
+	var below_hits := 0
+	var above_hits := 0
+	for n in 500:
+		var boxes: Array[AABB] = []
+		for k in rng.randi_range(2, 5):
+			var pos := Vector3(rng.randf_range(-6.0, 6.0), 0.0, rng.randf_range(-6.0, 6.0))
+			var size := Vector3(rng.randf_range(0.5, 2.5), rng.randf_range(0.5, 8.0), rng.randf_range(0.5, 2.5))
+			boxes.append(AABB(pos, size))
+		var thing: Things.Standing = make_thing.call(boxes)
+		var foot := Vector3(rng.randf_range(-8.0, 8.0), rng.randf_range(0.0, 5.0), rng.randf_range(-8.0, 8.0))
+		var yaw := rng.randf_range(0.0, TAU)
+		var dist := rng.randf_range(2.0, 16.0)
+		var dy := rng.randf_range(-8.0, 8.0)
+		var eye := foot + Vector3(cos(yaw) * dist, dy, sin(yaw) * dist)
+		var got := thing.hides(foot, eye, 0.3)
+		var want: bool = direct.call(thing, foot, eye, 0.3)
+		if got != want:
+			return "case %d: hides()=%s, direct=%s (foot=%s eye=%s)" % [n, got, want, foot, eye]
+		if got and dy < 0.0:
+			below_hits += 1
+		elif got and dy >= 0.0:
+			above_hits += 1
+	if below_hits < 10 or above_hits < 10:
+		return "too few hits: below=%d above=%d" % [below_hits, above_hits]
 	return ""
 
 

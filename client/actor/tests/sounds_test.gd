@@ -6,6 +6,8 @@ extends SceneTree
 
 const Figure := preload("res://actor/protagonist_figure.gd")
 const Sounds := preload("res://actor/protagonist_sounds.gd")
+const EditedContent := preload("res://explore/tests/edited_content.gd")
+const WorldPort := preload("res://explore/world_port.gd")
 const PROVENANCE := "../provenance/p1/manifest.json"
 const DT := 1.0 / 60.0
 ## v1 src/view/sound_engine.gd: steps play this much down while walking and
@@ -75,6 +77,8 @@ func _checks() -> Array[Callable]:
 		_a_step_strikes_once_and_at_once,
 		_a_strike_dies_away_as_it_sounds,
 		_each_ground_has_its_step,
+		_a_step_goes_by_how_its_ground_rings,
+		_steps_go_by_the_definitions_of_the_world,
 		_a_louder_step_is_louder,
 		_footsteps_follow_the_figure_and_stop_while_paused,
 		_ambience_and_music_loop_at_their_levels.bind(false, NOON, "amb_day", "wilderness"),
@@ -188,21 +192,75 @@ func _a_strike_dies_away_as_it_sounds() -> String:
 			"a step of %.1f dB begins at %.1f and ends at %.1f" % [loud, began, ended]
 
 
-## Stone and road take an admitted stand-in for v1's step_stone, never grass. Ground that is
-## not known makes no sound, as in v1, rather than a guess.
+## Every walkable ground in the simulation and in substances.json plays a valid step cue
+## from its substance's ring, including rock; only "" and "unknown" stay silent.
 func _each_ground_has_its_step() -> String:
+	var substances: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(WorldPort.content_root.path_join("content/materials/substances.json")))
+	var materials: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(WorldPort.content_root.path_join("content/materials/materials.json")))
+	var by_id := {}
+	for row: Dictionary in substances.records + materials.records:
+		by_id[row.id] = row.properties_percent
+	var world_grounds: Array = Array(GocchaExplore.frontier(7).terrain(Vector2i.ZERO, Vector2i.ONE).ground_names).filter(
+			func(g: String) -> bool: return g != "unknown")
+	var defined_grounds: Array = substances.grounds.keys()
+	world_grounds.sort()
+	defined_grounds.sort()
+	if world_grounds != defined_grounds:
+		return "world grounds %s differ from substances.json grounds %s" % [world_grounds, defined_grounds]
 	var sounds := _sounds()
 	var heard := {}
-	for ground: String in ["grass", "dirt", "road", "stone", "cartway", "footway", "water", "rock", ""]:
+	for ground: String in defined_grounds + ["", "unknown"]:
 		sounds.advance(0.0, true, ground, NOON)
 		var before: int = sounds.observe().steps
 		sounds.step(&"foot_l")
 		var seen: Dictionary = sounds.observe()
 		heard[ground] = seen.last_step.cue if seen.steps > before else "silent"
 	sounds.free()
-	var expected := {"grass": "step_grass", "dirt": "step_dirt", "road": "step_dirt",
-			"stone": "step_dirt", "cartway": "step_dirt", "footway": "step_dirt", "water": "step_dirt", "rock": "silent", "": "silent"}
-	return "" if heard == expected else "footsteps by ground: %s" % heard
+	for ground: String in defined_grounds:
+		var props: Dictionary = by_id[substances.grounds[ground]]
+		var expected := Sounds.cue_for_ring(roundi(float(props.hardness)) * (100 - roundi(float(props.absorbent))))
+		if not Sounds.STEP_CUES.has(heard[ground]) or heard[ground] != expected:
+			return "%s played %s, expected %s" % [ground, heard[ground], expected]
+	if heard["grass"] != "step_grass" or heard["dirt"] != "step_dirt" or heard["rock"] != Sounds.HARD_GROUND \
+			or heard["stone"] != Sounds.HARD_GROUND or heard[""] != "silent" or heard["unknown"] != "silent":
+		return "footsteps by ground: %s" % heard
+	return ""
+
+
+## The harder ground rings, the further its step is from turf: the cues change once each, at the bounds.
+func _a_step_goes_by_how_its_ground_rings() -> String:
+	for ring in range(0, 10001):
+		var expected := "step_grass" if ring < Sounds.SOFT_RING else "step_dirt" if ring < Sounds.HARD_RING else Sounds.HARD_GROUND
+		if Sounds.cue_for_ring(ring) != expected:
+			return "ground that rings %d plays %s, expected %s" % [ring, Sounds.cue_for_ring(ring), expected]
+	return ""
+
+
+## Steps go by the definitions the world reads, wherever those are, and not by the shipped ones. Where
+## they cannot be read a step is silent.
+func _steps_go_by_the_definitions_of_the_world() -> String:
+	var shipped := WorldPort.content_root
+	var dir := DirAccess.create_temp("steps")
+	var paved := dir.get_current_dir().path_join("paved")
+	var failure := EditedContent.put(paved, {"materials/substances": ['"grass": "grass"', '"grass": "stone"']})
+	if failure == "":
+		for of: Array in [[shipped, "step_grass"], [paved, Sounds.HARD_GROUND], [dir.get_current_dir(), "silent"], [shipped, "step_grass"]]:
+			WorldPort.content_root = of[0]
+			var sounds := _sounds()
+			sounds.advance(0.0, false, "grass", NOON)
+			# What cannot be read is told of in the log, as it should be.
+			Engine.print_error_messages = of[1] != "silent"
+			for i in 2:
+				sounds.step()
+			Engine.print_error_messages = true
+			var seen: Dictionary = sounds.observe()
+			sounds.free()
+			var heard: String = seen.last_step.cue if seen.steps > 0 else "silent"
+			if heard != of[1]:
+				failure = "grass by the definitions in %s played %s, expected %s" % [of[0], heard, of[1]]
+				break
+	WorldPort.content_root = shipped
+	return failure
 
 
 ## A plain walk is at its cue's level, whatever is further heard is louder and never drowns the

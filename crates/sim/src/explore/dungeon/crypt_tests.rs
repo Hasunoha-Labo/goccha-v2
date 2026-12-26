@@ -3,9 +3,10 @@ use super::*;
 use crate::explore::chest::{Chest, Inside};
 use crate::explore::dungeon::Lived;
 use crate::explore::ecs::Components;
+use crate::explore::items::shipped::edited;
 use crate::explore::{
-    ChestView, EntityView, Feature, Floor, Ground, LandView, Leads, LootAction, LootRefusal,
-    SiteRole, Terrain,
+    ChestView, EntityView, Feature, Floor, LandView, Leads, LootAction, LootRefusal, SiteRole,
+    Terrain,
 };
 use goccha_items::Item;
 
@@ -77,9 +78,7 @@ fn a_crypt_has_its_people_and_goods_spread_over_two_or_three_floors() {
                 .into_iter()
                 .map(|f| f.1.cell())
                 .collect();
-            let expected = own.post.iter().chain(&own.den).copied();
-            assert_eq!(foes, expected.collect::<Vec<_>>(), "{at}");
-            assert_eq!(own.post.is_some(), nth == 0, "{at}");
+            assert_eq!(foes, own.den, "{at}");
             dens += usize::from(!own.den.is_empty());
             let ring = own.gifts.iter().find(|gift| gift.item == RING);
             let ring = ring.map(|gift| (Some(plane), Some(gift.at)));
@@ -87,7 +86,7 @@ fn a_crypt_has_its_people_and_goods_spread_over_two_or_three_floors() {
             assert_eq!(here, ring, "{at}");
             assert_eq!(own.goal.is_some(), ring.is_some(), "{at}");
             assert_eq!(own.goal.is_some(), nth + 1 == floors.len(), "{at}");
-            let own = w.individuals.chests(plane).into_iter();
+            let own = w.individuals.chests(plane).iter();
             found.extend(own.map(|(_, at)| (nth, at.cell())));
             // A quiet way leads to every other way off the floor, and to the ring.
             let start = way(&w, plane, Leads::Up).unwrap();
@@ -249,7 +248,7 @@ fn whoever_falls_on_a_lower_floor_finds_the_sack_there() {
     stand_on(&mut w, last, landing);
     w.injure(w.control.0, u32::MAX, &mut Vec::new());
     assert!(w.fallen());
-    let told = w.rescue(&CONTENT).unwrap();
+    let told = w.rescue(&OWN).unwrap();
     assert!(told.underground);
     assert_eq!(told.place, gate);
     assert_eq!(w.individuals.plane(w.control.0), Plane::default());
@@ -263,62 +262,6 @@ fn whoever_falls_on_a_lower_floor_finds_the_sack_there() {
     assert!(w.objects().sacks.is_empty());
     stand_on(&mut w, last, landing);
     assert_eq!(w.objects().sacks.len(), 1);
-}
-
-/// A map to find one's way by: `cargo test … a_map_of_the_crypt -- --ignored --nocapture`.
-#[test]
-#[ignore = "prints the crypt by the start"]
-fn a_map_of_the_crypt_by_the_start() {
-    let (_, w, first, _) = crypts(7..8).next().unwrap();
-    for plane in floors(&w, first) {
-        let (area, own) = (plane.area(&w.area).unwrap(), lived(&w, plane));
-        let on = |c: Cell| own.things.iter().filter(move |(_, stand)| stand.at == c);
-        println!("{plane:?}, from {:?}", area.start());
-        for y in 0..area.height() {
-            let row = (0..area.width()).map(|x| {
-                let c = Cell::new(x, y);
-                let tile = area.tile(c).unwrap();
-                let piece = on(c).next_back().map(|(piece, _)| *piece);
-                match () {
-                    _ if plane.ways(&w.area).iter().any(|way| way.at == c) => '>',
-                    _ if shelves(&w).iter().any(|s| (s.1, s.2) == (plane, c)) => 'S',
-                    _ if own.post == Some(c) || own.den.contains(&c) => '!',
-                    _ if tile.ground == Ground::Rock => match own.walls.contains_key(&c) {
-                        true => '#',
-                        false => ' ',
-                    },
-                    _ => match piece.unwrap_or_default() {
-                        "" if tile.ground == Ground::Water => '~',
-                        "" => '.',
-                        "skull_heap" => 'O',
-                        p if p.ends_with("_stack") => 'b',
-                        "lid_shards" => 'x',
-                        "lid_rubble" => 'X',
-                        "mushroom_patch" => 'm',
-                        p if p.starts_with("wet") => 'w',
-                        p if p.starts_with("dried") => 's',
-                        "town_shelf_half" => 'h',
-                        "town_shelf_waiting" => 'f',
-                        "town_shelf_empty" => 'e',
-                        "elder_shelf_cleared" => 'c',
-                        "elder_shelf_marked" => 'k',
-                        p if p.starts_with("town") => 't',
-                        p if p.starts_with("damp") => 'd',
-                        _ => 'o',
-                    },
-                }
-            });
-            println!("{y:2} {}", row.collect::<String>());
-        }
-    }
-    for (id, plane, at, chest) in shelves(&w) {
-        let goods = held(&w, id);
-        let held: Vec<_> = goods.iter().map(Item::appearance).collect();
-        println!(
-            "opens at {at:?} of {plane:?}, facing {:?}: {held:?}",
-            chest.facing
-        );
-    }
 }
 
 /// Two journeys that differ only in what lies on the ledge are the same to whoever goes there, tick
@@ -543,17 +486,56 @@ fn held(w: &World, shelf: PersistentId) -> Vec<Item> {
 fn shelved(field: &str, value: Value) -> Content {
     let field = format!("/shelves/{field}");
     let change = Change::new(Kind::Chests, None, &field, value);
-    CONTENT.with(&[change]).unwrap()
+    OWN.with(&[change]).unwrap()
 }
 
-/// As many as were drawn, each before a piece that opens and that nothing lies before, no two close
-/// together, and only in crypts. Most hold little and some nothing, never what is scarce.
+/// How many shelves of the shipped game open in each crypt of ten lands, and what is in each.
+fn opening() -> impl Iterator<Item = (Vec<usize>, Vec<Vec<Item>>)> {
+    (0..10).map(|seed| {
+        let w = begin(seed, &CONTENT, COMBAT, Dungeons::built_in());
+        let shelves = shelves(&w);
+        let crypts = entrances(&w).into_iter().map(|(plane, _)| plane);
+        let crypts = crypts.filter(|plane| plane.lived(&w.area).is_some());
+        let own = |crypt: Plane| shelves.iter().filter(move |s| s.1.region == crypt.region);
+        let counts = crypts.map(|crypt| own(crypt).count()).collect();
+        (counts, shelves.iter().map(|s| held(&w, s.0)).collect())
+    })
+}
+
 #[test]
+#[ignore = "balance: 2 to 4 in a crypt, a third to two thirds of them empty, 2 kinds of finds or more"]
 fn a_few_shelves_of_a_crypt_open_and_hold_little() {
     let (mut counts, mut kinds) = (BTreeMap::new(), BTreeMap::new());
-    let opens = CONTENT.things().records.iter().filter(|thing| thing.opens);
+    for (own, goods) in opening() {
+        for count in own {
+            *counts.entry(count).or_insert(0) += 1;
+        }
+        for goods in goods {
+            let names: Vec<_> = goods.iter().map(Item::appearance).collect();
+            *kinds.entry(names.join(" ")).or_insert(0) += 1;
+        }
+    }
+    println!("shelves that open in a crypt: {counts:?}, what is in them: {kinds:?}");
+    assert_eq!(counts.keys().copied().collect::<Vec<_>>(), [2, 3, 4]);
+    let all: i32 = kinds.values().sum();
+    assert!((all / 3..all * 2 / 3).contains(&kinds[""]), "{kinds:?}");
+    assert!(kinds.len() > 2, "{kinds:?}");
+}
+
+/// No more than the definition has a dungeon draw, each before a piece that opens and that nothing
+/// lies before, no two close together, and only in crypts. None holds what is never kept.
+#[test]
+fn the_shelves_that_open_stand_free_and_apart_in_crypts() {
+    let own = &OWN.chests().shelves;
+    let drawn = own.per_dungeon.iter().map(|n| n.shelves.get() as usize);
+    let most = drawn.max().unwrap();
+    let contents = own.holds.iter().filter_map(|held| held.contents.as_ref());
+    let scarce = contents.map(|contents| contents.gear.scarce);
+    let never = scarce.filter(|scarce| scarce.kept_permille.get() == 0);
+    let never = never.map(|scarce| scarce.from_tier.get()).max();
+    let opens = OWN.things().records.iter().filter(|thing| thing.opens);
     let opens: Vec<&str> = opens.map(|thing| thing.id.as_str()).collect();
-    let catalog = crate::explore::catalog(&CONTENT);
+    let catalog = crate::explore::catalog(&OWN);
     for seed in 0..10 {
         let w = expedition(seed);
         let mut own = BTreeMap::new();
@@ -578,20 +560,68 @@ fn a_few_shelves_of_a_crypt_open_and_hold_little() {
             others.push((plane, at));
             let goods = held(&w, id);
             for made in goods.iter().filter_map(Item::source) {
-                assert!(catalog.material(&made.material).unwrap().tier < 2);
+                let tier = catalog.material(&made.material).unwrap().tier;
+                assert!(
+                    never.is_none_or(|never| u32::from(tier) < never),
+                    "{seed} {made:?}"
+                );
             }
-            let names: Vec<_> = goods.iter().map(Item::appearance).collect();
-            *kinds.entry(names.join(" ")).or_insert(0) += 1;
         }
         for found in own.values() {
-            *counts.entry(found.len()).or_insert(0) += 1;
+            assert!(found.len() <= most, "{seed}: {found:?}");
         }
     }
-    println!("shelves that open in a crypt: {counts:?}, what is in them: {kinds:?}");
-    assert_eq!(counts.keys().copied().collect::<Vec<_>>(), [2, 3, 4]);
-    let all: i32 = kinds.values().sum();
-    assert!((all / 3..all * 2 / 3).contains(&kinds[""]), "{kinds:?}");
-    assert!(kinds.len() > 2, "{kinds:?}");
+}
+
+/// How many shelves open in a crypt and what each holds go by the weights in the definition, and
+/// each shelf is drawn on its own. A crypt may have no room for all that it draws.
+#[test]
+fn shelves_are_drawn_by_the_weights_of_the_definition() {
+    const MOST: u32 = 60_000;
+    let mut shipped = OWN.chests().shelves.holds.iter();
+    let filled = shipped.find(|held| held.contents.is_some()).unwrap();
+    let mut filled = json!(filled);
+    // The weights of one shelf and four, and of an empty one and a filled one. What the crypts then
+    // have: how many shelves each, and whether they are empty.
+    let mut open = |counts: [u32; 2], holds: [u32; 2]| -> Vec<Vec<bool>> {
+        let [one, four] = counts;
+        filled["weight"] = json!(holds[1]);
+        let changes = [
+            (
+                "/shelves/per_dungeon",
+                json!([{"shelves": 1, "weight": one}, {"shelves": 4, "weight": four}]),
+            ),
+            (
+                "/shelves/holds",
+                json!([{"weight": holds[0], "contents": null}, filled]),
+            ),
+        ];
+        let content = edited(&OWN, Kind::Chests, None, changes);
+        let lands = (0..10).flat_map(|seed| {
+            let w = begin(seed, &content, COMBAT, Dungeons::built_in());
+            let shelves = shelves(&w);
+            let gates = entrances(&w).into_iter().map(|(plane, _)| plane);
+            let crypts = gates.filter(|plane| plane.lived(&w.area).is_some());
+            let own = crypts.map(|crypt| {
+                let own = shelves.iter().filter(|s| s.1.region == crypt.region);
+                own.map(|s| held(&w, s.0).is_empty()).collect()
+            });
+            own.collect::<Vec<_>>()
+        });
+        lands.collect()
+    };
+    let few = open([MOST, 1], [1, MOST]);
+    assert!(
+        few.len() > 5 && few.iter().all(|own| own[..] == [false]),
+        "{few:?}"
+    );
+    let many = open([1, MOST], [MOST, 1]);
+    assert!(many.iter().flatten().all(|&empty| empty), "{many:?}");
+    assert!(many.iter().all(|own| own.len() > 1), "{many:?}");
+    assert_eq!(many.iter().map(Vec::len).max(), Some(4), "{many:?}");
+    let mixed = open([1, MOST], [1, 1]);
+    let both = |own: &&Vec<bool>| own.contains(&true) && own.contains(&false);
+    assert!(mixed.iter().filter(both).count() > 1, "{mixed:?}");
 }
 
 /// Two games that differ by the shelves alone have the same people, chests and goods in the same

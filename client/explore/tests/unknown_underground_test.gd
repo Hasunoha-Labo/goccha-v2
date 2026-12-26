@@ -359,7 +359,9 @@ func _clicks_beyond_it_name_level_ground() -> String:
 			var along := camera.project_ray_normal(at)
 			var level := from - along * from.y / along.y
 			var cell := Vector2i(floori(level.x), floori(level.z))
-			if view.status_panel.get_global_rect().has_point(at) or not view.terrain.covers(cell) or known.has(cell) \
+			if view.status_panel.get_global_rect().has_point(at) \
+					or (view.compass.visible and view.compass.get_global_rect().has_point(at)) \
+					or not view.terrain.covers(cell) or known.has(cell) \
 					or DrawnHit.first_face(drawn, from, along).is_finite() or not things.thing(camera, at).is_empty():
 				continue
 			var issued: Array = _port().issued
@@ -385,15 +387,15 @@ static func _floor(known: Dictionary, cell: Vector2i) -> bool:
 
 ## Whether a step from `from` onto `cell` comes too near a creature. One first seen from inside its berth, as
 ## round a corner, is still walked away from; without `from` no such cell will do.
-func _avoided(cell: Vector2i, from := cell) -> bool:
+func _avoided(cell: Vector2i, from := cell, berth := BERTH) -> bool:
 	return _wary.values().any(func(foe: Vector2) -> bool:
 		var away := foe.distance_to(Vector2(cell) + Vector2(0.5, 0.5))
-		return away < BERTH and away <= foe.distance_to(Vector2(from) + Vector2(0.5, 0.5)))
+		return away < berth and away <= foe.distance_to(Vector2(from) + Vector2(0.5, 0.5)))
 
 
 ## Remembered floor by fewest steps from the player, as each cell's previous cell, round
 ## creatures the player has seen.
-func _ways(known: Dictionary) -> Dictionary:
+func _ways(known: Dictionary, berth := BERTH) -> Dictionary:
 	for row: Dictionary in _port().objects.combatants:
 		if row.observed_id != 0:
 			_wary[row.observed_id] = Vector2(row.position) / UNIT
@@ -406,7 +408,7 @@ func _ways(known: Dictionary) -> Dictionary:
 		var at: Vector2i = queue.pop_front()
 		for side in SIDES:
 			var next := at + side
-			if _floor(known, next) and not shut.has(next) and not came.has(next) and not _avoided(next, at):
+			if _floor(known, next) and not shut.has(next) and not came.has(next) and not _avoided(next, at, berth):
 				came[next] = at
 				queue.append(next)
 	return came
@@ -475,8 +477,17 @@ func _each_step_adds_what_was_seen() -> String:
 
 func _known_land_is_not_rebuilt() -> String:
 	var before := _nodes()
-	var size: int = _port().known_land().size()
-	var failed := _go(_ways(_port().known_land()), Vector2i(_landing.floor()), func() -> String: return "")
+	var known: Dictionary = _port().known_land()
+	var size := known.size()
+	var goal := Vector2i(_landing.floor())
+	var came := {}
+	for berth: float in [BERTH, 3.0, 1.5, 0.0]:
+		came = _ways(known, berth)
+		if came.has(goal):
+			break
+	if not came.has(goal):
+		return "no known way back to %s from %s (wary %s)" % [goal, drive.here(), _wary]
+	var failed := _go(came, goal, func() -> String: return "")
 	if failed != "":
 		return failed
 	if _port().known_land().size() != size:

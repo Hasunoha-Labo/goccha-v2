@@ -5,6 +5,7 @@ use super::super::*;
 use super::support::*;
 
 mod below;
+mod houses;
 
 fn seen_at_start(rows: &[&str]) -> Vec<Cell> {
     World::new(build(rows), SEED)

@@ -102,11 +102,11 @@ func _moods() -> String:
 ## memory_light.gd measures the pixels, which this cannot: it only holds the tones to what was measured.
 func _memory_sinks_with_the_light() -> String:
 	var noon: Color = Daylight.look(12 * 60, false).memory
-	if noon != Color(0.14, 0.15, 0.21) or Daylight.look(0, true).memory != noon:
+	if noon != Color(0.105, 0.112, 0.158) or Daylight.look(0, true).memory != noon:
 		return "noon or the floor below remembers in another tone"
 	for at in DAY:
 		var kept: float = Daylight.look(at, false).memory.get_luminance() / noon.get_luminance()
-		if kept > (0.55 if at >= 19 * 60 or at <= 5 * 60 + 30 else 1.001):
+		if kept > (0.68 if at >= 19 * 60 or at <= 5 * 60 + 30 else 1.001):
 			return "at minute %d memory keeps %.2f of noon's tone" % [at, kept]
 	return ""
 

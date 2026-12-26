@@ -11,7 +11,8 @@ extends SceneTree
 
 const Figure := preload("res://actor/protagonist_figure.gd")
 const Crouch := preload("res://actor/crouch.gd")
-const WAYS := 60
+const WAYS := 100
+const HANDS: Array[String] = ["", "sword", "great_sword", "halberd"]
 const RATES: Array[float] = [30.0, 60.0, 144.0, 240.0]
 const FASTEST := 3.0
 ## One cell of the body [m].
@@ -71,7 +72,7 @@ func _goes_without_a_leap(rng: RandomNumberGenerator, way: int) -> String:
 	var halts_at := rng.randf_range(1.5, 2.5)
 	var means_to := rng.randf() < 0.5
 	var low := rng.randf() < 0.5
-	var hand := "sword" if rng.randf() < 0.5 else ""
+	var hand := HANDS[rng.randi_range(0, HANDS.size() - 1)]
 	var toggles: Array[float] = []
 	var next := rng.randf_range(0.1, 0.6)
 	while next < LASTS - 0.4:

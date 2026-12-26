@@ -4,6 +4,7 @@ extends SceneTree
 const Driver := preload("res://explore/tests/driver.gd")
 const EditedContent := preload("res://explore/tests/edited_content.gd")
 const NoticeLayout := preload("res://explore/tests/notice_layout.gd")
+const OwnNumbers := preload("res://explore/tests/own_numbers.gd")
 const WorldPort := preload("res://explore/world_port.gd")
 const TICK := GocchaExplore.TICK_USEC
 ## The definitions only a new journey reads.
@@ -22,7 +23,9 @@ func _run() -> void:
 	root.size = Driver.game_window()
 	var dir := DirAccess.create_temp("journey")
 	var path := dir.get_current_dir().path_join("旅.goccha")
-	var failure := _bridge(path)
+	var failure := OwnNumbers.put(dir.get_current_dir().path_join("own"))
+	if failure == "":
+		failure = _bridge(path)
 	if failure == "":
 		failure = await _play(dir.get_current_dir().path_join("slot"))
 	if current_scene != null:

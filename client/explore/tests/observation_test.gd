@@ -1,7 +1,9 @@
 extends SceneTree
 ## What the view reads of the world is always what a fresh look at it tells, whatever was done in
 ## between and by whom, and is built anew only when it has changed. Journeys through fights, the shop,
-## the crypt and a rescue, with commands drawn at random all along the way.
+## the crypt and a rescue, with commands drawn at random all along the way, saved and gone on with from
+## the file, and the recorded scenarios. What GocchaExplore can do is asked of the class itself: a new
+## method that may change the world has to be taken here as well.
 
 const Port := preload("res://explore/world_port.gd")
 const Bag := preload("res://explore/inventory/bag_rows.gd")
@@ -15,21 +17,24 @@ const Scripted := preload("res://explore/tests/scripted_world.gd")
 const TICK := GocchaExplore.TICK_USEC
 const UNIT := GocchaExplore.UNITS_PER_TILE
 ## Where the journey of Port.SEED begins [tiles].
-const START := Vector2(768.5, 750.5)
+const START := Vector2(768.5, 736.5)
 ## Real time in one go [µs]: none, less than a tick, a frame of 240, 120, 64, 60 and 30 a second, a stall.
 const FRAMES: Array[int] = [0, 1, 4167, 8333, TICK, 16667, 33333, 600000]
-## The commands of the world, each of which has to be taken at least once on the way.
-const COMMANDS: Array[String] = ["set_move", "move_to", "stop", "set_paused", "set_time_scale", "attack", "pick_up", "bag_action",
-	"loot_action", "trade_action", "exchange_action", "open_chest", "use_stairs", "rescue"]
+## What the bridge registers so has no hold on the world to change it by: `&self` and no self at all.
+const HARMLESS := METHOD_FLAG_CONST | METHOD_FLAG_STATIC
+## The only others that are no commands. They keep what they told, for which the bridge has them `&mut self`.
+const LOOKS: Array[String] = ["observation", "kept_loot", "kept_ground", "kept_trade", "kept_person"]
 const REFUSED := {"reason": "unavailable", "items": [], "take_all_blocked": ""}
 
 var dice := RandomNumberGenerator.new()
 var port: Port
 var world: GocchaExplore
 var drive: Driver
-## How often the world took each command, and how often a look found nothing new.
+var dir := DirAccess.create_temp("observation")
+## How often each command changed what the view reads, and how often a look found nothing new.
 var taken := {}
 var looks := 0
+var resumed := 0
 var unchanged := 0
 ## The first look that was not the truth.
 var wrong := ""
@@ -47,27 +52,36 @@ func _initialize() -> void:
 func _run() -> void:
 	root.size = Driver.game_window()
 	dice.seed = 436
-	await CaseRunner.run(self, [_a_journey, _a_fall, _every_command_was_taken, _nobody_can_edit_it, _stand_ins_are_asked_every_time, _windows],
+	await CaseRunner.run(self, [_a_journey, _a_fall, _the_scenarios, _every_command_was_taken, _nobody_can_edit_it, _stand_ins_are_asked_every_time, _windows],
 			func() -> void:
 				if drive != null:
 					await drive.dispose(),
-			func(_ran: int) -> String: return "observation: %d looks, %d of them without anything new" % [looks, unchanged])
+			func(_ran: int) -> String: return "observation: %d looks, %d of them without anything new, resumed %d times; %s" % [looks, unchanged, resumed, taken])
 
 
-func _begin() -> void:
-	port = Port.new(Port.begin(Port.SEED).world)
-	world = port._world
+func _begin(on: GocchaExplore = null) -> void:
 	other = 0
+	_go_on_with(on if on != null else Port.begin(Port.SEED).world)
+
+
+func _go_on_with(another: GocchaExplore) -> void:
+	port = Port.new(another)
+	world = another
 	_truth = []
 	port.observe()
 	_look()
+
+
+## What the view reads of the world, asked anew.
+func _fresh() -> Array:
+	return [world.snapshot(), world.object_snapshot(), world.stairs_snapshot(), world.money()]
 
 
 ## Compares what the port shows with a fresh look, and which instances it kept with what is new.
 func _look() -> void:
 	if wrong != "":
 		return
-	var truth := [world.snapshot(), world.object_snapshot(), world.stairs_snapshot(), world.money()]
+	var truth := _fresh()
 	port.observe()
 	var last := "after %s" % [port.issued.slice(-2)]
 	if [port.snapshot, port.objects, port.stairs, port.money] != truth or port.paused != truth[0].paused:
@@ -107,7 +121,9 @@ func _pass(usec: int) -> void:
 	else:
 		world.advance(usec)
 	port.observe()
-	if world.snapshot().tick == before and not is_same(port.snapshot.player, _held[0]):
+	if world.snapshot().tick != before:
+		taken["advance"] = taken.get("advance", 0) + 1
+	elif wrong == "" and not is_same(port.snapshot.player, _held[0]):
 		wrong = "%d µs without a tick built the observation again" % usec
 	_look()
 
@@ -121,6 +137,7 @@ func _step() -> void:
 ## Does `command` with `arguments`, through the port or past it, and looks.
 func _do(command: String, arguments: Array) -> String:
 	var result: Variant
+	var before := _truth
 	if command == "move_to" or command == "set_time_scale" or dice.randf() < 0.3:
 		# What the port adds for the caller, the world wants to be told.
 		var cells := [-1, -1] if command in ["pick_up", "loot_action", "trade_action"] else []
@@ -133,15 +150,39 @@ func _do(command: String, arguments: Array) -> String:
 			else "" if result == null or result == true else "refused"
 	if result == null:
 		refusal = port.issued.back()[2]
-	if refusal == "":
-		taken[command] = taken.get(command, 0) + 1
 	_look()
+	# One that leaves all as it was would not show that an old look was kept.
+	if refusal == "" and _truth != before:
+		taken[command] = taken.get(command, 0) + 1
 	return refusal
+
+
+## Saves the journey and goes on with it from the file. Neither shows in what the view reads.
+func _resume() -> String:
+	var path := dir.get_current_dir().path_join("journey")
+	var before := [_truth, _kept()]
+	var refusal := port.save_journey(path)
+	port.observe()
+	if refusal != "" or not is_same(port.snapshot.player, _held[0]):
+		return "not saved, or not without a trace: %s" % refusal
+	_look()
+	var found := Port.resume_journey(path)
+	if found.has("error"):
+		return "not resumed: %s" % found.error
+	_go_on_with(found.world)
+	if wrong == "" and [_truth, _kept()] != before:
+		wrong = "resumed, the port shows\n%s\nand not\n%s" % [[_truth, _kept()], before]
+	resumed += 1
+	return wrong
+
+
+func _kept() -> Array:
+	return [port.kept_person(), port.kept_ground(), port.kept_loot(other), port.kept_trade(other)]
 
 
 ## Something that leaves the way that is being walked as it is.
 func _aside() -> void:
-	match dice.randi() % 5:
+	match dice.randi() % 6:
 		0:
 			_do("set_paused", [true])
 			_pass(FRAMES[dice.randi() % FRAMES.size()])
@@ -158,6 +199,10 @@ func _aside() -> void:
 		4:
 			_do("attack", [99999])
 			_do("bag_action", [99999, "drop", -1, -1])
+		5:
+			_do("set_crouched", [true])
+			_pass(TICK)
+			_do("set_crouched", [false])
 
 
 func _handle_the_bag() -> void:
@@ -180,7 +225,7 @@ func _anything(count: int) -> void:
 		for list: String in ["items", "chests", "combatants", "residents"]:
 			ids += port.objects[list].map(func(row: Dictionary) -> int: return row.observed_id)
 		var id: int = ids[dice.randi() % ids.size()]
-		match dice.randi() % 10:
+		match dice.randi() % 11:
 			0: _do("set_move", [Vector2.from_angle(dice.randf_range(-PI, PI)) * dice.randf_range(0.0, 1.5)])
 			1: _do("move_to", [port.snapshot.player.position + Vector2i(dice.randi_range(-3000, 3000), dice.randi_range(-3000, 3000))])
 			2: _do("stop", [])
@@ -190,9 +235,11 @@ func _anything(count: int) -> void:
 			6: _handle_the_bag()
 			7: _do("attack", [id])
 			8: _do(["use_stairs", "rescue"][dice.randi() % 2], [])
+			9: _do("set_crouched", [not port.snapshot.player.crouched])
 			_: _pass(FRAMES[dice.randi() % FRAMES.size()])
 	_do("set_time_scale", [1, 1])
 	_do("set_paused", [false])
+	_do("set_crouched", [false])
 	_do("stop", [])
 
 
@@ -207,7 +254,9 @@ func _a_journey() -> String:
 	var failure := _fell_it()
 	if failure != "":
 		return failure
-	_look()
+	failure = _resume()
+	if failure != "":
+		return failure
 	for row: Dictionary in port.query_loot(other).items:
 		_do("loot_action", [other, row.observed_id, "take"])
 	failure = _trade()
@@ -220,17 +269,21 @@ func _a_journey() -> String:
 			failure = _go(Vector2i(at * UNIT), func() -> bool: return port.snapshot.player.destination == null)
 	if not port.stairs.available:
 		return "not at the crypt: %s %s" % [failure, port.snapshot.player]
-	for way: Array in Crypt.DOWN:
+	for way: Array in [Crypt.DOWN[0], Crypt.DOWN[1].slice(0, 4) + Crypt.TO_THE_CHEST]:
 		if failure == "":
 			failure = _do("use_stairs", [])
 		if failure == "":
 			failure = Crypt.go(port, way, func() -> void: _pass(8 * TICK))
 		if failure != "" or wrong != "":
 			return "%s %s" % [failure, wrong]
-	other = port.objects.chests[0].observed_id
-	failure = _go(port.objects.chests[0].position, func() -> bool: return port.query_open_chest(other) == "")
+	var wooden: Array = port.objects.chests.filter(func(c: Dictionary) -> bool: return c.blocks)
+	other = wooden[0].observed_id
+	failure = _go(wooden[0].position, func() -> bool: return port.query_open_chest(other) == "")
 	if failure != "" or _do("open_chest", [other]) != "":
 		return "the chest stays shut: %s %s" % [failure, port.issued.back()]
+	failure = _resume()
+	if failure != "":
+		return failure
 	_do("loot_action", [other, 0, "take_all"])
 	_anything(60)
 	return wrong
@@ -292,6 +345,8 @@ func _fell_it() -> String:
 
 
 func _trade() -> String:
+	var way: Array[Vector2] = [START, Vector2(768.5, 754.5), Vector2(768.5, 763.5), Vector2(763.5, 763.5)]
+	var leg := 0
 	for i in 4000:
 		if wrong != "":
 			return wrong
@@ -303,11 +358,22 @@ func _trade() -> String:
 				break
 			if i % 16 == 0:
 				_do("move_to", [near[0].position])
-		elif i % 200 == 0:
+		elif port.snapshot.player.destination == null:
 			var town: Array = port.snapshot.entities.filter(func(each: Dictionary) -> bool: return each.get("building_role") == "general_store")
-			_do("move_to", [town[0].position if not town.is_empty() else port.snapshot.player.position + Vector2i(4096, 0)])
+			var seen: Array = port.objects.residents.filter(func(row: Dictionary) -> bool:
+				return row.visible and row.get("calling", "") == "shopkeeper")
+			if not seen.is_empty():
+				_do("move_to", [seen[0].position])
+			elif not town.is_empty():
+				_do("move_to", [town[0].position])
+			elif leg < way.size():
+				_do("move_to", [Vector2i(way[leg] * UNIT)])
+				leg += 1
 		_step()
 	_do("stop", [])
+	var failure := _resume()
+	if failure != "":
+		return failure
 	var sold := 0
 	for row: Dictionary in port.query_trade(other).get("bag", []):
 		if sold < 2 and row.refusal == "" and _do("trade_action", [other, row.observed_id, "sell"]) == "":
@@ -343,11 +409,36 @@ func _a_fall() -> String:
 	return failure if failure != "" else wrong
 
 
-func _every_command_was_taken() -> String:
-	var never := COMMANDS.filter(func(command: String) -> bool: return not taken.has(command))
-	if not never.is_empty() or unchanged < 100:
-		return "never taken: %s; %s, %d looks without anything new" % [never, taken, unchanged]
+## Every recorded command and frame, one after the other.
+func _the_scenarios() -> String:
+	for file in DirAccess.get_files_at("res://scenarios"):
+		var scenario := GocchaExplore.scenario(file.get_basename())
+		if scenario == null:
+			return "%s does not open" % file
+		_begin(scenario)
+		var before := _truth
+		while not world.scenario_step().is_empty():
+			_look()
+			if _truth != before:
+				taken["scenario_step"] = taken.get("scenario_step", 0) + 1
+			before = _truth
+		if wrong != "":
+			return "%s: %s" % [file, wrong]
 	return ""
+
+
+func _every_command_was_taken() -> String:
+	var names := ClassDB.class_get_method_list("GocchaExplore", true).filter(
+			func(method: Dictionary) -> bool: return method.flags & HARMLESS == 0).map(
+			func(method: Dictionary) -> String: return method.name)
+	var gone := LOOKS.filter(func(look: String) -> bool: return look not in names)
+	if not gone.is_empty():
+		return "LOOKS names what GocchaExplore no longer has, or has as &self: %s" % [gone]
+	var never := names.filter(func(command: String) -> bool: return command not in LOOKS and not taken.has(command))
+	if not never.is_empty():
+		return "GocchaExplore.%s may change the world (&mut self), but nothing here takes it to a change. Take it in a journey, or name it in LOOKS if it only reads. Taken: %s" % [
+			", GocchaExplore.".join(never), taken]
+	return "" if unchanged >= 100 and resumed > 0 else "%d looks without anything new, %d times resumed" % [unchanged, resumed]
 
 
 ## At any depth: an edit would last for as long as nothing changes. Only the outside is the port's

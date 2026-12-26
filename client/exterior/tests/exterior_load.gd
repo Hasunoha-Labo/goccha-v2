@@ -1,45 +1,25 @@
 extends SceneTree
-## What a town of these buildings costs a frame, in the game's own scene. Plays the normal journey
-## down the street of its town at the normal camera and window, and at the place where the most is
-## drawn counts the primitives and the draw calls of
-##   today      the scene as it is,
-##   buildings  the one-cell houses taken out, and a building on every lot of both sides in two rows,
-##   hidden     those buildings hidden and today's houses back.
+## What the houses of a town cost a frame, in the game's own scene. Plays the normal journey from the
+## gate up the high street of its town and out at the far end, at the normal camera and window, and at
+## the place where the most is drawn counts the primitives and the draw calls of
+##   houses   the scene as it is,
+##   hidden   the same without the houses.
 ## Then times the frames of each, in turns. The counts do not depend on the machine; the times only
-## compare within one way of drawing (GPU or Mesa, which the log names). Where the game has no res://exterior/, `today` alone is
-## measured, so a copy of this file measures main.
+## compare within one way of drawing (GPU or Mesa, which the log names).
 ##
-##   just exterior-load build/exterior/<name> [--frames=<number>] [--stop=<number>] [--apart]
+##   just exterior-load build/exterior/<name> [--frames=<number>] [--stop=<number>]
 ##
 ## --stop measures at that stop of the walk, to compare two versions of the game at one place.
-## --apart draws the meshes for looking inside, by storey, layer and side, in place of the outside.
 ## Prints one line of JSON a result.
 
 const Driver := preload("res://explore/tests/driver.gd")
-const FreeCamera := preload("res://explore/free_camera.gd")
-const SOURCE := "res://exterior/exterior.gd"
 const OUT := "/out"
-const DOORSTEP := 1.5  ## From the middle of the street to a front [cells].
-const GAP := 1  ## Between two buildings of a row [cells].
-const LANE := 2  ## Between the two rows of a side [cells].
-const STOP := 3.0  ## The game's lots are this far apart.
-const LOTS := [
-	["inn", [["#w#w#w#", "w.....w", "#.....#", "w.....w", "#w#d#w#"], ["#w#w#w#", "w.....w", "#.....#", "w.....w", "#w#w#w#"]]],
-	["house", [["##w##", "w...w", "#...#", "#wd##"]]],
-	["shop", [["#w##", "w..w", "#..#", "w..w", "#wd#"], ["#w##", "w..w", "#..#", "w..w", "#ww#"]]],
-	["smithy", [["#####", "#...w", "w...#", "#d#w#"]]],
-	["house", [["#w#w#", "w...w", "#...#", "#wd##"], ["#w#w#", "w...w", "#...#", "#w#w#"]]],
-	["tavern", [["##w#w#", "w....w", "#....#", "w....w", "#w#d##"]]],
-	["storehouse", [["##w##", "#...#", "w...w", "##d##"], ["##w##", "#...#", "w...w", "#w#w#"]]],
-]
+const STOP := 6.0  ## From one place where it is counted to the next [cells].
 
 var drive: Driver
 var view: Node3D
-var town := Node3D.new()
 var frames := 120
-var apart := false
 var stop := -1
-var _houses: Array[Node3D] = []
 
 
 func _initialize() -> void:
@@ -52,7 +32,6 @@ func _run() -> void:
 			frames = argument.to_int()
 		elif argument.begins_with("--stop="):
 			stop = argument.to_int()
-		apart = apart or argument == "--apart"
 	print(JSON.stringify({"godot": Engine.get_version_info().string, "constants": ClassDB.class_get_enum_constants("RenderingServer", "RenderingInfo"),
 			"renderer": RenderingServer.get_video_adapter_name()}))
 	root.size = Driver.game_window()
@@ -73,42 +52,34 @@ func _run() -> void:
 
 func _measure() -> String:
 	var start := drive.here()
-	var middle := Vector2.ZERO
-	var lots := _lots()
-	if lots.is_empty():
-		return "no house in sight of the start"
-	for lot in lots:
-		middle += lot - start
-	# The street runs along an axis, from the gate where the journey starts back through the town.
-	var along := Vector2(signf(middle.x), 0) if absf(middle.x) > absf(middle.y) else Vector2(0, signf(middle.y))
+	# From the gate where the journey starts, with the back to the land.
+	var facing: float = view.port.snapshot.player.facing
+	var along := -Vector2(sin(facing), cos(facing)).round()
+	var counted: Array[Dictionary] = []
 	var stops: Array[Vector2] = [start]
-	while stops.size() < 20:
+	while stops.size() < 24:
+		counted.append(await _count())
 		var next := start + along * STOP * stops.size()
 		if drive.walk_to(next, func() -> String: return "") != "":
 			break
 		stops.append(next)
-		if _lots().all(func(lot: Vector2) -> bool: return (lot - next).dot(along) < 0.5):
-			break
-	_houses.assign(view.land.get_children().filter(func(node: Node) -> bool: return _is_house(node)))
-	print(JSON.stringify({"start": [start.x, start.y], "along": [along.x, along.y], "houses": _houses.size(), "stops": stops.size(),
-			"window": [root.size.x, root.size.y], "camera": [view.camera.yaw, view.camera.pitch, view.camera.distance]}))
-	var names := ["today"]
-	if ResourceLoader.exists(SOURCE):
-		var drawn := _build(start, along, STOP * (stops.size() - 1))
-		if drawn.is_empty():
-			return "a building was refused"
-		print(JSON.stringify(drawn))
-		names = ["today", "buildings", "hidden"]
-		_show("buildings")
-	# Counted on the way back, when all the land along the street is known.
-	var counted: Array[Dictionary] = []
-	for i in range(stops.size() - 1, -1, -1):
-		var failure := drive.walk_to(stops[i], func() -> String: return "")
-		if failure != "":
-			return failure
-		counted.push_front(await _count())
+	var told := 0
+	var triangles := 0
+	var draws := 0
+	for house: Node3D in view.houses.get_children():
+		told += 1
+		for body: MeshInstance3D in house.outside.bodies:
+			draws += body.mesh.get_surface_count()
+			for surface in body.mesh.get_surface_count():
+				triangles += body.mesh.surface_get_array_index_len(surface) / 3
+	print(JSON.stringify({"start": [start.x, start.y], "along": [along.x, along.y], "stops": stops.size(), "houses": told,
+			"triangles": triangles, "surfaces": draws, "window": [root.size.x, root.size.y],
+			"camera": [view.camera.yaw, view.camera.pitch, view.camera.distance]}))
+	if told == 0:
+		return "no house along the street"
+	var names := ["houses", "hidden"]
 	var best := stop if stop >= 0 else _most(counted)
-	for i in best + 1:
+	for i in range(stops.size() - 1, best - 1, -1):
 		drive.walk_to(stops[i], func() -> String: return "")
 	print(JSON.stringify({"most at stop": best, "place": [drive.here().x, drive.here().y]}))
 	for name: String in names:
@@ -128,23 +99,8 @@ func _measure() -> String:
 	return ""
 
 
-func _is_house(node: Node) -> bool:
-	return node is MeshInstance3D and node.has_meta("cell") and view.port.land_at(node.get_meta("cell")).get("feature") == "house"
-
-
-func _lots() -> Array[Vector2]:
-	var found: Array[Vector2] = []
-	var known: Dictionary = view.port.known_land()
-	for cell: Vector2i in known:
-		if known[cell].feature == "house":
-			found.append(Vector2(cell) + Vector2(0.5, 0.5))
-	return found
-
-
 func _show(name: String) -> void:
-	town.visible = name == "buildings"
-	for house in _houses:
-		house.visible = name != "buildings"
+	view.houses.visible = name == "houses"
 
 
 func _most(counted: Array[Dictionary]) -> int:
@@ -186,53 +142,3 @@ func _time(count: int) -> Array[float]:
 		found.append((now - before) / 1000.0)
 		before = now
 	return found
-
-
-## Two rows a side, fronts to the street, over the length of the town and past both its ends.
-func _build(start: Vector2, along: Vector2, length: float) -> Dictionary:
-	view.add_child(town)
-	var exterior: GDScript = load(SOURCE)
-	var across := Vector2(-along.y, along.x)
-	var began := Time.get_ticks_usec()
-	var meshes := 0
-	var surfaces := 0
-	var triangles := 0
-	var buildings := 0
-	for side: float in [-1.0, 1.0]:
-		for row in 2:
-			var at := -6.0
-			var i := buildings
-			while at < length + 6.0:
-				var lot: Array = LOTS[i % LOTS.size()]
-				i += 1
-				var wide := str(lot[1][0][0]).length()
-				var deep: int = lot[1][0].size()
-				var building := {"storeys": lot[1].map(func(rows: Array) -> Dictionary: return {"rows": rows}), "look": exterior.look(lot[0], i)}
-				var house: Node3D
-				if apart:
-					house = Node3D.new()
-					for mesh: ArrayMesh in exterior.meshes(building).values():
-						var body := MeshInstance3D.new()
-						body.mesh = mesh
-						house.add_child(body)
-				else:
-					house = exterior.outside(building)
-				if house == null:
-					return {}
-				town.add_child(house)
-				# South of the rows is the front; it looks towards the street.
-				var front := -across * side
-				house.rotation.y = atan2(front.x, front.y)
-				var back := DOORSTEP + deep + row * (6 + LANE)
-				var centre := start + along * (at + wide / 2.0) + across * side * back
-				var corner := house.basis * Vector3(-wide / 2.0, 0, 0)
-				house.position = Vector3(centre.x, 0, centre.y) + corner
-				house.position.y = view.terrain.height(view.player.position)
-				for body: MeshInstance3D in house.get_children():
-					meshes += 1
-					surfaces += body.mesh.get_surface_count()
-					for surface in body.mesh.get_surface_count():
-						triangles += body.mesh.surface_get_array_index_len(surface) / 3
-				buildings += 1
-				at += wide + GAP
-	return {"buildings": buildings, "meshes": meshes, "surfaces": surfaces, "triangles": triangles, "build_ms": (Time.get_ticks_usec() - began) / 1000}

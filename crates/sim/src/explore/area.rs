@@ -2,8 +2,12 @@
 //! produce an [`Area`]; the rules in this module tree only read it.
 
 mod buildings;
+pub(super) use buildings::Misfit;
+#[cfg(test)]
+pub(super) use buildings::level_town;
+pub(super) use buildings::{covered, way_in};
 pub(super) mod record;
-use super::dungeon::{Basements, Storey};
+use super::dungeon::{Basements, Storey, WalkSteps};
 use super::noticing;
 use super::surface::{OldGround, SiteRole};
 /// What a tile allows is shared with the maps drawn on the land.
@@ -120,11 +124,14 @@ pub struct Area {
     start: Cell,
     standing: Vec<Standing>,
     roles: BTreeMap<EntityId, SiteRole>,
+    /// Passages on this area that can be walked straight across without pressing a key.
+    walk_steps: BTreeMap<EntityId, WalkSteps>,
     pub(super) facing: (i32, i32),
     /// Floors below entrances, generated once with the world.
     basements: Basements,
     /// What the ground keeps of those before, worked out once with the world.
     old: Arc<OldGround>,
+    buildings: Arc<buildings::Buildings>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,14 +185,19 @@ impl Area {
             start,
             standing,
             roles,
+            walk_steps,
             facing,
             basements,
             old,
+            buildings,
         } = self;
         let mut mark = Quick(0);
         (width, height, tiles, heights).hash(&mut mark);
         (by_cell, start, standing, facing).hash(&mut mark);
-        format!("{places:?}{roles:?}{basements:?}{old:?}").hash(&mut mark);
+        format!("{places:?}{roles:?}{basements:?}{old:?}{buildings:?}").hash(&mut mark);
+        if !walk_steps.is_empty() {
+            format!("{walk_steps:?}").hash(&mut mark);
+        }
         mark.finish()
     }
 
@@ -226,9 +238,11 @@ impl Area {
             start,
             standing: Vec::new(),
             roles: BTreeMap::new(),
+            walk_steps: BTreeMap::new(),
             facing: (0, -1),
             basements: Basements::default(),
             old: Arc::default(),
+            buildings: Arc::default(),
         };
         if !area.walkable(start) {
             return Err(AreaError::StartNotWalkable);
@@ -292,8 +306,8 @@ impl Area {
     }
 
     /// Puts an entrance of `role` on the ground at each of these free cells of a generated land,
-    /// where a place goes by its cell.
-    pub(super) fn open_entrances(&mut self, cells: Vec<Cell>, role: SiteRole) {
+    /// where a place goes by its cell, and turns each `rock` offset around it into solid rock.
+    pub(super) fn open_entrances(&mut self, cells: Vec<Cell>, role: SiteRole, rock: &[(i32, i32)]) {
         for cell in cells {
             let i = self.index(cell).expect("a cell of the land");
             let id = EntityId(i as u32 + 1);
@@ -303,7 +317,14 @@ impl Area {
                 position: cell.center(),
             });
             self.roles.insert(id, role);
+            self.walk_steps.insert(id, WalkSteps::DOWN_NORTH);
             self.tiles[i].feature = Some(Feature::CaveMouth);
+            for &(dx, dy) in rock {
+                let ri = self
+                    .index(Cell::new(cell.x + dx, cell.y + dy))
+                    .expect("an outcrop cell inside the land");
+                self.tiles[ri].ground = Ground::Rock;
+            }
         }
         self.places.sort_by_key(|p| p.id);
         self.index_places().expect("places of its own cells");
@@ -338,6 +359,24 @@ impl Area {
 
     pub fn role(&self, id: EntityId) -> Option<SiteRole> {
         self.roles.get(&id).copied()
+    }
+
+    pub fn with_walk_steps(mut self, steps: BTreeMap<EntityId, WalkSteps>) -> Self {
+        self.walk_steps = steps;
+        self
+    }
+
+    pub fn walk_steps(&self, id: EntityId) -> Option<WalkSteps> {
+        self.walk_steps.get(&id).copied()
+    }
+
+    /// Whether one changes floors by walking straight across `cell`.
+    pub(super) fn leads_across(&self, cell: Cell) -> bool {
+        !self.walk_steps.is_empty()
+            && self.index(cell).is_some_and(|i| {
+                self.places_at(i)
+                    .any(|p| self.walk_steps.contains_key(&p.id))
+            })
     }
 
     pub fn width(&self) -> i32 {
@@ -459,11 +498,13 @@ impl Area {
     }
 
     pub(crate) fn places_at(&self, i: usize) -> impl Iterator<Item = &Place> {
-        self.by_cell
-            .get(&i)
-            .into_iter()
-            .flatten()
-            .map(|&id| &self.places[id])
+        let here = self.by_cell.get(&i).into_iter().flatten();
+        // A building is at every cell it covers.
+        let over = self.buildings.over(i).map(|b| b.id);
+        let over = over.and_then(|id| self.places.binary_search_by_key(&id, |p| p.id).ok());
+        let over = over.filter(move |nth| !here.clone().any(|other| other == nth));
+        let here = self.by_cell.get(&i).into_iter().flatten().copied();
+        here.chain(over).map(|nth| &self.places[nth])
     }
 
     /// What stands within `r` of `eye` on either axis, in row order.
@@ -482,7 +523,11 @@ impl Area {
         let feature = self.tiles[index].feature;
         let places = self.places_at(index);
         let sites = places.filter_map(|p| noticing::site(self.role(p.id)?));
-        let own = feature.and_then(noticing::feature);
+        let own = self
+            .buildings
+            .over(index)
+            .map(|b| b.longest)
+            .or_else(|| feature.and_then(noticing::feature));
         Some(Standing {
             index,
             longest: own.into_iter().chain(sites).max()?,
@@ -504,6 +549,11 @@ impl Area {
         let to = self.standing.partition_point(|s| s.index <= i);
         let now = self.standing(i);
         self.standing.splice(from..to, now);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_height(&mut self, corner: Cell, height: u8) {
+        self.heights[(corner.y * (self.width + 1) + corner.x) as usize] = height;
     }
 
     #[cfg(test)]

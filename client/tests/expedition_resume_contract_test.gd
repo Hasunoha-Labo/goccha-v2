@@ -34,7 +34,7 @@ func _run() -> void:
 
 
 func _expedition() -> String:
-	var failure := CladBeetle.put(dir.get_current_dir())
+	var failure := CladBeetle.put(dir.get_current_dir(), CladBeetle.alone_in_the_crypt())
 	if failure != "":
 		return failure
 	whole = WorldPort.new()
@@ -140,12 +140,16 @@ func _go_below() -> String:
 		var gate := Driver.nearest_gate(whole)
 		if not gate.is_empty() and whole.destination_point() != whole.point(gate.position, 0):
 			whole.move_to(whole.point(gate.position, 0)))
+	if failure == "":
+		failure = _use_stairs(true)
+	if failure == "":
+		failure = _follow(CryptByStart.DOWN[0])
 	return failure if failure != "" else _use_stairs(true)
 
 
 ## Stops the first fight with both blows on their way.
 func _raise_blows() -> String:
-	var failure := _to(CryptByStart.MEET)
+	var failure := _follow(CryptByStart.BATS)
 	if failure != "":
 		return failure
 	foe = whole.objects.combatants[1].observed_id
@@ -159,7 +163,16 @@ func _raise_blows() -> String:
 	return failure if failure != "" or _row(0).phase == "windup" else "not both blows are raised: %s" % [whole.objects.combatants]
 
 
-## Both walk to a place on the first floor.
+## Both walk a sequence of waypoints on the current floor.
+func _follow(way: Array) -> String:
+	for at: Vector2 in way:
+		var failure := _to(at)
+		if failure != "":
+			return failure
+	return ""
+
+
+## Both walk to a place on the current floor.
 func _to(at: Vector2) -> String:
 	_both("move_to", [Vector3(at.x, 0.0, at.y)])
 	var failure := _tick()
@@ -193,18 +206,26 @@ func _worn() -> String:
 
 
 func _climb() -> String:
-	_both("move_to", [whole.point(whole.stairs.return_at, 0)])
-	var failure := _until(func() -> bool: return whole.stairs.available)
-	if failure == "":
-		failure = _use_stairs(false)
-	return failure if failure != "" else _worn()
+	for below: bool in [true, false]:
+		var up: Vector3 = whole.point(whole.stairs.return_at, 0)
+		var failure := _to(Vector2(up.x, up.z))
+		if failure != "":
+			return failure
+		failure = _use_stairs(below)
+		if failure != "":
+			return failure
+	return _worn()
 
 
 ## Down once more, where the body still lies, and off along the road.
 func _set_out_again() -> String:
 	var failure := _use_stairs(true)
 	if failure == "":
-		failure = _to(CryptByStart.MEET)
+		failure = _follow(CryptByStart.DOWN[0])
+	if failure == "":
+		failure = _use_stairs(true)
+	if failure == "":
+		failure = _follow(CryptByStart.BATS)
 	if failure == "" and _row(foe).get("phase") != "fallen":
 		failure = "the beaten one does not lie there: %s" % [whole.objects.combatants]
 	if failure == "":

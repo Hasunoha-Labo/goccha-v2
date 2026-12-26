@@ -3,6 +3,7 @@ extends "res://actor/tests/creature_joins_test.gd"
 ## the same thing that nothing struck: it goes with the blow, over feet that stand as far as they
 ## reach, near its place, and comes back; its own blow lands as the twin's; and whatever befalls it next, nothing jumps.
 
+const CombatGear := preload("res://actor/combat_gear.gd")
 const Figure := preload("res://actor/protagonist_figure.gd")
 const RigPose := preload("res://actor/rig_pose.gd")
 const StruckSway := preload("res://actor/struck_sway.gd")
@@ -26,6 +27,23 @@ const DRAGGED := 0.14
 ## No part of one that is felled goes further into the ground [m].
 const FELLED_SUNK := 0.012
 const LASTS_TICKS := 46
+## How many lives a body is struck in for each phase the world can strike it in, and how much faster than the same
+## blow moves one that stands it may move a part of it whatever comes next: what its own motion swings round
+## meanwhile, as a long weapon, goes up to 2.4 times as fast.
+const STRUCK_IN := 2
+const FASTER := 3.0
+## A blow has no part deeper in the ground than one that nothing struck has it, but for so much [m].
+const DEEPER := 0.003
+## Lives in which no leg walks: how one of them is cut into frames shows in nothing but the feet that step on the spot.
+const STANDING := [
+	[["idle", 9, 0], ["windup", 13, 0], ["hurt", 10, HELD], ["windup", 24, 0], ["idle", 20, 0]],
+	[["idle", 9, 0], ["windup", 24, 0], ["strike", 6, 0], ["recover", 20, 0], ["idle", 20, 0]],
+	[["still", 9, 0], ["open", 19, 0], ["idle", 20, 0]],
+	[["still", 9, 0], ["hurt", 10, HELD], ["idle", 20, 0]],
+]
+const EXACT := 0.0002
+## A body on many legs leans over them as they do [m].
+const LEANT := 0.01
 const CLOAK := ["cape_0", "cape_1"]
 ## What a body is at as it is struck, and once more later: [script, first tick a blow may land at,
 ## last, ticks to the next blow, or 0].
@@ -41,7 +59,7 @@ const TAKEN := [
 const TAKEN_BY_HERO := [[[["idle", 60, 0]], 4, 5, 1], [[["idle", 60, 0]], 4, 5, 6], [[["idle", 60, 0]], 4, 5, 13]]
 
 ## The hero's own weapons.
-const WIELDED := ["sword", "spear"]
+static var WIELDED: Array = Array(CombatGear.weapon_keys())
 
 ## A body whose lowest part is within the first of the ground stands on it, and one that is struck
 ## there does not leave it further than the other [m].
@@ -68,7 +86,7 @@ func _run() -> void:
 
 func _trial(kind: String) -> String:
 	var failures := PackedStringArray()
-	for check: Callable in [_goes_with_the_blow, _stays_out_of_the_ground, _lands_its_own_blow, _keeps_from_jumping, _falls_from_where_it_swung, _falls_clear_of_the_ground, _frames_do_not_matter]:
+	for check: Callable in [_goes_with_the_blow, _stays_out_of_the_ground, _lands_its_own_blow, _keeps_from_jumping, _falls_from_where_it_swung, _falls_clear_of_the_ground, _frames_do_not_matter, _goes_on_from_a_blow, _any_frames_show_the_same]:
 		var failure: String = check.call(kind)
 		if failure != "":
 			failures.append("%s: %s" % [check.get_method(), failure])
@@ -177,7 +195,7 @@ func _feet_of(body: Node3D) -> PackedStringArray:
 func _find_hardest() -> void:
 	for striker: String in Bodies.ROWS.keys() + [HERO]:
 		var body := _body(striker)
-		for weapon: String in ["", "sword", "spear"] if striker == HERO else [""]:
+		for weapon: String in [""] + WIELDED if striker == HERO else [""]:
 			if striker == HERO:
 				body.wear({"hand": weapon, "body": ""})
 			var force: float = Blow.landed(body.own_blow(), Transform3D.IDENTITY, Vector3.BACK, 0.2, 0.0, 1.0).force
@@ -264,12 +282,15 @@ func _stays_out_of_the_ground(kind: String) -> String:
 	var deepest := [0.0, ""]
 	var highest := [0.0, ""]
 	for weapon: String in WIELDED if kind == HERO else [""]:
-		var body := _body(kind)
+		# One for each side it is struck from, all beside the same twin.
+		var bodies: Array[Node3D] = []
+		for side in SIDES:
+			bodies.append(_body(kind))
 		var twin := _body(kind)
 		if kind == HERO:
-			for one: Node3D in [body, twin]:
+			for one: Node3D in bodies + [twin]:
 				one.wear({"hand": weapon, "body": ""})
-		var points := Probe.corners(_bones(body))
+		var points := Probe.corners(_bones(twin))
 		var own: Array = EnemyRecord.wielded(weapon) if kind == HERO else blows.back()
 		var fought := [["idle", 4, 0], ["windup", own[0], 0], ["strike", own[1], 0]]
 		var opened: int = 4 + own[0] + own[1]
@@ -280,26 +301,29 @@ func _stays_out_of_the_ground(kind: String) -> String:
 			struck.append([fought + [["recover", at, 0], ["hurt", 10, HELD], ["recover", own[2] - at, 0], ["idle", 20, 0]], opened + at])
 		struck.append([[["move", 20, 0], ["hurt", 10, HELD], ["move", 30, 0]], 20])
 		for script: Array in struck:
-			var ticks := _ticks(body, script[0])
+			var ticks := _ticks(twin, script[0])
+			var taken: int = script[1]
+			var sways: Array[StruckSway] = []
 			for side in SIDES:
-				var sway := StruckSway.new()
-				var taken: int = script[1]
-				for tick in range(0 if script[0][0][0] == "move" else taken, mini(taken + LASTS_TICKS, ticks.size())):
-					if tick == taken:
-						sway.take(tick, _blow(side * TAU / SIDES + ticks[tick].heading, _hardest[kind]), 1.0)
-						sway.stop(tick, HELD)
-					_pose(body, ticks[tick], tick, sway if tick >= taken else null)
-					_pose(twin, ticks[tick], tick, null)
-					if tick < taken or (tick - taken) % 2 == 0:
+				sways.append(StruckSway.new())
+				sways[side].take(taken, _blow(side * TAU / SIDES + ticks[taken].heading, _hardest[kind]), 1.0)
+				sways[side].stop(taken, HELD)
+			for tick in range(0 if script[0][0][0] == "move" else taken, mini(taken + LASTS_TICKS, ticks.size())):
+				_pose(twin, ticks[tick], tick, null)
+				var looks := tick >= taken and (tick - taken) % 2 == 1
+				var stood: float = _depth(twin, points, -INF)[0] if looks else 0.0
+				for side in SIDES:
+					_pose(bodies[side], ticks[tick], tick, sways[side] if tick >= taken else null)
+					if not looks:
 						continue
-					var deep := _depth(body, points, -INF)
-					var stood: float = _depth(twin, points, -INF)[0]
+					var deep := _depth(bodies[side], points, -INF)
 					var when := "%s of %s, side %d, struck at %d of %s, %d ticks later" % [deep[1], weapon, side, taken, script[0], tick - taken]
 					if deep[0] > deepest[0] and deep[0] > stood + 0.001:
 						deepest = [deep[0], when]
 					if stood > -HOVERS and -deep[0] > highest[0]:
 						highest = [-deep[0], when]
-		body.free()
+		for body in bodies:
+			body.free()
 		twin.free()
 	print("%s: struck in whatever it is at, it goes %.4f m into the ground: %s" % [kind, deepest[0], deepest[1]])
 	print("%s: and %.4f m off it: %s" % [kind, highest[0], highest[1]])
@@ -561,3 +585,144 @@ func _frames_do_not_matter(kind: String) -> String:
 		for body in bodies:
 			body.free()
 	return ""
+
+
+## Struck at any moment of any phase and seen at any frame rate, no part jumps as the hurt ends, whatever comes next,
+## or goes into the ground: the blow moves it only as fast as one that stands (still and open have folded limbs).
+func _goes_on_from_a_blow(kind: String) -> String:
+	if kind == HERO:
+		return ""
+	var chance := RandomNumberGenerator.new()
+	chance.seed = 423
+	var told := Bodies.row(kind)
+	var stands := 0.0
+	for side in range(0, SIDES, 2):
+		stands = maxf(stands, _struck_life(kind, "idle", 12, "idle", 240.0, 0.0, side * TAU / SIDES).pace)
+	var most := {"pace": 0.0, "when": "", "sunk": 0.0, "deep": ""}
+	for was: String in ["idle", "move", "windup", "strike", "recover", "hurt", "notice", "still", "open"]:
+		if was in ["notice", "still", "open"] and not told.has(was):
+			continue
+		var nexts := ["idle", "move", "windup"] + (["notice"] if told.has("notice") else []) + (["recover"] if was in ["strike", "recover"] else [])
+		for each in STRUCK_IN:
+			var next: String = nexts[chance.randi() % nexts.size()]
+			var seen := _struck_life(kind, was, chance.randi_range(1, 40), next, chance.randf_range(20.0, 240.0), chance.randf(), chance.randf_range(0.0, TAU))
+			if seen.pace > most.pace:
+				most.pace = seen.pace
+				most.when = seen.when
+			if seen.sunk > most.sunk:
+				most.sunk = seen.sunk
+				most.deep = seen.deep
+	print("%s: a blow moves a part by %.1f m/s where it stands and by %.1f at most: %s; %.4f m into the ground: %s" % [
+		kind, stands, most.pace, most.when, most.sunk, most.deep])
+	if most.pace > stands * FASTER:
+		return "a blow moves a part by %.1f m/s, %.1f where it stands: %s" % [most.pace, stands, most.when]
+	return "%.4f m into the ground: %s" % [most.sunk, most.deep] if most.sunk > SUNK else ""
+
+
+## One of `kind` struck from `side`, `cut` ticks into `was`, that goes on with `next` after the hurt, beside a twin that
+## has the same life but for the blow: how fast the blow alone moves a part at most [m/s], and how deep into the ground.
+func _struck_life(kind: String, was: String, cut: int, next: String, fps: float, shifted: float, side: float) -> Dictionary:
+	var body := _body(kind)
+	var twin := _body(kind)
+	var points := Probe.corners(_bones(body))
+	var whole: int = {"windup": 48, "strike": 6, "recover": 44, "hurt": 10}.get(was, 0)
+	if was in ["notice", "open"]:
+		whole = roundi(body._window(body._row[was]).y * TPS)
+	if whole > 0:
+		cut = mini(cut, whole)
+	var before: Array = {"strike": [["idle", 4, 0], ["windup", 48, 0]], "recover": [["idle", 4, 0], ["windup", 48, 0], ["strike", 6, 0]],
+			"open": [["still", 6, 0]], "still": []}.get(was, [["idle", 8, 0]])
+	var ticks := _ticks(body, before + [[was, cut, 0], ["hurt", 10, HELD], [next, 48, 0]])
+	var hit := ticks.size() - 58
+	for row in ticks:
+		if whole > 0 and row.start == hit - cut:
+			row.ticks = whole
+			row.span = whole * TICK
+	var sway := StruckSway.new()
+	sway.take(hit, _blow(side, _hardest[kind]), 1.0)
+	sway.stop(hit, HELD)
+	var out := {"pace": 0.0, "when": "", "sunk": 0.0, "deep": ""}
+	var last := PackedVector3Array()
+	var step := TPS / fps
+	var tick := shifted * step
+	while tick < hit + 24:
+		var row := _at(ticks, tick)
+		_pose(twin, row, tick, null)
+		_pose(body, row, tick, sway if tick >= hit else null)
+		var when := "after %d ticks of %s, then %s, at %.0f Hz, %.1f ticks after the blow" % [cut, was, next, fps, tick - hit]
+		var one := _places(body)
+		var other := _places(twin)
+		for place in one.size():
+			one[place] -= other[place]
+			if not last.is_empty() and one[place].distance_to(last[place]) / (step * TICK) > out.pace:
+				out.pace = one[place].distance_to(last[place]) / (step * TICK)
+				out.when = "%s %s" % [_place_name(body, place), when]
+		last = one
+		if tick >= hit:
+			var deep := _depth(body, points, out.sunk)
+			if deep[0] > out.sunk and deep[0] > _depth(twin, points, -INF)[0] + DEEPER:
+				out.sunk = deep[0]
+				out.deep = "%s %s" % [deep[1], when]
+		tick += step
+	body.free()
+	twin.free()
+	return out
+
+
+## What the world has at a moment between two ticks.
+func _at(ticks: Array[Dictionary], tick: float) -> Dictionary:
+	var row: Dictionary = ticks[floori(tick)].duplicate()
+	row.at = (row.at as Vector3).lerp(ticks[floori(tick) + 1].at, tick - floorf(tick))
+	return row
+
+
+## A life cut into frames that begin at no tick is, at the same moments, as one cut into others: each phase begins
+## when the world began it, not with the first frame that shows it.
+func _any_frames_show_the_same(kind: String) -> String:
+	if kind == HERO:
+		return ""
+	var chance := RandomNumberGenerator.new()
+	chance.seed = 423
+	for script: Array in STANDING:
+		if script.any(func(part: Array) -> bool: return part[0] in ["still", "open"] and not Bodies.row(kind).has(part[0])):
+			continue
+		var slow := chance.randf_range(20.0, 60.0)
+		var quick := chance.randf_range(100.0, 240.0)
+		var one := _seen_at(kind, script, slow, chance.randf())
+		var other := _seen_at(kind, script, quick, chance.randf())
+		for look in one.size():
+			for place: String in one[look]:
+				var apart: float = (one[look][place] as Vector3).distance_to(other[look][place])
+				if apart > (LEANT if Bodies.row(kind).get("gait", false) else EXACT):
+					return "%s is %.4f m elsewhere at %.0f Hz than at %.0f, %.1f ticks into %s" % [place, apart, slow, quick, look * 2 + 1.5, script]
+	return ""
+
+
+## Where the parts of a body are at every other tick of `script`, seen at `fps` too, but for legs that step by themselves.
+func _seen_at(kind: String, script: Array, fps: float, shifted: float) -> Array[Dictionary]:
+	var body := _body(kind)
+	var steps: PackedInt32Array = Body.limbs(body) if body._row.get("gait", false) else PackedInt32Array()
+	var ticks := _ticks(body, script)
+	var sway := StruckSway.new()
+	for row in ticks:
+		if row.phase == "hurt":
+			sway.take(row.start, _blow(0.9, _hardest[kind]), 1.0)
+			sway.stop(row.start, HELD)
+			break
+	var out: Array[Dictionary] = []
+	var frame := shifted * TPS / fps
+	var look := 1.5
+	while look < ticks.size() - 1:
+		var tick := minf(frame, look)
+		_pose(body, _at(ticks, tick), tick, sway)
+		if tick == look:
+			var places := _places(body)
+			out.append({})
+			for bone in _bones(body).get_bone_count():
+				if not bone in steps:
+					out[-1][_place_name(body, bone)] = places[bone]
+			look += 2.0
+		else:
+			frame += TPS / fps
+	body.free()
+	return out

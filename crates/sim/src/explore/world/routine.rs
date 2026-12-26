@@ -310,3 +310,47 @@ fn a_round_that_cannot_have_happened_is_no_record() {
     assert!(!good(&|r| r.phase = walking(home, now + 1)));
     assert!(!good(&|r| r.phase = Phase::Blocked { since: now + 1 }));
 }
+
+/// Whatever has been seen so far, and however little of a house, a way is found to every door of
+/// the town that can be walked to: what is not known is no hindrance.
+#[test]
+fn a_way_that_is_there_is_found_from_every_street_of_a_generated_town() {
+    use crate::explore::{RegionInput, SurfaceTuning, residents};
+    let tuning = SurfaceTuning::STANDARD;
+    let mut ways = 0;
+    for seed in 1..=4 {
+        let area = RegionInput::from_seed(seed, tuning).surface(seed).unwrap();
+        let doors: BTreeSet<_> = residents::doors(&area)
+            .map(|(_, c, _)| (c.x, c.y))
+            .collect();
+        // All the ground between the doors, as far as it can be walked from the first one.
+        let across = |of: fn(&(i32, i32)) -> i32| {
+            let ends = (doors.iter().map(of).min(), doors.iter().map(of).max());
+            ends.0.unwrap() - 2..=ends.1.unwrap() + 2
+        };
+        let (xs, ys) = (across(|c| c.0), across(|c| c.1));
+        let mut streets = BTreeSet::from([*doors.first().unwrap()]);
+        let mut next: Vec<_> = streets.iter().copied().collect();
+        while let Some((x, y)) = next.pop() {
+            for (x, y) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                let open = xs.contains(&x) && ys.contains(&y) && area.walkable(Cell::new(x, y));
+                if open && streets.insert((x, y)) {
+                    next.push((x, y));
+                }
+            }
+        }
+        for &(x, y) in streets.iter().step_by(7) {
+            let eye = Cell::new(x, y);
+            let mut knowledge = Knowledge::new(&area, tuning);
+            knowledge.perceive(&area, eye, 0);
+            for &(x, y) in doors.intersection(&streets) {
+                let to = Cell::new(x, y).center();
+                let way = plan(&area, eye.center(), &knowledge, &Standing::default(), to);
+                let goal = way.map(|way| way.goal);
+                assert_eq!(goal, Some(to), "seed {seed}, from {eye:?}");
+                ways += 1;
+            }
+        }
+    }
+    assert!(ways > 1000, "{ways} ways");
+}

@@ -53,7 +53,7 @@
   ],
   "$defs": {
     "Schedule": {
-      "description": "The daily round between home and work, in seconds of play at normal speed. The calendar's day\nis 8640 of them.",
+      "description": "The daily round between home and work, in seconds of play at normal speed.",
       "type": "object",
       "properties": {
         "day_seconds": {

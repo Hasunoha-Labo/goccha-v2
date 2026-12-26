@@ -246,7 +246,7 @@ fn sounds_lead_nobody_astray_below() {
         let region = RegionInput::from_seed(seed, SurfaceTuning::STANDARD);
         let below = Dungeons::built_in();
         let mut w =
-            World::expedition(seed, &region, &CONTENT, APPRAISAL, RULES, VITALS, below).unwrap();
+            World::expedition(seed, &region, &OWN, APPRAISAL, RULES, VITALS, below).unwrap();
         let planes: Vec<_> = dungeon::floors(&w.area).map(|(plane, _)| plane).collect();
         for plane in planes {
             let foes = w.individuals.creatures().into_iter();
@@ -293,7 +293,8 @@ fn sounds_lead_nobody_astray_below() {
 }
 
 /// All of a den who come to look at one place stand about it, and no deeper in each other than they
-/// brush past on the way.
+/// brush past on the way. One may walk home through another who has just come to a stop: that is
+/// over by the next tick.
 #[test]
 fn those_who_look_at_one_place_stand_about_it() {
     let (mut dens, mut came, mut deepest, mut inside) = (0, 0, 0, 0);
@@ -301,7 +302,7 @@ fn those_who_look_at_one_place_stand_about_it() {
         let region = RegionInput::from_seed(seed, SurfaceTuning::STANDARD);
         let below = Dungeons::built_in();
         let mut w =
-            World::expedition(seed, &region, &CONTENT, APPRAISAL, RULES, VITALS, below).unwrap();
+            World::expedition(seed, &region, &OWN, APPRAISAL, RULES, VITALS, below).unwrap();
         let planes: Vec<_> = dungeon::floors(&w.area).map(|(plane, _)| plane).collect();
         for plane in planes {
             let mut foes = w.individuals.creatures();
@@ -326,8 +327,10 @@ fn those_who_look_at_one_place_stand_about_it() {
                 .min_by_key(|cell| super::crowd::apart(cell.center(), mid))
                 .unwrap();
             w.ring_out(None, plane, at, 30_000);
+            let mut before = std::collections::BTreeMap::new();
             for _ in 0..1000 {
                 tick(&mut w);
+                let mut now = std::collections::BTreeMap::new();
                 let looks = |id: PersistentId| {
                     let own = w.individuals.dwells(id).unwrap().1;
                     own.errand == Errand::Stay
@@ -341,10 +344,12 @@ fn those_who_look_at_one_place_stand_about_it() {
                             super::crowd::body(&w, a),
                             super::crowd::body(&w, b),
                         );
-                        deepest = deepest.max(deep);
+                        now.insert((a, b), deep);
+                        deepest = deepest.max(deep.min(before.get(&(a, b)).copied().unwrap_or(0)));
                         inside += u32::from(deep > 0);
                     }
                 }
+                before = now;
             }
         }
     }
@@ -418,7 +423,7 @@ fn a_sound_tells_nothing_to_who_sees_it_or_has_no_ears() {
             [("/pursuit/hearing_permille", json!(0))],
         )
     };
-    let mut w = region().with_encounter(RULES, &deaf(&CONTENT)).unwrap();
+    let mut w = region().with_encounter(RULES, &deaf(&OWN)).unwrap();
     let foe = w.individuals.creatures()[0];
     let at = w.position(foe);
     w.ring_out(None, Plane::default(), at.cell(), u32::MAX / 100_000);

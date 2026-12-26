@@ -125,7 +125,7 @@ fn armor_lands_clear_of_stairs_and_of_what_already_lies_there() {
 
 /// An encounter on level ground, the traveller at the middle of it.
 pub(super) fn arena(tile: impl Fn(Cell) -> (Ground, Option<Feature>)) -> World {
-    arena_of(&CONTENT, tile)
+    arena_of(&OWN, tile)
 }
 
 /// The same against a beetle that wears an armor.
@@ -313,7 +313,7 @@ fn what_fell_or_was_laid_down_is_noticed_by_its_size() {
     // first noticed from afar, and reveals them only once seen within 8 m.
     let mut broken = World::new(ground(40, Cell::new(20, 20), |_| GRASS), 7);
     let lies = Cell::new(1, 1).center();
-    let mut armor = crate::explore::catalog(&CONTENT)
+    let mut armor = crate::explore::catalog(&OWN)
         .equipment("scale_armor", "iron")
         .unwrap()
         .with_label(true);
@@ -455,6 +455,7 @@ fn armor_falls_in_reach_beside_the_creature_on_the_surface_and_below() {
             let gate = crate::explore::dungeon::nearest_rooms(&w.area);
             walk(&mut w, gate);
             w.apply(Command::UseStairs).unwrap();
+            w.met_below();
         }
         approach(&mut w);
         let id = enemy(&w);

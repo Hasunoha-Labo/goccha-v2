@@ -15,7 +15,7 @@
       "layers": [
         {
           "of": "flesh",
-          "depth_hundredths_mm": 300
+          "depth_hundredths_mm": 120
         }
       ],
       "attack": {

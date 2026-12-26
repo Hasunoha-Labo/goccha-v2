@@ -11,13 +11,13 @@ use super::rescue::Felled;
 use super::*;
 use crate::explore::definitions::json;
 use crate::explore::items::inventory::Placement;
-use goccha_items::{Bag, Catalog, Item, Scar, Slot};
+use goccha_items::{Bag, Catalog, Item, POINT, Scar, Slot};
 use std::collections::BTreeMap;
 
 const TWIN_ID: &str = "anything_twin";
-const WEAPONS: [&str; 2] = ["sword", "spear"];
-const ARMORS: [&str; 2] = ["scale_armor", "vest"];
-const STAGE_TICK: u64 = 100;
+pub(super) const WEAPONS: [&str; 2] = ["sword", "spear"];
+pub(super) const ARMORS: [&str; 2] = ["scale_armor", "vest"];
+pub(super) const STAGE_TICK: u64 = 100;
 
 /// The same world with the numbers of its fighters turned round, the last for the first.
 fn renumbered(w: &World) -> World {
@@ -110,11 +110,16 @@ fn observed(w: &World, id: PersistentId) -> Option<u32> {
     }
 }
 
-fn all_materials(catalog: &Catalog) -> Vec<String> {
+pub(super) fn all_materials(catalog: &Catalog) -> Vec<String> {
     catalog.materials().map(|(id, _)| id.to_owned()).collect()
 }
 
-fn draw_gear(catalog: &Catalog, kinds: &[&str], materials: &[String], draw: &mut Draw) -> Item {
+pub(super) fn draw_gear(
+    catalog: &Catalog,
+    kinds: &[&str],
+    materials: &[String],
+    draw: &mut Draw,
+) -> Item {
     let kind = kinds[draw.from(0, kinds.len() as i32 - 1) as usize];
     let material = &materials[draw.from(0, materials.len() as i32 - 1) as usize];
     let mut item = catalog.equipment(kind, material).unwrap();
@@ -132,7 +137,7 @@ fn draw_gear(catalog: &Catalog, kinds: &[&str], materials: &[String], draw: &mut
     item
 }
 
-fn equip(
+pub(super) fn equip(
     w: &mut World,
     owner: PersistentId,
     weapon: Option<Item>,
@@ -160,7 +165,7 @@ fn equip(
     (weapon_id, armor_id)
 }
 
-fn spot_around(w: &World, center: Pos, walk: i32, max_far: i32, draw: &mut Draw) -> Pos {
+pub(super) fn spot_around(w: &World, center: Pos, walk: i32, max_far: i32, draw: &mut Draw) -> Pos {
     if max_far <= 0 {
         return center;
     }
@@ -182,7 +187,7 @@ fn spot_around(w: &World, center: Pos, walk: i32, max_far: i32, draw: &mut Draw)
     center
 }
 
-fn put_fighter(
+pub(super) fn put_fighter(
     w: &mut World,
     at: Pos,
     law: Arc<Law>,
@@ -234,7 +239,13 @@ fn draw_drive(laws: &Laws, home: Pos, draw: &mut Draw) -> Drive {
     }
 }
 
-fn stage_due(w: &mut World, id: PersistentId, target: PersistentId, jitter: bool, draw: &mut Draw) {
+pub(super) fn stage_due(
+    w: &mut World,
+    id: PersistentId,
+    target: PersistentId,
+    jitter: bool,
+    draw: &mut Draw,
+) {
     let (from, to) = (w.position(id), w.position(target));
     let aim = if jitter {
         MoveIntent::new(
@@ -717,6 +728,7 @@ fn run_hardest(seed: u64) -> HardestCounts {
     let (mut built, mut attempts) = (0usize, 0usize);
     const DEFINITIONS: usize = 120;
     const MAX_ATTEMPTS: usize = 300;
+    let bare = Laws::new(RULES, &OWN).unwrap().player().bare;
 
     while built < DEFINITIONS {
         attempts += 1;
@@ -736,8 +748,15 @@ fn run_hardest(seed: u64) -> HardestCounts {
             .unwrap();
         let mut twin = json!(own);
         twin["id"] = json!(TWIN_ID);
+        // So do the traveller and another person: whatever the game ships, the one strikes as hard
+        // and as far as the other.
+        let person = |field, value| Change::new(Kind::Person, Some("grown"), field, value);
         let content = content
-            .with(&[Change::new(Kind::Enemy, Some(TWIN_ID), "", twin)])
+            .with(&[
+                Change::new(Kind::Enemy, Some(TWIN_ID), "", twin),
+                person("/attack/power_points", bare.striker.force / POINT),
+                person("/attack/reach_units", bare.reach as u32),
+            ])
             .unwrap();
         let laws = Laws::new(RULES, &content).unwrap();
         let catalog = crate::explore::catalog(&content);
@@ -815,7 +834,7 @@ fn run_hardest(seed: u64) -> HardestCounts {
                 // Forced equal-pain blows from distinct CombatantKinds.
                 1 => {
                     if !victim_is_traveller && draw.coin() {
-                        // Player and Person("grown") share identical unarmed force and reach.
+                        // Another person who strikes as the traveller does.
                         let grown = laws.person("grown").unwrap();
                         let at = spot_around(&w, center, grown.size.walk, 650, &mut draw);
                         let other =

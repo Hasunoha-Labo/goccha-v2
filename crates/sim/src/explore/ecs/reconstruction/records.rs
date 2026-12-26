@@ -1,5 +1,6 @@
 //! Wire adapters for leaf crates. Neither rules crate depends on storage.
 use crate::explore::items::inventory::Placement;
+use goccha_deeds::Ties;
 use goccha_items::{Bag, Catalog, GearKey, Item, Slot, Wear};
 use goccha_residents::{Daily, Phase, Round, Routine, Stop};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -182,6 +183,14 @@ optional!(routine, Routine, "RoutineRecord");
 optional!(round, Round, "RoundRecord");
 optional!(daily, Daily, "DailyRecord");
 optional!(placement, Placement, "PlacementRecord");
+optional!(ties, Ties, "TiesRecord");
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "Ties")]
+pub(super) struct TiesRecord {
+    pub home: Option<u64>,
+    pub settlement: Option<u64>,
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "Placement")]

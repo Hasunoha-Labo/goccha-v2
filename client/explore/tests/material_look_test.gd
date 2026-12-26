@@ -42,9 +42,12 @@ func _both(journey: Callable, told: Dictionary, nowhere_else: Array) -> String:
 	for metal in METALS:
 		_screens = {}
 		var failure := Edited.put(dir.get_current_dir().path_join(metal),
-				{"departure/departure": [file, GOODS % [metal, metal]]})
+				{"departure/departure": [file, GOODS % [metal, metal]],
+				# Enough for the vest that pays for the rest, whatever it is worth.
+				"trade/shop": func(told: Dictionary) -> void: told.money = 100000})
 		if failure == "":
 			await _open(metal + journey.get_method())
+			drive.view.houses.synchronous = true
 			_sword = _lying(SWORD)
 			_armour = _lying(ARMOUR)
 			failure = await journey.call()
@@ -78,6 +81,8 @@ func _keep(step: String) -> void:
 	for card: Control in drive.view.find_children("*", "Control", true, false):
 		if "_deadline" in card:
 			card._deadline = 0
+	if drive.view.inventory._notice_left > 0.0:
+		drive.view.inventory._notice_left = 0.0001
 	await _step()
 	drive.view.objects.interrupt()
 	_screens[step] = Screen.read(drive.view)
@@ -233,7 +238,11 @@ func _in_the_shop(known: String) -> String:
 		await _press_at(_button_at(drive.view.shop._do))
 		if not drive.view.shop._hits.has_node("Loot%d" % id):
 			return "%s was not sold: %s" % [named, _counter()]
-		await _over_a_cell(drive.view.shop._hits.get_node("Loot%d" % id), named + " on the shelf")
+		# With the added shop weapons (#414), a sold piece can land below the fold of the shelf.
+		var hit: Control = drive.view.shop._hits.get_node("Loot%d" % id)
+		drive.view.shop._scroll.ensure_control_visible(hit)
+		await _step()
+		await _over_a_cell(hit, named + " on the shelf")
 		await _press_at(_shelf_at(id))
 		await _keep(named + " to be bought")
 		await _press_at(_button_at(drive.view.shop._do))

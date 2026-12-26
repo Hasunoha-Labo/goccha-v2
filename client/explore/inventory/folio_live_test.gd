@@ -201,10 +201,11 @@ func _identified(worn: Contract.Row) -> String:
 	var unknown := ui.bag.rows.filter(func(r: Contract.Row) -> bool: return not r.identified)
 	if unknown.size() != 1 or not unknown[0].gear.is_empty():
 		return "expected one unidentified piece without numbers: %s" % [unknown]
+	var weighs := EncumbranceView.grams(unknown[0].weight_g)
 	var id: int = unknown[0].id
 	var at := _center("Item%d" % id)
 	var card := await _hover(at)
-	if not card.contains("現在の装備") or card.contains("比較（") or card.contains("重さ") or not card.contains("3.2s") or card.contains("銀"):
+	if not card.contains("現在の装備") or card.contains("比較（") or card.contains("重さ") or not card.contains(weighs) or card.contains("銀"):
 		return "the card tells of an unidentified piece: %s" % card
 	drive.click(MOUSE_BUTTON_RIGHT, at)
 	await _frame()
@@ -216,7 +217,7 @@ func _identified(worn: Contract.Row) -> String:
 		return "the scroll did not tell the sword's numbers: %s" % [known.gear]
 	card = await _hover(at)
 	# A ported material by its whole name, and the weight it showed all along.
-	if not card.contains("銀製の剣") or not card.contains("3.2s"):
+	if not card.contains("銀製の剣") or not card.contains(weighs):
 		return "the card does not name the silver sword: %s" % card
 	var lighter := "重さ -" + EncumbranceView.grams(worn.weight_g - known.weight_g)
 	if not card.contains("比較（装備中の%s）" % worn.name) or not card.contains(lighter) \

@@ -29,7 +29,6 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	OS.low_processor_usage_mode_sleep_usec = 1
 	Graphics.path = _dir.get_current_dir().path_join("graphics.cfg")
 	Bindings.path = _dir.get_current_dir().path_join("keys.cfg")
 	Bindings.start()

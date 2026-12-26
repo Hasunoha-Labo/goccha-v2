@@ -6,6 +6,7 @@ extends SceneTree
 
 const CladBeetle := preload("res://explore/tests/clad_beetle.gd")
 const HeavyCache := preload("res://explore/tests/heavy_cache.gd")
+const OwnNumbers := preload("res://explore/tests/own_numbers.gd")
 const WorldPort := preload("res://explore/world_port.gd")
 const ROW := ["actions", "appearance", "count", "description", "equipped", "height", "identified", "name",
 	"observed_id", "rotated", "slot", "weight_g", "width", "x", "y"]
@@ -25,6 +26,11 @@ func _initialize() -> void:
 func _run() -> void:
 	var dir := DirAccess.create_temp("corpse")
 	_path = dir.get_current_dir().path_join("journey")
+	var unread := OwnNumbers.put(dir.get_current_dir().path_join("own"))
+	if unread != "":
+		push_error(unread)
+		quit(1)
+		return
 	var failed := 0
 	for check: Callable in [_vocabulary, _stop, _scraps, _armour, _into_a_cell, _equip_after_resume, _crowded]:
 		var failure: String = check.call()
@@ -97,7 +103,10 @@ func _scraps() -> String:
 	if failure != "":
 		return failure
 	var bag: Dictionary = port.objects.bag.items[0]
-	if bag.count not in [1, 2] or not bag.identified or bag.weight_g != 180 * bag.count \
+	var items_doc: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(
+			WorldPort.content_root.path_join("content/items/items.json")))
+	var scrap_g := int(items_doc.records.filter(func(r: Dictionary) -> bool: return r.id == "chitin_scrap")[0].base_weight_grams)
+	if bag.count not in [1, 2] or not bag.identified or bag.weight_g != scrap_g * bag.count \
 			or port.events.any(func(e: Dictionary) -> bool: return e.kind == "loot_dropped"):
 		return "not one or two scraps, or they were seen to fall: %s" % [bag]
 	return ""
@@ -262,8 +271,9 @@ func _equip_after_resume() -> String:
 	return ""
 
 
-## Goods of the departure that leave cells for the creature's armor, but not the weight.
-const CARRIED := ["spear", "scale_armor", "vest", "sword", "salve", "sword", "whetstone"]
+## Goods of the departure, taken in order until adding the creature's armor would exceed the limit
+## while cells for it remain free.
+const CARRIED := ["scale_armor", "vest", "spear", "sword", "sword", "salve", "salve", "whetstone", "whetstone", "travel_ration", "travel_ration", "scroll_identify"]
 
 
 ## The same creature, with everything packed before the fight: the weight refuses, as announced.
@@ -280,10 +290,13 @@ func _crowded_with_gold() -> String:
 	var port := WorldPort.new()
 	port.observe()
 	for piece: String in CARRIED:
+		var bag_now: Dictionary = port.objects.bag
+		if bag_now.weight_g + OwnNumbers.GRAMS.scale_armor > bag_now.max_weight_g:
+			break
 		var found: Array = port.objects.items.filter(func(item: Dictionary) -> bool:
 			return item.appearance == piece and port.query_pick_up(item.observed_id) == "")
 		if found.is_empty():
-			return "no %s at the start" % piece
+			continue
 		var id: int = found[0].observed_id
 		if port.pick_up(id) != "":
 			return "could not pack %s" % piece

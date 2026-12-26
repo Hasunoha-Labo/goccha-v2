@@ -299,7 +299,9 @@ func _found_lying() -> String:
 		var frames := 0
 		var worst := 0
 		var began := Time.get_ticks_msec()
-		while _body() == null and frames < 600:
+		var until := began + 20_000
+		while _body() == null and Time.get_ticks_msec() < until:
+			OS.delay_msec(1)
 			await process_frame
 			worst = maxi(worst, _timed_frame())
 			frames += 1
@@ -396,7 +398,8 @@ func _come_into_sight() -> String:
 	var frames := 0
 	var problem := ""
 	var worst := 0
-	while seen.size() < CROWD and frames < 600 and problem == "":
+	var until := Time.get_ticks_msec() + 20_000
+	while seen.size() < CROWD and Time.get_ticks_msec() < until and problem == "":
 		await process_frame
 		worst = maxi(worst, _timed_frame())
 		frames += 1
@@ -412,6 +415,8 @@ func _come_into_sight() -> String:
 				problem = "somebody is first seen in %s" % body.figure.body().drawn
 		if made > 1:
 			problem = "%d people are made in one frame" % made
+		elif made == 0 and seen.size() < CROWD:
+			OS.delay_msec(1)
 	PersonView.at_once = true
 	if problem == "" and seen.size() < CROWD:
 		problem = "%d of %d people are there after %d frames" % [seen.size(), CROWD, frames]
@@ -541,11 +546,12 @@ func _pass(ticks: int, own_way: bool) -> void:
 
 
 func _side_by_side(fresh: Node3D, own_way: bool, from_first: bool) -> String:
-	var frames := 0
 	await _pass(1, own_way)
-	while _body() == null and frames < 600:
+	var until := Time.get_ticks_msec() + 20_000
+	while _body() == null and Time.get_ticks_msec() < until:
+		if own_way:
+			OS.delay_msec(1)
 		await _pass(1, own_way)
-		frames += 1
 	var body := _body()
 	if body == null:
 		return "nobody is there"

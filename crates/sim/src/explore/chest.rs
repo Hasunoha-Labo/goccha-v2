@@ -8,7 +8,7 @@ use super::spatial::Plane;
 use super::step::{Known, Seen, Sightings};
 use super::{Cell, ChestView, ObservedId, Pos, Rejected, UNITS_PER_TILE, Velocity};
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 mod stock;
@@ -59,6 +59,32 @@ pub(super) fn view(id: ObservedId, known: &Known) -> Option<ChestView> {
     })
 }
 
+/// Where the chests of each floor are that fill their cell, in persistent ID order. Derived from
+/// them, and kept because everybody asks who takes a step.
+#[derive(Default)]
+pub(super) struct Shut(BTreeMap<Plane, Vec<(PersistentId, Pos)>>);
+
+impl Shut {
+    pub fn insert(&mut self, id: PersistentId, plane: Plane, at: Pos, chest: Chest) {
+        if chest.blocks {
+            let on = self.0.entry(plane).or_default();
+            let before = on.partition_point(|&(other, _)| other < id);
+            on.insert(before, (id, at));
+        }
+    }
+
+    pub fn remove(&mut self, id: PersistentId, plane: Plane, chest: Chest) {
+        if chest.blocks {
+            let on = self.0.get_mut(&plane).expect("where it stood");
+            on.retain(|&(other, _)| other != id);
+        }
+    }
+
+    pub fn on(&self, plane: Plane) -> &[(PersistentId, Pos)] {
+        self.0.get(&plane).map_or(&[], Vec::as_slice)
+    }
+}
+
 /// What of a floor is in the way of one body besides the ground.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Standing {
@@ -101,7 +127,7 @@ impl Individuals {
         };
         let chests = self.chests(plane);
         self.read_observer(walker, |seen, _| {
-            for (id, at) in chests {
+            for &(id, at) in chests {
                 found.solid.push(at.cell());
                 if seen.is_some_and(|s| s.knows(id)) {
                     found.known.push(at.cell());

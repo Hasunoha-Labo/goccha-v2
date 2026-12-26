@@ -3,6 +3,8 @@ extends SceneTree
 ## the commands it issued, the nodes it drew and the state the world reported.
 
 const Kit := preload("res://explore/v1_look/kit.gd")
+const HouseView := preload("res://explore/house_view.gd")
+const SiteMarker := preload("res://explore/site_marker.gd")
 const CaveMouth := preload("res://explore/v1_look/cave_mouth.gd")
 const LandView := preload("res://explore/land_view.gd")
 const DrawnGround := preload("res://explore/tests/drawn_ground.gd")
@@ -38,8 +40,6 @@ const ARRIVE_BY_ORDER := 0.1
 const OPEN_GROUND := Vector2(28.5, 35.5)
 ## The four ways the camera looks at a thing whose every part is clicked.
 const SIDES: Array[Vector2] = [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
-## Points clicked along each side of a roof.
-const ROOF_GRID := 9
 ## Where the player stands from the camera once it is zoomed all the way in (6 m) and tilted
 ## all the way down (8 degrees), over the ground, at the starting yaw.
 const CLOSE_LOW_CAMERA := Vector2(4.2014, -4.2014)
@@ -110,7 +110,6 @@ func _initialize() -> void:
 func _run() -> void:
 	root.size = Driver.game_window()
 	var cases := [
-		_clicks_on_the_drawn_roof,
 		_orders_and_keys_agree_on_the_held_move, _a_click_on_a_thing_names_its_nearest_point,
 		_open_fixture_scene,
 		_title_is_main, _bindings_reach_actions, _view_reaches_world_only_through_port,
@@ -170,72 +169,9 @@ func _orders_and_keys_agree_on_the_held_move() -> String:
 	return failure
 
 
-## A ray through the far eave of the actual mesh can leave the cell before reaching the
-## wall. Neither the point on screen nor the expected order uses the picking boxes.
-func _clicks_on_the_drawn_roof() -> String:
-	# Four consecutive cells exercise all four facades, including the chimney.
-	var cells := ScriptedWorld.meadow(Vector2i(18, 18))
-	for x in range(8, 12):
-		cells[Vector2i(x, 8)].feature = "house"
-	var own := Driver.new(self, ScriptedWorld.new(cells, Vector2(8.75, 10.5)))
-	var failure := _check_roof_views(own)
-	await own.dispose()
-	return failure
-
-
-func _check_roof_views(own: Driver) -> String:
-	# Both slopes at 75, 60 and 39 degrees. A low view can show a higher course
-	# in front of the eave; the order must still name the same house.
-	for tilt: int in [120, 70, 0]:
-		for side: Vector2 in [Vector2.UP, Vector2.DOWN]:
-			own.tap(KEY_C)
-			own.face(side)
-			own.drag(MOUSE_BUTTON_RIGHT, Vector2(0, tilt))
-			own.frame()
-			if own.view.land.get_child_count() != 4:
-				return "expected four visible houses"
-			for house: MeshInstance3D in own.view.land.get_children():
-				var z := 0.04 if side == Vector2.UP else 0.96
-				var failure := _check_eave(own, house, z, tilt == 120)
-				if failure != "":
-					return failure
-	return ""
-
-
-func _check_eave(own: Driver, house: MeshInstance3D, z: float, expect_eave: bool) -> String:
-	var camera: Camera3D = own.view.camera
-	var screen := camera.get_viewport().get_visible_rect()
-	var base := house.global_position + Vector3.UP * house.get_aabb().position.y
-	var eave := base + Vector3(0.75, 57.0 / 32.0, z)
-	var at := camera.unproject_position(eave)
-	if not screen.has_point(at):
-		return "the eave at %s is off screen" % eave
-	var faces := house.global_transform * house.mesh.get_faces()
-	var shown := DrawnHit.first_face(faces, camera.project_position(at, camera.near), camera.project_ray_normal(at))
-	if not shown.is_finite() or (expect_eave and shown.distance_to(eave) > 0.001):
-		return "expected to see the roof at %s, saw %s" % [eave, shown]
-	# The full-width eaves reach all four edges. Stay 5 cm inside the lot.
-	var near := Vector2(maxf(base.x + 0.05, own.here().x), base.z + 0.95)
-	var asked := _click_asks(own, at)
-	if asked.distance_to(near) > EPSILON:
-		return "the visible roof at %s asked for %s instead of the near side %s" % [shown, asked, near]
-	# Above the far eave but below the ridge: filling the whole roof's
-	# bounding box would intercept a click on clear ground here.
-	at = camera.unproject_position(base + Vector3(0.75, 2.12, z))
-	var ground := DrawnHit.under(own.view.terrain, camera, at)
-	shown = DrawnHit.first_face(faces, camera.project_position(at, camera.near), camera.project_ray_normal(at))
-	if shown.is_finite() or ground.is_empty() or not screen.has_point(at):
-		return "expected clear ground beyond the eave at %s" % eave
-	asked = _click_asks(own, at)
-	if asked.distance_to(Vector2(ground.point.x, ground.point.z)) > EPSILON:
-		return "above the eave at %s asked for %s instead of the ground %s" % [eave, asked, ground.point]
-	return ""
-
-
 ## A click on something standing on the ground names the ground at that thing's point
 ## nearest the player: on a stone to step on, the stone itself; on a tree, a place in the
-## tree's cell on the player's side; anywhere on a roof, the house under it, also where the
-## pointer only clips the corner of the house's cell. What the near plane cuts away is not in
+## tree's cell on the player's side; on a tower, its foot. What the near plane cuts away is not in
 ## the pointer's way, whether the eye sits inside the thing or just before it.
 func _a_click_on_a_thing_names_its_nearest_point() -> String:
 	var cells := ScriptedWorld.meadow(Vector2i(12, 12))
@@ -245,9 +181,9 @@ func _a_click_on_a_thing_names_its_nearest_point() -> String:
 	# in and tilted all the way down. The tree there stands a step up, which puts the eye
 	# inside its crown whichever pine the kit picks.
 	var behind := Vector2i(2, 10)
-	var house := Vector2i(8, 8)
+	var tower := Vector2i(8, 8)
 	cells[stones] = {"ground": "water", "feature": "stones", "corners": Vector4i(1, 1, 1, 1)}
-	cells[house] = {"ground": "road", "feature": "house", "corners": Vector4i(1, 1, 1, 1)}
+	cells[tower] = {"ground": "road", "feature": "landmark", "corners": Vector4i(1, 1, 1, 1)}
 	for cell: Vector2i in [tree, behind]:
 		cells[cell] = {"ground": "grass", "feature": "tree", "corners": Vector4i(1, 1, 1, 1)}
 	ScriptedWorld.mound(cells, behind, 1)
@@ -257,11 +193,11 @@ func _a_click_on_a_thing_names_its_nearest_point() -> String:
 	var view: Node3D = own.view
 	var failure := ""
 	# Whichever part of a thing is clicked, and from whichever side, the walk is to the thing:
-	# a window on the far side of a house does not lead round the house. From some sides
+	# the far side of a tower does not lead round the tower. From some sides
 	# another thing stands in front of a part; the click then names what the screen shows.
 	var drawn := DrawnHit.new(view)
 	var home := Vector2(-view.camera.global_basis.z.x, -view.camera.global_basis.z.z)
-	for cell: Vector2i in [house, tree, stones]:
+	for cell: Vector2i in [tower, tree, stones]:
 		var parts: Array[AABB] = view.land.standing_in(cell)
 		var shown_as_itself := {}
 		for side: Vector2 in SIDES:
@@ -285,23 +221,6 @@ func _a_click_on_a_thing_names_its_nearest_point() -> String:
 					shown_as_itself.size(), parts.size(), cells[cell].feature, cell]
 	own.face(home)
 	own.frame()
-	if failure == "":
-		# All over the roof, corners included: a pointer that meets the roof beside a corner
-		# is inside the house's cell for less than one step of the ray.
-		var building: MeshInstance3D = view.land.get_node("Cell_%d_%d" % [house.x, house.y])
-		var faces := building.global_transform * building.mesh.get_faces()
-		var nearest := Vector2(house) + Vector2(0.05, 0.05)
-		for i in ROOF_GRID * ROOF_GRID:
-			var share := Vector2(i % ROOF_GRID, i / ROOF_GRID) / (ROOF_GRID - 1.0)
-			var above := building.global_position + Vector3(0.01 + share.x * 0.98, 4.0, 0.01 + share.y * 0.98)
-			var on_roof := DrawnHit.first_face(faces, above, Vector3.DOWN)
-			if not on_roof.is_finite():
-				failure = "no roof under %s" % above
-				break
-			var asked := _click_asks(own, view.camera.unproject_position(on_roof))
-			if asked.distance_to(nearest) > 0.01:
-				failure = "a click on the roof at %s asked for %s, not the house's nearest point %s" % [on_roof, asked, nearest]
-				break
 	if failure == "":
 		for i in 8:
 			own.wheel(MOUSE_BUTTON_WHEEL_UP)
@@ -1429,10 +1348,14 @@ func _check_drawn() -> String:
 			player_renders = player_renders or RenderChecks.renders(node, view.camera)
 			continue
 		var holder: Node = node
-		while holder != null and holder.get_parent() != view.land and holder.get_parent() != view.terrain:
+		while holder != null and holder.get_parent() not in [view.land, view.terrain, view.houses]:
 			holder = holder.get_parent()
 		if holder == null:
 			return "%s is drawn outside the terrain, the perceived things and the player" % node.get_path()
+		if holder.get_parent() == view.houses:
+			if not HouseView.cells_of(holder.row).any(func(cell: Vector2i) -> bool: return known.has(cell)):
+				return "the house at %s is drawn but not known" % holder.row.at
+			continue
 		if holder.get_parent() == view.terrain:
 			var failure := _made_of_terrain(holder)
 			if failure == "":
@@ -1443,6 +1366,13 @@ func _check_drawn() -> String:
 		var cell: Vector2i = holder.get_meta("cell")
 		if not known.has(cell):
 			return "%s is drawn but not known" % cell
+		if holder is SiteMarker:
+			var marker := holder as SiteMarker
+			var match_site: bool = _port().snapshot.entities.any(func(e: Dictionary) -> bool:
+				return e.kind == "site" and e.id == marker.site_id and e.get("site_role", "") == marker.role and e.cell == cell and e.visible == marker.get_meta("visible"))
+			if not match_site:
+				return "site marker %s in %s does not match any reported site" % [marker.role, cell]
+			continue
 		if Kit.feature_mesh(known[cell], 0) == null and not _leaving(holder, node):
 			return "a thing is drawn in %s, where the world reports %s" % [cell, known[cell]]
 		if holder.get_meta("visible") != known[cell].visible:
@@ -1458,6 +1388,11 @@ func _check_drawn() -> String:
 	if not player_renders:
 		return "nothing of the player can render"
 	for cell: Vector2i in known:
+		# A building is one thing over all its cells, which house_view_test.gd holds.
+		if view.houses.covers(cell):
+			if drawn.has(cell):
+				return "the building cell %s is drawn twice" % cell
+			continue
 		if Kit.feature_mesh(known[cell], 0) != null and not drawn.has(cell):
 			return "the %s known at %s has nothing that renders" % [known[cell].feature, cell]
 	return _player_on_drawn_ground(known)
@@ -1497,6 +1432,7 @@ func _made_of_terrain(chunk: Node3D) -> String:
 	# A perceived entrance is a stair mouth: its ground is left open for the flight. Read from
 	# the world's known land, not from the view. While it dissolves in, that ground is its lid.
 	var mouths := {}
+	var no_rock := {}
 	var known: Dictionary = _port().known_land()
 	var lid := chunk.name.begins_with("Lid_")
 	if lid and (bounds.size != Vector2i.ONE or known.get(bounds.position, {}).get("feature", "") not in OPEN):
@@ -1504,7 +1440,10 @@ func _made_of_terrain(chunk: Node3D) -> String:
 	for cell: Vector2i in known:
 		if known[cell].feature in OPEN and not lid:
 			mouths[cell] = CaveMouth.turf(LandView.variant(cell)) if known[cell].feature == "cave_mouth" else PackedVector2Array()
-	var made: Node3D = Kit.chunk(terrain, bounds, _port().step_size(), mouths)
+			if known[cell].feature == "cave_mouth":
+				for off: Vector2i in CaveMouth.OUTCROP_CELLS:
+					no_rock[cell + off] = true
+	var made: Node3D = Kit.chunk(terrain, bounds, _port().step_size(), mouths, null, no_rock)
 	var failure := ""
 	var standing := chunk.get_children().filter(func(node: Node) -> bool: return not node.name.begins_with("Thin_") and node.name != &"Water")
 	if made.get_child_count() != standing.size() or not made.transform.is_equal_approx(chunk.transform):

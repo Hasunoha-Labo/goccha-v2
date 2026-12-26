@@ -35,6 +35,12 @@ static func check(view: Node3D, checked: Dictionary) -> String:
 		checked[effect.node] = true
 		for node: Node in effect.node.find_children("*", "VisualInstance3D", true, false):
 			checked[node] = true
+	# The fields of the pieces stay, hidden while nothing flies. For its first frames the place also
+	# draws a block of either material without any size.
+	var pieces: Node3D = effects.pieces
+	for node: Node3D in pieces.get_children():
+		if not node.visible or not pieces._ring.is_empty() or node in pieces._ahead:
+			checked[node] = true
 	for node: Node in combat.find_children("*", "VisualInstance3D", true, false):
 		if not checked.has(node):
 			return "%s is drawn by combat for no visible opponent or effect" % node.get_path()

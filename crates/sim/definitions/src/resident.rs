@@ -30,8 +30,7 @@ pub enum Link {
     Resident,
 }
 
-/// The daily round between home and work, in seconds of play at normal speed. The calendar's day
-/// is 8640 of them.
+/// The daily round between home and work, in seconds of play at normal speed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]

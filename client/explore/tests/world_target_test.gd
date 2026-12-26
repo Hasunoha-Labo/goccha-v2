@@ -11,6 +11,7 @@ const CaseRunner := preload("res://explore/tests/case_runner.gd")
 const DrawnHit := preload("res://explore/tests/drawn_hit.gd")
 const ScriptedWorld := preload("res://explore/tests/scripted_world.gd")
 const Pointer := preload("res://explore/world_pointer.gd")
+const WorldPort := preload("res://explore/world_port.gd")
 const LootRows := preload("res://explore/loot/loot_rows_test.gd")
 
 const START := Vector2(16.5, 20.5)
@@ -226,7 +227,8 @@ var judged := {}
 
 
 func _initialize() -> void:
-	Engine.max_fps = 60
+	if DisplayServer.get_name() != "headless":
+		Engine.max_fps = 60
 	_run.call_deferred()
 
 
@@ -240,7 +242,8 @@ func _run() -> void:
 
 func _cases() -> Array:
 	return [_the_first_face_names_the_target, _a_bent_body_is_met_where_it_stands, _a_short_click_is_no_drag,
-			_the_menu_keeps_its_clicks, _menus_list_what_can_be_done, _who_it_is_is_told_only_near, _menus_fit_every_window]
+			_the_menu_keeps_its_clicks, _menus_list_what_can_be_done, _enemy_names_come_from_definitions,
+			_who_it_is_is_told_only_near, _menus_fit_every_window]
 
 
 func _finish() -> void:
@@ -252,7 +255,6 @@ func _open(setup: Callable, real_figure := false) -> void:
 	if drive != null and is_instance_valid(drive.view):
 		await drive.dispose()
 	var cells := ScriptedWorld.meadow(Vector2i(34, 34))
-	cells[Vector2i(13, 20)].feature = "house"
 	field = Field.new(cells, START)
 	setup.call()
 	drive = Driver.new(self, field, null if real_figure else Dummy.new())
@@ -270,9 +272,11 @@ func _foe(at: Vector2, phase := "idle") -> Dictionary:
 
 
 ## Two creatures side by side, one of them fallen, things beside and under them, a person, the
-## player and a house in front: at every pixel of a grid the pointer names what is drawn there.
+## player and a tower in front: at every pixel of a grid the pointer names what is drawn there.
 func _the_first_face_names_the_target() -> String:
 	await _open(func() -> void:
+		field.truth[Vector2i(13, 20)].feature = "landmark"
+		field.look()
 		field.foes = {FOE: _foe(Vector2(16.2, 18.6)), BODY: _foe(Vector2(16.8, 18.5), "fallen")}
 		field.things = {SWORD: _thing("剣", Vector2(15.9, 19.3), "iron_sword"), HERB: _thing("包み", Vector2(16.55, 19.0)),
 			ARMOR: _thing("鱗鎧", Vector2(12.6, 19.4), "scale_armor")}
@@ -743,6 +747,61 @@ func _menus_fit_every_window() -> String:
 		await _still("window_%d_card" % window.x)
 	root.size = Driver.game_window()
 	return ""
+
+
+## Every enemy defined in enemies.json (living and remains) takes its name from its definition,
+## generated enemy definitions work without code changes, and invalid or unknown kinds fall back.
+func _enemy_names_come_from_definitions() -> String:
+	await _open(func() -> void:
+		field.foes = {FOE: _foe(Vector2(16.5, 19.4)), BODY: _foe(Vector2(19.5, 17.5), "fallen")})
+	var enemies_path := WorldPort.content_root.path_join("content/enemies/enemies.json")
+	var doc: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(enemies_path))
+	if doc.get("records", []).is_empty():
+		return "enemies.json has no records"
+	for row: Dictionary in doc.records:
+		var living: String = _menu()._title({"kind": Pointer.FOE, "kind_key": row.id})
+		var remains: String = _menu()._title({"kind": Pointer.BODY, "kind_key": row.id})
+		if living != row.name or remains != "%sの亡骸" % row.name:
+			return "%s gave (%s, %s), expected (%s, %sの亡骸)" % [row.id, living, remains, row.name, row.name]
+	for pair: Array in [
+		[Vector2(16.5, 19.4), Pointer.FOE, FOE, WorldPort.enemy_name("iron_beetle")],
+		[Vector2(19.5, 17.5), Pointer.BODY, BODY, "%sの亡骸" % WorldPort.enemy_name("iron_beetle")],
+	]:
+		var at := _pixel(pair[0], pair[1], pair[2])
+		drive.click(MOUSE_BUTTON_RIGHT, at)
+		if _menu()._title(_menu().target) != pair[3]:
+			return "clicked %s gave '%s', expected '%s'" % [pair[1], _menu()._title(_menu().target), pair[3]]
+		drive.tap(KEY_ESCAPE)
+	if _menu()._title({"kind": Pointer.FOE, "kind_key": "absent"}) != "敵" \
+			or _menu()._title({"kind": Pointer.BODY, "kind_key": "absent"}) != "敵の亡骸":
+		return "unknown enemy kind did not fall back to 敵"
+	var tmp_root := ProjectSettings.globalize_path("user://test_enemy_names")
+	var tmp_dir := tmp_root.path_join("content/enemies")
+	DirAccess.make_dir_recursive_absolute(tmp_dir)
+	var tmp_file := tmp_dir.path_join("enemies.json")
+	var raw := FileAccess.get_file_as_string(enemies_path)
+	var gen_raw := raw.replace('"id": "iron_beetle"', '"id": "moss_hound"').replace('"name": "鉄甲虫"', '"name": "苔犬"')
+	var f := FileAccess.open(tmp_file, FileAccess.WRITE)
+	f.store_string(gen_raw)
+	f.close()
+	var prev_root := WorldPort.content_root
+	WorldPort.content_root = tmp_root
+	var err := ""
+	if _menu()._title({"kind": Pointer.FOE, "kind_key": "moss_hound"}) != "苔犬" \
+			or _menu()._title({"kind": Pointer.BODY, "kind_key": "moss_hound"}) != "苔犬の亡骸":
+		err = "generated enemy moss_hound was not named from definition"
+	if err == "":
+		f = FileAccess.open(tmp_file, FileAccess.WRITE)
+		f.store_string(gen_raw.replace('"name": "苔犬",', ""))
+		f.close()
+		if WorldPort.enemy_name("moss_hound") != "":
+			err = "enemy definition lacking name was not refused"
+	WorldPort.content_root = prev_root
+	DirAccess.remove_absolute(tmp_file)
+	DirAccess.remove_absolute(tmp_dir)
+	DirAccess.remove_absolute(tmp_root.path_join("content"))
+	DirAccess.remove_absolute(tmp_root)
+	return err
 
 
 func _still(label: String) -> void:

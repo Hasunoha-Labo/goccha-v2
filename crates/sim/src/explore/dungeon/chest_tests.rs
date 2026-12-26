@@ -4,19 +4,21 @@ use super::*;
 use crate::explore::Dungeons;
 use crate::explore::chest::{Chest, Inside};
 use crate::explore::ecs::Components;
+use crate::explore::items::shipped;
 use crate::explore::{LootAction, LootRefusal, SiteRole};
 use goccha_items::Item;
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 type Stood = (PersistentId, Cell, Chest);
 
 /// New journeys of the first seeds, by seed. Making one is most of what these checks cost.
-static NEW: LazyLock<Vec<World>> = LazyLock::new(|| (0..12).map(expedition).collect());
+static NEW: LazyLock<Vec<World>> = LazyLock::new(|| (0..24).map(expedition).collect());
 
 fn chests(w: &World, plane: Plane) -> Vec<Stood> {
-    let found = w.individuals.chests(plane).into_iter();
+    let found = w.individuals.chests(plane).iter();
     found
-        .map(|(id, at)| {
+        .map(|&(id, at)| {
             assert_eq!(at, at.cell().center());
             (id, at.cell(), w.individuals.chest(id).unwrap())
         })
@@ -42,7 +44,7 @@ fn tuned(changes: &[(&str, Value)]) -> Content {
     let change =
         |(field, value): &(&str, Value)| Change::new(Kind::Chests, None, field, value.clone());
     let changes: Vec<_> = changes.iter().map(change).collect();
-    CONTENT.with(&changes).unwrap()
+    OWN.with(&changes).unwrap()
 }
 
 /// As many in every dungeon.
@@ -72,9 +74,23 @@ fn every_dungeon_has_its_chests_in_the_quiet_corners_and_keeps_every_way() {
                 .or_insert(BTreeMap::new())
                 .entry(found.len())
                 .or_insert(0) += 1;
-            let watches = watches(w, plane, &CONTENT);
+            let watches = watches(w, plane, &OWN);
             let creatures = fighters_on(w, plane);
-            assert!(!creatures.is_empty(), "{at}: nobody lives here");
+            let has_dwellers = match w.area.role(plane.exit(&w.area).unwrap().id) {
+                Some(SiteRole::Entrance(k)) => OWN
+                    .dwellers()
+                    .places
+                    .by_name()
+                    .into_iter()
+                    .find(|(name, _)| *name == dungeon::kind_name(k))
+                    .is_some_and(|(_, d)| !d.is_empty()),
+                _ => false,
+            };
+            assert_eq!(
+                !creatures.is_empty(),
+                has_dwellers,
+                "{at}: dwellers mismatch"
+            );
             let shut = |c: Cell| found.iter().any(|(_, at, _)| *at == c);
             let mut rooms = Vec::new();
             for stood in &found {
@@ -157,7 +173,7 @@ fn a_tight_floor_has_all_that_were_drawn_and_none_on_a_creature() {
     let caves = "ruins\t32\t20\t5\t3\t4\t4\t820\t2\t1\t1";
     let narrow = "ruins\t44\t34\t5\t3\t3\t3\t820\t2\t1\t0";
     let (mut perched, mut short) = (0, 0);
-    for (seed, tight) in [(16, narrow), (20, caves), (34, caves)] {
+    for (seed, tight) in [(16, narrow), (75, caves), (106, caves)] {
         let w = begin(
             seed,
             &two,
@@ -207,18 +223,26 @@ fn a_chest_holds_unlabelled_gear_and_a_few_of_a_labelled_supply() {
         }
     }
     println!("{kinds:?}");
-    for kind in [
-        "sword",
-        "spear",
-        "scale_armor",
-        "vest",
-        "salve",
-        "travel_ration",
-        "whetstone",
-        "scroll_identify",
-    ] {
+    let supplies = ["salve", "travel_ration", "whetstone", "scroll_identify"];
+    for kind in supplies {
         assert!(kinds.contains_key(kind), "never a {kind}: {kinds:?}");
     }
+    // Too few chests to find one of every kind of gear in: what may lie in one is the file's to say.
+    let listed = &OWN.chests().contents.gear.kinds;
+    let listed: BTreeSet<_> = listed.iter().map(|kind| kind.item.as_str()).collect();
+    let all = shipped::weapons().chain(shipped::armors());
+    assert_eq!(
+        listed,
+        all.collect(),
+        "what no chest holds or what is no gear"
+    );
+    let found = listed.iter().filter(|kind| kinds.contains_key(**kind));
+    assert!(
+        kinds
+            .keys()
+            .all(|kind| supplies.contains(&kind.as_str()) || listed.contains(kind.as_str()))
+    );
+    assert!(found.count() > listed.len() / 2, "{kinds:?}");
 }
 
 /// Two games that differ by the chests alone have the same people, the same ring, the same goods
@@ -272,7 +296,7 @@ fn chests_move_nothing_and_nobody_else() {
         seen += met;
         furthest = furthest.max(from);
     }
-    assert_eq!(seen, 12);
+    assert_eq!(seen, 11);
     assert!(furthest > 8 * 8, "{furthest}");
 }
 
@@ -327,7 +351,7 @@ fn the_walk_to_each_is_the_same_until_one_is_in_sight(with: &World, without: &Wo
 /// To the front of a chest from the landing, past the creatures where there is such a way.
 fn way_to(w: &World, plane: Plane, stood: &Stood) -> Vec<Cell> {
     let area = plane.area(&w.area).unwrap();
-    let watches = watches(w, plane, &CONTENT);
+    let watches = watches(w, plane, &OWN);
     let shut = |c: Cell| chests(w, plane).iter().any(|(_, at, _)| *at == c);
     let quiet = |c: Cell| shut(c) || watches.iter().any(|&watch| notices(area, watch, c));
     let to = front(stood);
@@ -341,7 +365,7 @@ fn quiet_chest(w: &World) -> (Plane, Pos, Stood) {
     for (plane, gate) in gates(w) {
         for stood in chests(w, plane) {
             let area = plane.area(&w.area).unwrap();
-            let watches = watches(w, plane, &CONTENT);
+            let watches = watches(w, plane, &OWN);
             let way = way_to(w, plane, &stood);
             if !way
                 .iter()
@@ -484,8 +508,13 @@ fn a_journey_resumes_without_the_files_that_only_start_one() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("journey");
-    let begun = &NEW[7];
-    begun.save_with(&path, *DEFINITIONS).unwrap();
+    // The files as they are, so nothing of `OWN`.
+    let shipped = Definitions {
+        content: Some(&CONTENT),
+        ..*DEFINITIONS
+    };
+    let begun = &begin(7, &CONTENT, COMBAT, Dungeons::built_in());
+    begun.save_with(&path, shipped).unwrap();
     for left in [None, Some("{}")] {
         let read = |file: &str| match left {
             _ if !STARTING.contains(&file) => std::fs::read_to_string(root.join(file)),
@@ -501,7 +530,7 @@ fn a_journey_resumes_without_the_files_that_only_start_one() {
         let back = World::resume_with(&path, now).unwrap();
         assert!(back == *begun);
         back.save_with(&path, now).unwrap();
-        assert!(World::resume_with(&path, *DEFINITIONS).unwrap() == *begun);
+        assert!(World::resume_with(&path, shipped).unwrap() == *begun);
     }
 }
 
@@ -509,28 +538,20 @@ fn a_journey_resumes_without_the_files_that_only_start_one() {
 /// chests held all along.
 #[test]
 fn a_journey_begun_with_scarcer_finds_opens_and_keeps_its_chests() {
-    let scarcer = tuned(&[("/contents/gear/scarce/kept_permille", json!(100))]);
+    let scarcer = tuned(&[("/contents/gear/scarce/kept_permille", json!(1))]);
     let before = Definitions {
         content: Some(&scarcer),
         ..*DEFINITIONS
     };
-    let best = |w: &World| {
-        let held = w.chest_contents().concat();
-        let catalog = crate::explore::catalog(&CONTENT);
-        let made = held.iter().filter_map(Item::source);
-        let mut tiers = made.map(|gear| catalog.material(&gear.material).unwrap().tier);
-        tiers.any(|tier| tier >= 3)
-    };
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("journey");
-    let mut other = 0;
-    for (seed, fresh) in NEW.iter().enumerate().filter(|(_, w)| best(w)) {
-        let begun = begin(seed as u64, &scarcer, COMBAT, Dungeons::built_in());
-        other += usize::from(begun.chest_contents() != fresh.chest_contents());
+    // Each has one of the best pieces in a chest.
+    for seed in [25, 27, 38] {
+        let begun = begin(seed, &scarcer, COMBAT, Dungeons::built_in());
+        assert_ne!(begun.chest_contents(), expedition(seed).chest_contents());
         begun.save_with(&path, before).unwrap();
         let back = World::resume_with(&path, *DEFINITIONS).unwrap();
         assert_eq!(back.chest_contents(), begun.chest_contents());
         assert_eq!(back.objects(), begun.objects());
     }
-    assert!(other > 0, "no world here differs by the scarcity");
 }

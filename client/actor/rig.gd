@@ -12,9 +12,12 @@ const FaceMotion := preload("res://actor/face_motion.gd")
 const FaceDetails := preload("res://actor/face_details.gd")
 const PartsContract := preload("res://actor/parts_contract.gd")
 const PartsSway := preload("res://actor/parts_sway.gd")
+const LookWork := preload("res://actor/look_work.gd")
 const WornBody := preload("res://actor/worn_body.gd")
 const SkinContract := preload("res://actor/skin_contract.gd")
 const WearPose := preload("res://actor/wear_pose.gd")
+const WornLook := preload("res://actor/worn_look.gd")
+const WornPiece := preload("res://actor/worn_piece.gd")
 ## The GLB's face mesh, which the worn body never draws.
 const FACE_OVERLAY := "WandererFaceOverlay"
 
@@ -50,15 +53,20 @@ var arm_l_bones: Array[String] = []
 var arm_r_bones: Array[String] = []
 var arm_l_fist_bone := "hand_l"
 var arm_r_fist_bone := "hand_r"
-## The appearance key of the worn body item drawn now ("" for none).
-var dressed := ""
+## The appearance key of what is worn now in each slot of the body ("" for none).
+var dressed: Dictionary[String, String] = {}
+## Whether what was not worn before is worked out before dress() returns. The live view does not wait for it
+## and shows it some frames later (look_work.gd).
+var waits := true
 ## A composed character drawn in place of the wanderer ("" for the wanderer): a look
-## character_parts.gd added. Armour over a composed character is not drawn yet (#229).
+## character_parts.gd added. What is worn over one is not drawn yet (#229).
 var character := ""
-## The look of worn_body.gd drawn now: `character`, else `dressed`.
+## The body of worn_body.gd drawn now: `character`, or "" for the wanderer; and what is drawn over it, in the
+## form of worn_piece.gd.
 var drawn := ""
-## The material its colours are of, "" while that is not known, and whether it is broken.
-var _dyed := ["", false]
+var worn: Array = []
+## What dress() put on last: a row a slot, [key, whether it is broken, material].
+var _wears: Array = []
 ## Cells each arm is moved out for the worn look ([left, right]); the arm bones follow.
 var arm_room := Vector2i.ZERO
 var body: MeshInstance3D
@@ -124,55 +132,84 @@ func build(scene: PackedScene, motion_meta: RefCounted, clips: AnimationLibrary 
 	body.skeleton = body.get_path_to(skeleton)
 	_meshes.append(body)
 	_baked.visible = false
-	dressed = "-"
-	dress("", "", false)
+	put_on([], true)
+	dress({})
 
 
-## Draws the body wearing the worn body item with this appearance key ("" for none), in the
-## colours of its material ("" for one not known) and broken or not. An unknown key draws the bare
-## body. The arms move out by the look's room at once, even while no clip is seeked.
-func dress(key: String, material: String, broken: bool) -> void:
-	if not WornBody.has_look(key):
-		key = ""
-	if key == dressed and [material, broken] == _dyed:
+## Draws the body wearing what a WornLook has in the slots of the body, each piece in the colours of its
+## material and broken or not. An unknown key draws nothing there. The arms move out by the room of it at
+## once, even while no clip is seeked. Until a piece that was not worn before can be drawn, all stays as it was.
+func dress(look: Dictionary) -> void:
+	var next := []
+	for slot in WornLook.WORN:
+		var key: String = look.get(slot, "")
+		next.append([key, look.get(slot + WornLook.BROKEN, false), look.get(slot + WornLook.MATERIAL, "")]
+			if WornPiece.has(key) else ["", false, ""])
+	if next == _wears:
 		return
-	if key != dressed or broken != _dyed[1]:
-		_put_on(key, broken)
-	_dyed = [material, broken]
-	WornBody.dye(body, key, material, broken)
+	var pieces := next.filter(func(row: Array) -> bool: return row[0] != "")
+	if not put_on(pieces.map(func(row: Array) -> Array: return [row[0], row[1]]), waits):
+		return
+	_wears = next
+	for i in WornLook.WORN.size():
+		dressed[WornLook.WORN[i]] = next[i][0]
+	var materials := {}
+	for row: Array in pieces:
+		materials[row[0]] = row[2]
+	WornBody.dye(body, materials, worn)
 
 
-func _put_on(key: String, broken: bool) -> void:
-	dressed = key
+## Draws the body again, which has changed or is another.
+func redraw() -> void:
+	var wears := _wears
+	var look := {}
+	for i in wears.size():
+		look[WornLook.WORN[i]] = wears[i][0]
+		look[WornLook.WORN[i] + WornLook.BROKEN] = wears[i][1]
+		look[WornLook.WORN[i] + WornLook.MATERIAL] = wears[i][2]
+	_wears = []
+	body.mesh = null
+	var waited := waits
+	waits = true
+	dress(look)
+	waits = waited
+
+
+## Draws the body in `pieces`, in the form of worn_piece.gd, without their paint. Whether that could be done.
+func put_on(pieces: Array, wait: bool) -> bool:
 	if character != "":
-		# Its armour is not drawn, so neither is what is left of a broken one.
-		key = character
-		broken = false
-	drawn = key
-	var cache := _mesh_name(key, broken)
-	if not _worn_meshes.has(cache):
-		_worn_meshes[cache] = WornBody.mesh(key, broken, _contract, WornBody.binds(_baked.skin, skeleton), _baked.mesh)
-	var lids := WornBody.lids(key, _baked.mesh)
+		# What is worn over another body is not drawn yet.
+		pieces = []
+	if body.mesh != null and drawn == character and worn == pieces:
+		return true
+	if not LookWork.worn(self, character, pieces, wait):
+		return false
+	drawn = character
+	worn = pieces
+	var look: Dictionary = WornBody.data().looks[drawn]
+	var lids := WornBody.lids(drawn, _baked.mesh)
 	for surface in _face.mesh.get_surface_count() if _face != null else 0:
 		if _face.mesh.surface_get_material(surface).resource_name == "vox_skin":
 			_face.set_surface_override_material(surface, lids)
-	var room := WornBody.room(key)
-	body.mesh = _worn_meshes[cache]
+	var room := WornPiece.room(worn)
+	body.mesh = _worn_meshes[mesh_name(drawn, worn)]
 	body.skin = WornBody.skin(_baked.skin, skeleton, room)
-	sway.wear(WornBody.data().looks[key].get("hang", {}))
+	sway.wear(look.get("hang", {}))
 	_skin_unposed = true
 	wear_pose.undo(skeleton)
-	wear_pose.bind(bone_index, WornBody.data().looks[key].fit)
+	wear_pose.bind(bone_index, WornPiece.fit(look.fit, worn))
 	_move_arms(room - arm_room)
 	arm_room = room
+	return true
 
 
-func _mesh_name(key: String, broken: bool) -> String:
-	return identity + "|" + key + ("|broken" if broken else "")
+func mesh_name(key: String, pieces: Array = []) -> String:
+	return "|".join(PackedStringArray([identity, key] + pieces.map(func(piece: Array) -> String:
+		return piece[0] + (" broken" if piece[1] else ""))))
 
 
-func has_mesh(key: String) -> bool:
-	return _worn_meshes.has(_mesh_name(key, false))
+func has_mesh(key: String, pieces: Array = []) -> bool:
+	return _worn_meshes.has(mesh_name(key, pieces))
 
 
 ## What look_surfaces.gd needs of this rig: [contract, bone numbers].
@@ -180,18 +217,16 @@ func skinning() -> Array:
 	return [_contract, WornBody.binds(_baked.skin, skeleton)]
 
 
-## The surfaces of the added look `key`, worked out for this rig's skinning() (look_work.gd).
-func take_mesh(key: String, surfaces: Dictionary) -> void:
-	_worn_meshes[_mesh_name(key, false)] = WornBody.committed(surfaces, WornBody.materials(key), _baked.mesh)
+## The surfaces of the look `key` in `pieces`, worked out for this rig's skinning() (look_work.gd).
+func take_mesh(key: String, pieces: Array, surfaces: Dictionary) -> void:
+	_worn_meshes[mesh_name(key, pieces)] = WornBody.committed(surfaces, WornBody.materials(key), _baked.mesh)
 
 
 ## Draws the composed character `key` (character_parts.gd look()) in place of the wanderer;
 ## "" draws the wanderer again.
 func show_character(key: String) -> void:
 	character = key if WornBody.has_look(key) else ""
-	var worn := dressed
-	dressed = "-"
-	dress(worn, _dyed[0], _dyed[1])
+	redraw()
 
 
 ## Settles the free arms of a standing clip's pose by the sides of the worn look (wear_pose.gd).

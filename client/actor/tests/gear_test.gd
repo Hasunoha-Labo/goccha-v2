@@ -3,7 +3,10 @@ extends SceneTree
 ## at its socket, gone when unequipped, and the same again when equipped anew. Expected poses
 ## come from the motion metadata, read here.
 
+const CombatGear := preload("res://actor/combat_gear.gd")
 const Figure := preload("res://actor/protagonist_figure.gd")
+const HandHold := preload("res://actor/hand_hold.gd")
+const Parts := preload("res://actor/weapon_parts.gd")
 const WornLook := preload("res://actor/worn_look.gd")
 const ItemLook := preload("res://explore/item_look.gd")
 const MaterialLooks := preload("res://explore/material_looks.gd")
@@ -31,7 +34,7 @@ func _run() -> void:
 		_the_players_combat_row_is_the_look_while_there_is_one,
 		_unseen_or_unknown_gear_clears_what_was_worn,
 		_nothing_in_hand_shows_no_weapon,
-		_sword_hangs_at_the_hand_socket,
+		_every_weapon_hangs_by_the_one_hold_rule,
 		_unequip_and_equip_return_the_same_gear,
 		_right_hand_swings_only_when_empty,
 		_equip_while_paused_shows_at_once,
@@ -154,16 +157,22 @@ func _nothing_in_hand_shows_no_weapon() -> String:
 	return _done(figure, "")
 
 
-func _sword_hangs_at_the_hand_socket() -> String:
+func _every_weapon_hangs_by_the_one_hold_rule() -> String:
 	var socket: Dictionary = meta.runtime_sockets.weapon
-	var figure := _figure(SWORD)
-	var sword: Node3D = figure.weapon()
-	var mount := sword.get_parent() if sword != null else null
-	if not mount is BoneAttachment3D or mount.bone_name != socket.bone:
-		return _done(figure, "the ready sword should hang from bone %s" % socket.bone)
-	if not sword.transform.is_equal_approx(_socket(socket)):
-		return _done(figure, "ready sword at %s, socket %s" % [sword.transform, _socket(socket)])
-	return _done(figure, "")
+	for key: String in CombatGear.weapon_keys():
+		var figure := _figure({"hand": key, "body": ""})
+		var held: Node3D = figure.weapon()
+		var mount := held.get_parent() if held != null else null
+		if not mount is BoneAttachment3D or mount.bone_name != socket.bone:
+			return _done(figure, "the ready %s should hang from bone %s" % [key, socket.bone])
+		var hand: HandHold.Hand = figure._gear.hand()
+		var expected := HandHold.place(hand, Parts.thing(key))
+		if not held.transform.is_equal_approx(expected):
+			return _done(figure, "ready %s at %s, HandHold.place %s" % [key, held.transform, expected])
+		if not (held.transform * Parts.grip(key)).is_equal_approx(hand.palm):
+			return _done(figure, "%s grip lands at %s, palm %s" % [key, held.transform * Parts.grip(key), hand.palm])
+		figure.free()
+	return ""
 
 
 func _unequip_and_equip_return_the_same_gear() -> String:
@@ -233,7 +242,7 @@ func _equip_while_paused_shows_at_once() -> String:
 ## A broken weapon lands where what is left of it ends, but the blow that broke it landed as a whole
 ## one's, which is asked for once the hand shows it broken.
 func _the_blow_that_broke_it_was_a_whole_one() -> String:
-	for weapon: String in ["sword", "spear"]:
+	for weapon: String in CombatGear.weapon_keys():
 		var held := {"hand": weapon, "body": ""}
 		var broken := held.merged({"hand_broken": true})
 		var figure := _figure(broken)
@@ -334,10 +343,14 @@ func _what_it_is_made_of_shows_only_once_known() -> String:
 
 func _combat_poses_with_the_worn_weapon() -> String:
 	var row := {"observed_id": 0, "phase": "windup", "heading": 0.0}
-	for pair: Array in [["sword", "Attack_Slash"], ["spear", "Attack_Thrust"], ["", "Attack_Jab"], ["undisclosed", "Attack_Jab"]]:
+	var known := CombatGear.weapon_keys()
+	var pairs := [["", "Attack_Jab"], ["undisclosed", "Attack_Jab"]]
+	for weapon: String in known:
+		pairs.append([weapon, CombatGear.clip_of(weapon)])
+	for pair: Array in pairs:
 		var figure := _figure({"hand": pair[0], "body": ""})
 		figure.present_combat(row, 0.3, true)
-		if figure.observe().clip != pair[1] or (figure.weapon() != null) != (pair[0] in ["sword", "spear"]):
+		if figure.observe().clip != pair[1] or (figure.weapon() != null) != (pair[0] in known):
 			return _done(figure, "'%s' winds up with %s, %s" % [pair[0], figure.observe().clip, figure.worn()])
 		figure.free()
 	return ""
@@ -345,9 +358,3 @@ func _combat_poses_with_the_worn_weapon() -> String:
 
 func _weapons(figure: Node3D) -> int:
 	return figure.skeleton().find_children("Weapon", "MeshInstance3D", true, false).size()
-
-
-static func _socket(socket: Dictionary) -> Transform3D:
-	var q: Array = socket.godot_quat_xyzw
-	var p: Array = socket.godot_position
-	return Transform3D(Basis(Quaternion(q[0], q[1], q[2], q[3]).normalized()), Vector3(p[0], p[1], p[2]))

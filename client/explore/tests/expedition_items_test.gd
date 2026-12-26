@@ -3,6 +3,7 @@ extends SceneTree
 
 const Driver := preload("res://explore/tests/driver.gd")
 const WorldPort := preload("res://explore/world_port.gd")
+const OwnNumbers := preload("res://explore/tests/own_numbers.gd")
 const JourneyStart := preload("res://explore/tests/journey_start.gd")
 const NAMED := ["content/materials/materials.json: .: ", "content/knowledge/appraisal.tsv: ",
 	"client/combat.tsv: combat: ", "content/vitals/metabolism.tsv: ", "content/dungeons/layouts.tsv: "]
@@ -14,9 +15,10 @@ func _initialize() -> void:
 
 func _run() -> void:
 	root.size = Driver.game_window()
+	var own := DirAccess.create_temp("own")
+	var failure := OwnNumbers.put(own.get_current_dir())
 	var texts := WorldPort.definitions()
 	var world: Variant = null
-	var failure := ""
 	# As they are they start a game. With any one unreadable, its own file is named.
 	for i in [-1, 0, 1, 2, 3, 4]:
 		var given := texts.duplicate()
@@ -98,12 +100,13 @@ func _check(drive: Driver) -> String:
 		return "moved an equipped item"
 	# Repair once through the whetstone's context menu.
 	var whetstone := _named_row(port, "砥石")
+	var had: int = port.objects.bag.items[0].durability.points
 	drive.click(MOUSE_BUTTON_RIGHT, _at(ui, whetstone.observed_id))
 	await _step(drive)
 	if not _button(drive, ui, "使う"):
 		return "the whetstone menu offers no use"
 	await _step(drive)
-	if _named_row(port, "砥石").count != 1 or port.objects.bag.items[0].durability.points != 36:
+	if _named_row(port, "砥石").count != 1 or port.objects.bag.items[0].durability.points != had + OwnNumbers.WHETSTONE_POINTS:
 		return "did not repair exactly once"
 	if not ui._footer.text.contains("砥石") or not ui._footer.text.contains("使った"):
 		return "the repair was not acknowledged: " + ui._footer.text
@@ -137,7 +140,7 @@ func _check(drive: Driver) -> String:
 		return "no weight order button"
 	await _step(drive)
 	var spear := _named_row(port, "鉄製の槍")
-	if spear.weight_g != 4200 or not _placed(port, spear.observed_id, 0, 0, 5, 1) or not _placed(port, id, 5, 0, 1, 3):
+	if spear.weight_g != OwnNumbers.GRAMS.spear or not _placed(port, spear.observed_id, 0, 0, 5, 1) or not _placed(port, id, 5, 0, 1, 3):
 		return "weight order was not reflected in the bag: " + str(port.objects.bag)
 	var weight: Label = ui.book.find_child("WeightText", true, false)
 	if weight.text != "%.1fs / %.1fs" % [port.objects.bag.weight_g / 1000.0, port.objects.bag.max_weight_g / 1000.0]:
@@ -235,7 +238,9 @@ func _appraise(drive: Driver, ui: Control) -> String:
 	var sword := _named_row(port, "未鑑定の剣")
 	if sword.is_empty():
 		return "unidentified sword missing: " + str(port.objects.bag.items)
-	if sword.identified or sword.weight_g != 3240 or sword.appearance != "sword" or sword.has("retry_tick") \
+	@warning_ignore("integer_division")
+	var cache_sword_g: int = OwnNumbers.GRAMS.sword * OwnNumbers.HEAVY.silver / 1000
+	if sword.identified or sword.weight_g != cache_sword_g or sword.appearance != "sword" or sword.has("retry_tick") \
 			or not sword.description.begins_with("未鑑定："):
 		return "unidentified row leaks or misses the hint: " + str(sword)
 	drive.click(MOUSE_BUTTON_RIGHT, _at(ui, sword.observed_id))
@@ -245,7 +250,7 @@ func _appraise(drive: Driver, ui: Control) -> String:
 	await _step(drive)
 	var after: Dictionary = _find(port, sword.observed_id)
 	if after.identified:
-		if after.name != "銀製の剣" or after.weight_g != 3240:
+		if after.name != "銀製の剣" or after.weight_g != cache_sword_g:
 			return "self appraisal did not reveal: " + str(after)
 		if port.bag_action(sword.observed_id, "identify_scroll") != "known" or _count(port, "鑑定の巻物") != 1:
 			return "a known piece spent a scroll"

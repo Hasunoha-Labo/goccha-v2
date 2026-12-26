@@ -6,7 +6,9 @@ extends SceneTree
 
 const Driver := preload("res://explore/tests/driver.gd")
 const CaseRunner := preload("res://explore/tests/case_runner.gd")
+const OwnNumbers := preload("res://explore/tests/own_numbers.gd")
 const RealFight := preload("res://explore/tests/real_fight.gd")
+const Shares := preload("res://actor/tests/shares.gd")
 const PLACE := Vector2(28.5, 35.5)
 const NEAR := 1.2
 const KEYS: Array[Key] = [KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT]
@@ -42,11 +44,19 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	# How long one lasts beside the one it strikes is the tests' own.
+	var own := DirAccess.create_temp("own")
+	var failure := OwnNumbers.put(own.get_current_dir())
+	if failure != "":
+		push_error(failure)
+		quit(1)
+		return
 	await CaseRunner.run(self, _cases(), func() -> void: pass, func(_ran: int) -> String: return "")
 
 
 func _cases() -> Array:
-	return [_any_keys] + WEAPONS.map(func(weapon: String) -> Callable: return _blows.bind(weapon))
+	var all := [_any_keys] + WEAPONS.map(func(weapon: String) -> Callable: return _blows.bind(weapon))
+	return Shares.mine(get_script(), all)
 
 
 func _any_keys() -> String:

@@ -20,17 +20,18 @@ func _a_chest_below() -> String:
 	var port: RefCounted = drive.view.port
 	if port.stairs.return_at == null or not port.objects.chests.is_empty():
 		return "on arrival below: %s" % [port.objects.chests]
-	# The chest is on the last floor.
-	for way in CryptByStart.DOWN:
+	# The wooden chest stands in a room on the middle floor.
+	for way: Array in [CryptByStart.DOWN[0], CryptByStart.DOWN[1].slice(0, 4) + CryptByStart.TO_THE_CHEST]:
 		if way != CryptByStart.DOWN[0]:
 			_use_stairs()
 			port = drive.view.port
 		failure = CryptByStart.go(port, way, drive.frame.bind(8 * TICK))
 		if failure != "":
 			return failure
-	if port.objects.chests.size() != 1:
+	var wooden: Array = port.objects.chests.filter(func(c: Dictionary) -> bool: return c.blocks)
+	if wooden.size() != 1:
 		return "in the room with the chest: %s" % [port.objects.chests]
-	var row: Dictionary = port.objects.chests[0]
+	var row: Dictionary = wooden[0]
 	var id: int = row.observed_id
 	var keys := row.keys()
 	keys.sort()

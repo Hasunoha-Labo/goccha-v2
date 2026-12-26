@@ -124,6 +124,11 @@ impl OldGround {
         self.banks.iter().map(|bank| bank.middle())
     }
 
+    /// Every cell along the vanished roads, including stretches where rain washed out the banks.
+    pub(in crate::explore) fn way_cells(&self) -> impl Iterator<Item = Cell> {
+        self.ways.iter().flatten().map(|p| p.cell())
+    }
+
     #[cfg(test)]
     pub(in crate::explore) fn banks(&self) -> &[OldBank] {
         &self.banks

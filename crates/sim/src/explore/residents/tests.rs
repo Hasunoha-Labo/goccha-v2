@@ -1,47 +1,33 @@
 use super::*;
-use crate::explore::{EntityId, EntityKind, Ground, Place, Tile};
+use crate::explore::area::level_town;
+use crate::explore::{Ground, Tile};
 use goccha_residents::{Turn, plan};
 
 #[test]
 fn supplied_schedule_changes_departure_at_the_same_walkable_frontage() {
-    let building = |id, x, y, role, dy| {
-        let place = Place {
-            id: EntityId(id),
-            kind: EntityKind::Site,
-            position: Cell::new(x, y).center(),
-        };
-        let site = crate::explore::SiteRole::Building {
-            settlement: Settlement::Town,
-            role,
-            frontage: (0, dy),
-        };
-        (place, (place.id, site))
-    };
-    let (places, roles) = [
-        building(1, 1, 0, BuildingRole::GeneralStore, 1),
-        building(2, 1, 4, BuildingRole::House, -1),
-        building(3, 4, 4, BuildingRole::House, -1),
-    ]
-    .into_iter()
-    .unzip();
     let tile = |ground| Tile {
         ground,
         feature: None,
     };
-    let mut tiles = vec![tile(Ground::Road); 25];
-    tiles[3 * 5 + 1].ground = Ground::Water;
-    let area = Area::new(5, 5, tiles, vec![0; 36], places, Cell::new(2, 2))
-        .unwrap()
-        .with_roles(roles);
+    use goccha_map::Facing::{North, South};
+    let houses = [
+        (BuildingRole::GeneralStore, Cell::new(2, 2), South, 0),
+        (BuildingRole::House, Cell::new(3, 12), North, 0),
+        (BuildingRole::House, Cell::new(12, 12), North, 0),
+    ];
+    let (mut area, built) = level_town((24, 20), &houses);
+    area.raise(built).unwrap();
+    let fronts: Vec<_> = area.buildings().map(|b| b.front()).collect();
+    // Nobody can stand before the nearer house.
+    area.set_tile(fronts[1], tile(Ground::Water));
     let shipped = crate::explore::items::shipped::CONTENT.shopkeeper();
     let locals = settle(&area, shipped);
     let mut other = shipped.clone();
     other.schedule.departure_seconds = 2.try_into().unwrap();
     other.schedule.dwell_seconds = 4.try_into().unwrap();
     let later = settle(&area, &other);
-    let home = Cell::new(4, 3).center();
-    let store = Cell::new(1, 1).center();
-    let start = |(pos, routine): &(Pos, Routine)| {
+    let (store, home) = (fronts[0].center(), fronts[2].center());
+    let start = |(pos, routine, _): &(Pos, Routine, Ties)| {
         assert_eq!(pos, &home);
         plan(Turn {
             routine,
@@ -73,6 +59,17 @@ fn supplied_schedule_changes_departure_at_the_same_walkable_frontage() {
         Cell::new(0, 0),
     );
     assert!(settle(&wild.unwrap(), shipped).is_empty());
+}
+
+/// The round of the shopkeeper that ships and the calendar go by the same day, or the hours of the
+/// store would drift against the clock.
+#[test]
+fn the_shipped_day_is_the_calendars() {
+    let own = crate::explore::items::shipped::CONTENT
+        .shopkeeper()
+        .schedule;
+    let day = u64::from(own.day_seconds.get()) * TICKS_PER_SECOND;
+    assert_eq!(day, crate::explore::time::TICKS_PER_GAME_DAY);
 }
 
 /// Neighbours in the order they were made, over many worlds: everybody has a number of their own,

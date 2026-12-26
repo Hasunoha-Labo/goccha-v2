@@ -19,11 +19,11 @@
       "layers": [
         {
           "of": "chitin",
-          "depth_hundredths_mm": 282
+          "depth_hundredths_mm": 113
         },
         {
           "of": "flesh",
-          "depth_hundredths_mm": 300
+          "depth_hundredths_mm": 120
         }
       ],
       "gear": null,
@@ -79,7 +79,7 @@
       "layers": [
         {
           "of": "flesh",
-          "depth_hundredths_mm": 300
+          "depth_hundredths_mm": 120
         }
       ],
       "gear": null,
@@ -112,6 +112,117 @@
         "speed_permille": 760
       },
       "ram": null
+    },
+    {
+      "id": "slime",
+      "name": "スライム",
+      "body": {
+        "walk_radius_units": 328,
+        "struck_radius_units": 328,
+        "longest_units": 672,
+        "solid": true
+      },
+      "turning": {
+        "degrees_per_second": 240,
+        "degrees_per_second_squared": 1440
+      },
+      "hp_points": 30,
+      "layers": [
+        {
+          "of": "slime_jelly",
+          "depth_hundredths_mm": 355
+        },
+        {
+          "of": "flesh",
+          "depth_hundredths_mm": 120
+        }
+      ],
+      "gear": null,
+      "remains": null,
+      "attack": {
+        "power_points": 8,
+        "form": {
+          "width_mm": 120,
+          "thickness_mm": 40
+        },
+        "of": "slime_jelly",
+        "reach_units": 920,
+        "windup_ticks": 46,
+        "recovery_ticks": 48,
+        "contact": {
+          "near_units": 520,
+          "near_half_width_units": 410,
+          "far_units": 646,
+          "far_half_width_units": 280
+        }
+      },
+      "pursuit": {
+        "sight_units": 3072,
+        "territory_units": 6144,
+        "hearing_permille": 200,
+        "speed_permille": 420
+      },
+      "ram": null
+    },
+    {
+      "id": "cave_spider",
+      "name": "洞窟グモ",
+      "body": {
+        "walk_radius_units": 328,
+        "struck_radius_units": 328,
+        "longest_units": 1216,
+        "solid": true
+      },
+      "turning": {
+        "degrees_per_second": 480,
+        "degrees_per_second_squared": 3840
+      },
+      "hp_points": 28,
+      "layers": [
+        {
+          "of": "chitin",
+          "depth_hundredths_mm": 35
+        },
+        {
+          "of": "flesh",
+          "depth_hundredths_mm": 120
+        }
+      ],
+      "gear": null,
+      "remains": {
+        "item": "chitin_scrap",
+        "least_count": 1,
+        "most_count": 1
+      },
+      "attack": {
+        "power_points": 9,
+        "form": {
+          "width_mm": 16,
+          "thickness_mm": 3
+        },
+        "of": "chitin",
+        "reach_units": 940,
+        "windup_ticks": 32,
+        "recovery_ticks": 30,
+        "contact": {
+          "near_units": 589,
+          "near_half_width_units": 430,
+          "far_units": 671,
+          "far_half_width_units": 240
+        }
+      },
+      "pursuit": {
+        "sight_units": 4096,
+        "territory_units": 8192,
+        "hearing_permille": 2000,
+        "speed_permille": 820
+      },
+      "ram": {
+        "near_units": 1350,
+        "far_units": 1750,
+        "speed_mm_per_second": 5200,
+        "duration_ticks": 10
+      }
     }
   ]
 }

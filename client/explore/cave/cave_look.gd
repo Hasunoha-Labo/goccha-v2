@@ -71,18 +71,10 @@ enum { BUILT, CUT, LAID }
 const LEVELS := [-0.2, 0.17, 0.2, HEIGHT - 0.13, HEIGHT - 0.1, HEIGHT]
 const INSET := [0.0, 0.0, 0.07, 0.07, 0.02, 0.02]
 const JAG := 0.02
-## The tints lie over the pictures. v1's plain masonry is painted plum: `grey` keeps its joints and
-## takes the tint's colour.
-const PLACES := {
-	"abandoned_mine": {"stone": CUT, "side_tint": Color("e6dccb"), "top_tint": Color("fff6e6"), "grey": false},
-	"crypt": {"stone": BUILT, "side_tint": Color("f6f7e4"), "top_tint": Color("eef0dc"), "grey": false},
-	"rock_cave": {"stone": LAID, "side_tint": Color("efe0c8"), "top_tint": Color("fff6e6"), "grey": false},
-	"ruins": {"stone": BUILT, "side_tint": Color("fff3de"), "top_tint": Color("f4e9d6"), "grey": false},
-	"watchtower": {"stone": BUILT, "side_tint": Color("b9aa97"), "top_tint": Color("c9bdab"), "grey": true},
-}
+const STONE_KINDS := {"built": BUILT, "cut": CUT, "laid": LAID}
 ## v2's own, the owner's (#257): water that stands in a channel.
 const WATER := Color("232c28")
-## Which pictures cover the walls of each kind of place, and how many metres one spans.
+## Stonework, tints and pictures of each kind of place, and how many metres one spans.
 const STONES := "res://assets/stone_walls.json"
 const PICTURES := "res://assets/%s/terrain/%s.png"
 ## Cracks over a wall about to give way, as shares of its light: tools/art/terrain/cracks.py. How
@@ -92,18 +84,61 @@ const CRACK_REACH := 2
 ## How much more light they take from rock in beds, where the ledges would else hide them.
 const LAID_CRACKS := 2.5
 
-static var _pictures := {}
+static var stones_file := STONES
+static var _places := {}
+static var _loaded_file := ""
 static var _cracks := {}
 
 
-## PLACES' entry for a kind of place with the pictures of its walls: `side_picture` and
-## `top_picture`, and `side_metres` and `top_metres` that one of them spans along and up a face,
-## or on top. A place nobody named is a hole in the rock.
-static func walls(place: String) -> Dictionary:
-	if not PLACES.has(place):
-		place = "rock_cave"
-	var look: Dictionary = PLACES[place].duplicate()
-	var found: Dictionary = pictures()[place]
+static func _is_hex(value: Variant) -> bool:
+	return value is String and value.length() == 7 and value.begins_with("#") \
+			and value == value.to_lower() and value.substr(1).is_valid_hex_number()
+
+
+## Parses `document.places` into {id: {stone, side_tint, top_tint, grey, face, cap}},
+## or {"error": reason} if any place lacks a wall look property.
+static func read_places(document: Variant) -> Dictionary:
+	if not (document is Dictionary and document.get("places") is Array) or document.places.is_empty():
+		return {"error": "places: missing or empty"}
+	var out := {}
+	for row: Variant in document.places:
+		var id: Variant = row.get("id") if row is Dictionary else ""
+		if not (id is String and id != "") or out.has(id):
+			return {"error": "%s: missing or duplicate place id" % [id]}
+		if not (STONE_KINDS.has(row.get("stone")) and _is_hex(row.get("side_tint"))
+				and _is_hex(row.get("top_tint")) and typeof(row.get("grey")) == TYPE_BOOL):
+			return {"error": "%s: missing or invalid stonework or tint" % id}
+		for part: String in ["face", "cap"]:
+			var laid: Variant = row.get(part)
+			if not (laid is Dictionary and laid.get("folder") is String and laid.get("picture") is String
+					and typeof(laid.get("wide_metres")) in [TYPE_INT, TYPE_FLOAT] and float(laid.wide_metres) > 0.0
+					and typeof(laid.get("high_metres")) in [TYPE_INT, TYPE_FLOAT] and float(laid.high_metres) > 0.0):
+				return {"error": "%s: missing or invalid %s" % [id, part]}
+		out[id] = {"stone": STONE_KINDS[row.stone], "side_tint": Color(row.side_tint),
+			"top_tint": Color(row.top_tint), "grey": row.grey, "face": row.face, "cap": row.cap}
+	return {"places": out}
+
+
+## The places of `stones_file` by id, with their stonework, tints and pictures.
+static func places() -> Dictionary:
+	if _places.is_empty() or _loaded_file != stones_file:
+		_loaded_file = stones_file
+		var read := read_places(_stones())
+		_places = read.get("places", {})
+		if read.has("error"):
+			push_error("cave_look: %s" % read.error)
+	return _places
+
+
+## Look of `place` from `defined` (places() by default), or {} when `place` has no look.
+static func look_for(place: String, defined := places()) -> Dictionary:
+	if not defined.has(place):
+		return {}
+	var found: Dictionary = defined[place]
+	var look := {
+		"stone": found.stone, "side_tint": found.side_tint,
+		"top_tint": found.top_tint, "grey": found.grey,
+	}
 	for part: Array in [["side", "face"], ["top", "cap"]]:
 		var laid: Dictionary = found[part[1]]
 		look[part[0] + "_picture"] = load(PICTURES % [laid.folder, laid.picture])
@@ -111,20 +146,29 @@ static func walls(place: String) -> Dictionary:
 	return look
 
 
+## Wall look for `place`, from STONES. Refuses an undefined place instead of falling back.
+static func walls(place: String) -> Dictionary:
+	var look := look_for(place)
+	if look.is_empty():
+		push_error("cave_look: no wall look defined for '%s'" % place)
+	return look
+
+
 ## The walls of the first kind of place made of this `stone` (BUILT, CUT or LAID).
 static func walls_of(stone: int) -> Dictionary:
-	for place: String in PLACES:
-		if PLACES[place].stone == stone:
+	var all := places()
+	var keys := all.keys()
+	keys.sort()
+	for place: String in keys:
+		if all[place].stone == stone:
 			return walls(place)
-	return walls("")
+	push_error("cave_look: no place uses stone %d" % stone)
+	return {}
 
 
 ## The places of STONES by name.
 static func pictures() -> Dictionary:
-	if _pictures.is_empty():
-		for place: Dictionary in _stones().places:
-			_pictures[place.id] = place
-	return _pictures
+	return places()
 
 
 ## What CRACKS holds: a row for each entry of `reaches`, {left_metres, right_metres}, with
@@ -135,5 +179,5 @@ static func cracks() -> Dictionary:
 	return _cracks
 
 
-static func _stones() -> Dictionary:
-	return JSON.parse_string(FileAccess.get_file_as_string(STONES))
+static func _stones() -> Variant:
+	return JSON.parse_string(FileAccess.get_file_as_string(stones_file))

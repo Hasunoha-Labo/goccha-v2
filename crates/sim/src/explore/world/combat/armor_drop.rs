@@ -72,9 +72,7 @@ impl World {
             .filter(|p| matches!(p.kind, EntityKind::DungeonEntrance | EntityKind::Stair))
             .map(|p| p.position)
             .collect();
-        let (body, facing) = self
-            .individuals
-            .read_character(id, |p, m, _| (p, m.facing()));
+        let (body, facing) = self.individuals.read_body(id, |p, m| (p, m.facing()));
         // Items and other fallen bodies stay where they lie. The living move on.
         let lying: Vec<_> = self
             .individuals

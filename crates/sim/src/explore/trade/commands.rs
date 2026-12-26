@@ -1,8 +1,8 @@
 use super::*;
 use crate::explore::trade::{
-    Prices, Terms, TradeAction, TradeRefusal, TradeView, caravan::Caravan,
+    Prices, Shift, Terms, TradeAction, TradeRefusal, TradeView, caravan::Caravan,
 };
-use crate::explore::{Content, ObservedId, content, residents};
+use crate::explore::{Calling, Content, ObservedId, content, residents};
 
 impl World {
     /// New games only, after everyone else above ground is made. The traveller begins with an empty purse, as in v1. A
@@ -17,10 +17,18 @@ impl World {
             residents::keeps_store(&self.area, routine)
         });
         if let Some(keeper) = keeper {
+            let shift = Shift::from_routine(self.individuals.resident_mut(keeper).1);
+            let ties = self.individuals.ties(keeper);
             let money = content.shop().money.get();
-            self.individuals.fund(keeper, money.into());
-            self.individuals
-                .open_shop(keeper, Prices::new(content), content::stock(content));
+            let shop = self.individuals.open_shop(
+                money.into(),
+                Prices::new(content),
+                content::stock(content),
+                shift,
+                ties,
+            );
+            self.individuals.assign_shop(keeper, shop);
+            self.individuals.dress(keeper, Calling::Shopkeeper);
             let money = content.trading_house().money.get();
             self.individuals.open_house(
                 Caravan::new(content),

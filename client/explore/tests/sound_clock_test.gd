@@ -104,7 +104,7 @@ func _world() -> String:
 func _steps() -> String:
 	var sounds: Node = drive.view.sounds
 	for ground: String in ["grass", "dirt"]:
-		var paths: Array = sounds._steps[Sounds.STEP_SOUNDS[ground]].streams.map(func(s: AudioStream) -> String:
+		var paths: Array = sounds._steps[Sounds.step_cue(ground)].streams.map(func(s: AudioStream) -> String:
 			return s.resource_path)
 		var failure := _all(paths, func() -> AudioStreamPlayer:
 			var voice: AudioStreamPlayer = sounds._voices[sounds._next_voice]

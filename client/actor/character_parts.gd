@@ -7,12 +7,13 @@ extends RefCounted
 ## look() adds the figure to worn_body.gd as a look, which rig.gd show_character() draws on
 ## the protagonist's skeleton; look_work.gd does the same beside the main thread.
 
+const HairTuck := preload("res://actor/hair_tuck.gd")
 const PartsHang := preload("res://actor/parts_hang.gd")
 const WornBody := preload("res://actor/worn_body.gd")
+const WornPiece := preload("res://actor/worn_piece.gd")
 const ROOT := "res://actor/parts/"
-const STEPS: Array[Vector3i] = [
-	Vector3i.RIGHT, Vector3i.LEFT, Vector3i.UP, Vector3i.DOWN, Vector3i.BACK, Vector3i.FORWARD,
-]
+## What the cells of a slot are to armour worn over them; CLOTHES for one not named.
+const KINDS := {"body": WornPiece.Kind.BODY, "hair": WornPiece.Kind.HAIR, "back": WornPiece.Kind.BACK}
 
 static var _catalog: Dictionary = {}
 static var _rows: Dictionary = {}
@@ -109,7 +110,7 @@ static func _parted(hair: Dictionary, tail: Dictionary) -> Dictionary:
 			frontier.append(cell)
 	while not frontier.is_empty():
 		var cell: Vector3i = frontier.pop_back()
-		for step in STEPS:
+		for step in HairTuck.STEPS:
 			var near := cell + step
 			if hair.has(near) and not over.has(near) and not kept.has(near):
 				kept[near] = hair[near]
@@ -148,32 +149,18 @@ static func compose(ids: Array) -> Dictionary:
 			owner[cell] = [cells[cell][0], cells[cell][1], by_slot[slot]]
 	if by_slot.has(tuck.hides) and by_slot.has(tuck.under):
 		var plates: Dictionary = part(by_slot[tuck.under]).cells
-		var middle := Vector3i(int(tuck.middle_doubled[0]), int(tuck.middle_doubled[1]), int(tuck.middle_doubled[2]))
 		var hair: String = by_slot[tuck.hides]
-		var kept := {}
-		var frontier: Array[Vector3i] = []
+		var strands: Array[Vector3i] = []
 		for cell: Vector3i in worn.hair.cells:
-			if owner[cell][2] == hair and not _tucked(cell, plates, middle, int(tuck.steps)):
-				kept[cell] = false
-		# Hair still joined, through hair, to a cell of the figure that is not hair.
-		for cell: Vector3i in kept:
-			for step in STEPS:
-				if owner.has(cell + step) and owner[cell + step][2] != hair and not kept[cell]:
-					kept[cell] = true
-					frontier.append(cell)
-		while not frontier.is_empty():
-			var cell: Vector3i = frontier.pop_back()
-			for step in STEPS:
-				if kept.get(cell + step) == false:
-					kept[cell + step] = true
-					frontier.append(cell + step)
-		for cell: Vector3i in worn.hair.cells:
-			if owner[cell][2] == hair and not kept.get(cell, false):
-				# Hair painted on the scalp gives the cell back to what it covered.
-				if below.has(cell):
-					owner[cell] = below[cell]
-				else:
-					owner.erase(cell)
+			if owner[cell][2] == hair:
+				strands.append(cell)
+		var held := func(cell: Vector3i) -> bool: return owner.has(cell) and owner[cell][2] != hair
+		for cell in HairTuck.hidden(strands, plates, tuck, held):
+			# Hair painted on the scalp gives the cell back to what it covered.
+			if below.has(cell):
+				owner[cell] = below[cell]
+			else:
+				owner.erase(cell)
 	return owner
 
 
@@ -187,22 +174,6 @@ static func refused(ids: Array) -> String:
 		if pair[0] in ids and pair[1] in ids:
 			return "%s and %s are not worn together (%s)" % pair
 	return ""
-
-
-static func _tucked(cell: Vector3i, plates: Dictionary, middle: Vector3i, steps: int) -> bool:
-	var start := cell * 2 + Vector3i.ONE
-	for i in range(1, steps):
-		var sum := start * (steps - i) + middle * i
-		var at := Vector3i(_floor_div(sum.x, 2 * steps), _floor_div(sum.y, 2 * steps), _floor_div(sum.z, 2 * steps))
-		if at != cell and plates.has(at):
-			return true
-	return false
-
-
-static func _floor_div(value: int, by: int) -> int:
-	@warning_ignore("integer_division")
-	var quotient := value / by
-	return quotient - 1 if value % by != 0 and value < 0 else quotient
 
 
 ## [rrggbb, roughness, metallic] of a part's material under the chosen channel colours
@@ -257,6 +228,7 @@ static func composed(ids: Array, chosen: Dictionary) -> Dictionary:
 	var numbers := {neck: 0}
 	# The number of each part's material, which many cells share.
 	var known := {}
+	var kinds := {}
 	var flat := PackedInt32Array()
 	var figure := compose(ids)
 	var hanging := {}
@@ -272,10 +244,13 @@ static func composed(ids: Array, chosen: Dictionary) -> Dictionary:
 		var region: int = (hanging.get(rows()[entry[2]].slot, {}) as Dictionary).get(cell, entry[1]) if not hanging.is_empty() else entry[1]
 		if not hanging.is_empty():
 			regions[cell] = region
-		var of_part: Dictionary = known.get_or_add(entry[2], {})
+		if not known.has(entry[2]):
+			known[entry[2]] = {}
+			kinds[entry[2]] = KINDS.get(part(entry[2]).slot, WornPiece.Kind.CLOTHES)
+		var of_part: Dictionary = known[entry[2]]
 		if not of_part.has(entry[0]):
 			of_part[entry[0]] = numbers.get_or_add(_name(colour(entry[2], entry[0], chosen)), numbers.size())
-		flat.append_array(PackedInt32Array([cell.x, cell.y, cell.z, of_part[entry[0]], region]))
+		flat.append_array(PackedInt32Array([cell.x, cell.y, cell.z, of_part[entry[0]], region, kinds[entry[2]]]))
 	return {"cells": flat, "materials": numbers.keys(), "skin": skin, "neck": neck, "hang": PartsHang.plan(regions, hangs)}
 
 

@@ -9,6 +9,7 @@ const UNIT := GocchaExplore.UNITS_PER_TILE
 const SWORD := "鉄製の剣"
 const LootRows := preload("res://explore/loot/loot_rows.gd")
 const LootPanel := preload("res://explore/loot/loot_panel.gd")
+const Bodies := preload("res://actor/creature_bodies.gd")
 
 var drive: Driver
 var blows := 0
@@ -55,9 +56,10 @@ func _kit() -> String:
 
 ## The beetle as last seen.
 func _beetle() -> Dictionary:
-	var rows: Array = drive.view.port.objects.combatants
-	if rows.size() > 1:
-		_last = rows[1]
+	for row: Dictionary in drive.view.port.objects.combatants:
+		if row.observed_id != 0 and Bodies.has(row.kind):
+			_last = row
+			break
 	return _last
 
 

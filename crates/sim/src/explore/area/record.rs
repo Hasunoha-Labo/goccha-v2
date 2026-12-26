@@ -48,11 +48,18 @@ pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Area, D::Error> {
     }
     area.facing = r.facing;
     for (id, role) in r.roles {
-        if area.places.binary_search_by_key(&id, |p| p.id).is_err()
-            || matches!(role, SiteRole::Building { frontage, .. } if !cardinal(frontage))
-            || area.roles.insert(id, role).is_some()
-        {
+        let Ok(idx) = area.places.binary_search_by_key(&id, |p| p.id) else {
             return Err(D::Error::custom("invalid site"));
+        };
+        if area.roles.insert(id, role).is_some() {
+            return Err(D::Error::custom("invalid site"));
+        }
+        let cell = area.places[idx].position.cell();
+        if area
+            .tile(cell)
+            .is_some_and(|t| t.feature == Some(Feature::CaveMouth))
+        {
+            area.walk_steps.insert(id, WalkSteps::DOWN_NORTH);
         }
     }
     area.index_standing();

@@ -16,8 +16,16 @@ const MaterialLooks := preload("res://explore/material_looks.gd")
 
 ## Public appearance key -> v1 model, copied byte for byte (provenance/p1/manifest.json).
 const MODELS: Dictionary[String, String] = {
-	"sword": "res://assets/v1/props/item_iron_sword.glb",
-	"spear": "res://assets/v1/props/item_spear.glb",
+	# The hand-held weapons are drawn in v2 (tools/art/weapons.py).
+	"sword": "res://assets/v2/props/sword.glb",
+	"spear": "res://assets/v2/props/spear.glb",
+	"dagger": "res://assets/v2/props/dagger.glb",
+	"great_sword": "res://assets/v2/props/great_sword.glb",
+	"hatchet": "res://assets/v2/props/hatchet.glb",
+	"battle_axe": "res://assets/v2/props/battle_axe.glb",
+	"mace": "res://assets/v2/props/mace.glb",
+	"war_hammer": "res://assets/v2/props/war_hammer.glb",
+	"halberd": "res://assets/v2/props/halberd.glb",
 	"scale_armor": "res://assets/v1/props/item_scale_armor.glb",
 	"silver_ring": "res://assets/v1/props/item_silver_ring.glb",
 	"stone_chunk": "res://assets/v1/props/item_stone_chunk.glb",
@@ -33,13 +41,20 @@ const MODELS: Dictionary[String, String] = {
 }
 ## Keys whose carried item v1 never had, built here in v1's voxel style. v1's prop_grindstone is
 ## a workshop wheel and its stone_chunk is building stone, so neither stands for a whetstone.
-const FORMS: Array[String] = ["whetstone"]
+const FORMS: Array[String] = ["whetstone", "raw_meat"]
 ## v1 painted mat_* surfaces in a material's colour and finish. A piece whose material its
 ## observer has not been told is drawn as this one: every weapon and armour as iron, so that none
 ## gives itself away (#138), and anything else as v1 drew it.
 const BASE: Dictionary[String, String] = {
 	"sword": "iron",
 	"spear": "iron",
+	"dagger": "iron",
+	"great_sword": "iron",
+	"hatchet": "iron",
+	"battle_axe": "iron",
+	"mace": "iron",
+	"war_hammer": "iron",
+	"halberd": "iron",
 	"scale_armor": "iron",
 	"vest": "iron",
 	"silver_ring": "silver",
@@ -114,12 +129,19 @@ static func mesh(appearance: String, material: String, broken := false) -> Mesh:
 static func _shape(appearance: String, broken: bool) -> Mesh:
 	var key := appearance + ("/broken" if broken else "")
 	if not _shapes.has(key):
-		var source: Mesh = _load(MODELS[appearance]) if MODELS.has(appearance) else _whetstone()
+		var source: Mesh = _load(MODELS[appearance]) if MODELS.has(appearance) \
+				else ([_whetstone, _raw_meat][FORMS.find(appearance)] as Callable).call()
 		var by := HumanScale.factor(appearance, source.get_aabb().size) if HumanScale.has(appearance) else 1.0
 		if broken:
-			source = BrokenShape.cut(source)
+			source = BrokenShape.cut(source, cell(appearance))
 		_shapes[key] = source if by == 1.0 else _scaled(source, by)
 	return _shapes[key]
+
+
+## The cells a piece of gear is made of, in metres. v1's have edges on half its voxels; what v2 draws
+## for the hand is as fine as the owner settled (tools/art/weapons.py PITCH).
+static func cell(appearance: String) -> float:
+	return 1.0 / 128.0 if MODELS[appearance].begins_with("res://assets/v2/") else PITCH / 2.0
 
 
 ## A mesh instance's transform that lays the model on the ground at its own size: v1's lean,
@@ -180,6 +202,8 @@ static func _paint(source: Mesh, look: MaterialLooks.Look) -> Mesh:
 		if original == null:
 			continue
 		var paint: StandardMaterial3D = original.duplicate()
+		# Models drawn in v2 name every surface vox_ (export_glb.py).
+		paint.resource_name = paint.resource_name.trim_prefix("vox_")
 		if look != null and paint.resource_name.begins_with("mat_"):
 			_dye(paint, look)
 		if paint.metallic < METAL_THRESHOLD and not paint.emission_enabled:
@@ -236,6 +260,40 @@ static func _whetstone() -> Mesh:
 		paints[name].resource_name = name
 		paints[name].albedo_color = Color(GREYS[name], GREYS[name], GREYS[name]).linear_to_srgb()
 	return voxels(cells, Vector3(5, 0, 2), PITCH, paints)
+
+
+## A bone-in cut of raw red meat, 8 x 4 x 6 voxels: lean crimson slab with a cream fat edge
+## and an ivory bone stub at one side, keeping natural non-mat_* colours matte.
+static func _raw_meat() -> Mesh:
+	var cells := {}
+	for x in 8:
+		for y in 4:
+			for z in 6:
+				# Chamfer outer corners so the slab reads as an organic cut, keeping 8 x 4 x 6 bounds.
+				var corner := (x == 0 or x == 7) and (z == 0 or z == 5)
+				var top_edge := (y == 0 or y == 3) and (x == 0 or x == 7 or z == 0 or z == 5)
+				if corner or (top_edge and ((x in [0, 7] and z in [1, 4]) or (z in [0, 5] and x in [1, 6]))):
+					continue
+				if x >= 6 and z in [2, 3] and y in [1, 2]:
+					cells[Vector3i(x, y, z)] = "meat_bone"
+				elif z == 0 or (x <= 1 and z == 1) or (x == 3 and z == 2 and y == 3):
+					cells[Vector3i(x, y, z)] = "meat_fat"
+				elif y == 0 or x == 0 or z == 5:
+					cells[Vector3i(x, y, z)] = "meat_deep"
+				else:
+					cells[Vector3i(x, y, z)] = "meat_lean"
+	const COLOURS := {
+		"meat_lean": Color(0.68, 0.21, 0.20),
+		"meat_deep": Color(0.50, 0.14, 0.14),
+		"meat_fat": Color(0.90, 0.84, 0.76),
+		"meat_bone": Color(0.88, 0.85, 0.78),
+	}
+	var paints := {}
+	for name: String in COLOURS:
+		paints[name] = StandardMaterial3D.new()
+		paints[name].resource_name = name
+		paints[name].albedo_color = COLOURS[name]
+	return voxels(cells, Vector3(4, 0, 3), PITCH, paints)
 
 
 ## An ArrayMesh of cubes `pitch` wide, one surface for each of `paints` the cells name, only faces

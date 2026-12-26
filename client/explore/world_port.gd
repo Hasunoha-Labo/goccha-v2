@@ -23,7 +23,7 @@ static var content_root := ProjectSettings.globalize_path("res://").path_join(".
 var snapshot := {}
 ## Full public observation, including last sightings. Independent of land deltas.
 var objects := {}
-var stairs := {"available": false, "return_at": null, "place": "", "ways": []}
+var stairs := {"available": false, "walk_in": false, "return_at": null, "place": "", "ways": []}
 ## The traveller's own money as an int, or null in a world where they have no purse.
 var money: Variant = null
 ## Whether the world is paused, as of the last accepted command or observation.
@@ -45,6 +45,7 @@ var _buildings_revision := 0
 var _elapsed := 0.0
 var _sent_usec := 0
 var _pending: Array[Dictionary] = []
+var _floor_crossing := {}
 
 
 ## `world` answers like GocchaExplore; without one a journey begins in the world named on the
@@ -99,6 +100,11 @@ static func begin(number: int, whole := false) -> Dictionary:
 	return arrived(set_out(number, whole))
 
 
+## Whether journeys begun from `start_file` place natural caves on the land.
+static func has_caves() -> bool:
+	return GocchaExplore.start_has_caves(FileAccess.get_file_as_string(start_file))
+
+
 ## What `begin` takes to begin this journey again, if it is in a generated world.
 func number() -> int:
 	return _world.seed()
@@ -115,6 +121,27 @@ static func definitions() -> Array:
 ## The name of the supply a quick slot waits for, by the `refill_key` of its bag rows.
 static func supply_name(refill_key: String) -> String:
 	return GocchaExplore.supply_name(content_root, refill_key)
+
+
+## The name of an enemy kind from content/enemies/enemies.json, or "" if unknown.
+static func enemy_name(kind: String) -> String:
+	return GocchaExplore.enemy_name(content_root, kind)
+
+
+## What each weapon is by the definitions, by its id: its sides, how hard it is to swing and whether it
+## takes both hands (the bridge's `weapons`).
+static func weapons() -> Dictionary:
+	return GocchaExplore.weapons(content_root)
+
+
+## What a blow knocks off each material and substance, by its id (the bridge's `sheds`).
+static func sheds() -> Dictionary:
+	return GocchaExplore.sheds(content_root)
+
+
+## How each kind of ground rings under a foot, by its name, as the world's own rule of sound has it.
+static func ground_rings() -> Dictionary:
+	return GocchaExplore.ground_rings(content_root)
 
 
 ## What each material looks like, read from the text of content/materials/looks.json, or {error}.
@@ -205,6 +232,10 @@ func ticks_per_second() -> float:
 	return 1_000_000.0 / GocchaExplore.TICK_USEC
 
 
+static func units_per_tile() -> float:
+	return float(GocchaExplore.UNITS_PER_TILE)
+
+
 ## How quickly the traveller gains and loses speed [m/s²].
 static func acceleration() -> float:
 	return float(GocchaExplore.WALK_MILLIMETRES_PER_SECOND) / GocchaExplore.RAMP_MILLISECONDS
@@ -217,6 +248,13 @@ func coast() -> float:
 
 func player_point() -> Vector3:
 	return point(snapshot.player.position, snapshot.player.elevation)
+
+
+## Current player position straight from the simulation, for floor-crossing alignment before the
+## next observe() refreshes `snapshot`.
+func player_point_now() -> Vector3:
+	var live: Dictionary = _world.snapshot()
+	return point(live.player.position, live.player.elevation)
 
 
 ## Whether what stands at `position` is so near that everything is noticed there, whatever its size.
@@ -266,6 +304,11 @@ static func body_radius() -> float:
 	return float(GocchaExplore.BODY_RADIUS_UNITS) / GocchaExplore.UNITS_PER_TILE
 
 
+## The stairs' own reach, by the world's passage rule [tiles].
+static func stairs_reach() -> float:
+	return float(GocchaExplore.STAIRS_REACH_UNITS) / GocchaExplore.UNITS_PER_TILE
+
+
 ## How far the traveller's own steps carry while they keep low, as the bridge's own_reach.
 func own_reach() -> Dictionary:
 	return _world.own_reach() if snapshot.player.crouched else {}
@@ -295,6 +338,7 @@ func _start_anew() -> void:
 	_revision = 0
 	_buildings_revision = 0
 	_pending.clear()
+	_floor_crossing = {}
 
 
 ## What the traveller's fall costs, as the bridge's query_rescue says it. Changes nothing.
@@ -493,8 +537,19 @@ func advance(real_seconds: float) -> void:
 	_sent_usec = total
 	for event in _world.advance(usec):
 		events.append(event)
-		_pending.append(event)
+		if event.get("kind") == "floor_changed":
+			_start_anew()
+			_floor_crossing = event
+		else:
+			_pending.append(event)
 	_trim(events)
+
+
+## Most recent walked-steps floor crossing from advance, or {} if none occurred.
+func take_floor_crossing() -> Dictionary:
+	var taken := _floor_crossing
+	_floor_crossing = {}
+	return taken
 
 
 ## Events from advance that the view has not handled yet.

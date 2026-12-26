@@ -4,6 +4,8 @@ const WorldPort := preload("res://explore/world_port.gd")
 const Driver := preload("res://explore/tests/driver.gd")
 const CryptByStart := preload("res://explore/tests/crypt_by_start.gd")
 const EnemyRecord := preload("res://actor/tests/enemy_record.gd")
+const OwnNumbers := preload("res://explore/tests/own_numbers.gd")
+const Wildlife := preload("res://wildlife/wildlife.gd")
 ## A fed traveller regains one HP per world minute (metabolism.tsv hp_regen).
 const REGEN_TICKS := 384
 ## Bare hands take 9 a blow through its shell, and the beetle has 44.
@@ -15,13 +17,20 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	# Run the actual startup scene without injecting a different world.
+	# Run the actual startup scene without injecting a different world: only the beetle's numbers are
+	# the tests' own.
+	var own := DirAccess.create_temp("own")
+	var failure := OwnNumbers.put(own.get_current_dir())
+	if failure != "":
+		push_error(failure)
+		quit(1)
+		return
 	var view: Node3D = load(Driver.SCENE).instantiate()
 	root.add_child(view)
 	view.set_process(false)
 	var drive := Driver.new(self, null, null, view)
 	drive.frame(0)
-	var failure := _fight(drive)
+	failure = _fight(drive)
 	if failure.is_empty():
 		failure = _floor_change(drive)
 	await drive.dispose()
@@ -39,7 +48,7 @@ static func _tell() -> Dictionary:
 	var horn: Dictionary = beetle.attack.contact
 	return {"near": int(horn.near_units), "near_half": int(horn.near_half_width_units),
 		"far": int(horn.far_units), "far_half": int(horn.far_half_width_units),
-		"reach": int(beetle.attack.reach_units)}
+		"reach": int(beetle.attack.reach_units), "rush_ticks": 0}
 
 
 func _same_tick(port: WorldPort, plain: WorldPort, dt: float) -> bool:
@@ -54,11 +63,18 @@ func _same_tick(port: WorldPort, plain: WorldPort, dt: float) -> bool:
 		if row.has("tell") and (row.tell != _tell() or row.tell.values().any(
 				func(n: Variant) -> bool: return typeof(n) != TYPE_INT)):
 			return false
-		if row.kind not in ["player", "iron_beetle"]:
+		if row.kind not in ["player", "iron_beetle"] and Wildlife.kind(row.kind).is_empty():
 			return false
 		if row.observed_id != 0 and (row.has("hp") or row.has("max_hp")):
 			return false
 	return port.snapshot == plain.snapshot and port.objects == plain.objects and port.events == plain.events
+
+
+static func _combatant(port: WorldPort, id: int) -> Dictionary:
+	for row: Dictionary in port.objects.combatants:
+		if row.observed_id == id:
+			return row
+	return {}
 
 
 func _fight(drive: Driver) -> String:
@@ -73,7 +89,8 @@ func _fight(drive: Driver) -> String:
 	if fighters[0].hp != 36 or fighters[0].max_hp != 36:
 		return "Missing initial player health"
 	var foe: Dictionary = fighters[1]
-	if foe.size() != 9 or foe.armor != "" or foe.weapon != "" or typeof(foe.heading) != TYPE_FLOAT:
+	if foe.size() != 11 or foe.armor != "" or foe.weapon != "" or typeof(foe.heading) != TYPE_FLOAT \
+			or typeof(foe.velocity) != TYPE_VECTOR2 or typeof(foe.act) != TYPE_STRING:
 		return "Unexpected appearance or private fields %s" % [foe]
 	if foe.has("hp") or foe.has("max_hp"):
 		return "Opponent health exposed"
@@ -97,10 +114,10 @@ func _fight(drive: Driver) -> String:
 	drive.tap(KEY_J)
 	var walking := port.issued.size()
 	var steps := 0
-	if not _tell().values().all(func(n: int) -> bool: return n > 0):
+	if ["near", "near_half", "far", "far_half", "reach"].any(func(k: String) -> bool: return _tell()[k] <= 0):
 		return "Unreadable horn in the table"
 	# A gatepost hides it for a moment on the way to it.
-	while (port.objects.combatants.size() < 2 or port.objects.combatants[1].phase != "windup") and steps < 200:
+	while _combatant(port, target).get("phase", "") != "windup" and steps < 200:
 		drive.frame(1.0 / port.ticks_per_second())
 		if not _same_tick(port, plain, dt):
 			return "Approach diverged at %d" % steps
@@ -122,7 +139,7 @@ func _fight(drive: Driver) -> String:
 	plain.set_move(Vector2.ZERO)
 	if steps == 200 or port.query_attack(target) != "":
 		return "Beetle never closed in"
-	var raised: Dictionary = port.objects.combatants[1]
+	var raised: Dictionary = _combatant(port, target)
 	if raised.get("tell") != _tell() or port.objects.combatants[0].has("tell"):
 		return "Expected the windup's tell on the beetle alone: %s" % [port.objects.combatants]
 	print("windup tell %s along heading %.3f" % [raised.tell, raised.heading])
@@ -159,10 +176,10 @@ func _fight(drive: Driver) -> String:
 			attacks += 1
 		if not _same_tick(port, plain, dt):
 			return "Combat diverged at %d" % i
-		if port.objects.combatants[1].phase == "fallen":
+		if _combatant(port, target).get("phase", "") == "fallen":
 			break
 	# Nothing comes off it as it falls. What it leaves is in its body, for whoever looks.
-	var body: Dictionary = port.objects.combatants[1]
+	var body: Dictionary = _combatant(port, target)
 	var dropped: Array = port.objects.items.filter(func(item: Dictionary) -> bool:
 		return item.visible and not prior_items.has(item.observed_id))
 	var drops: Array = port.events.filter(func(e: Dictionary) -> bool: return e.get("kind") == "loot_dropped")
@@ -183,7 +200,10 @@ func _fight(drive: Driver) -> String:
 	var cues := {}
 	for e: Dictionary in port.events:
 		if e.get("kind") == "combat":
-			if e.size() != (5 if e.cue in ["swing", "block"] else 4) or e.observed_id not in [0, target]:
+			# A swing tells its weapon, a block and a hurt what was met, a block also how much came through
+			# and, of armour, its look.
+			var told := {"swing": 5, "block": 7 if e.has("worn") else 6, "hurt": 5}
+			if e.size() != told.get(e.cue, 4) or e.observed_id not in [0, target]:
 				return "Private combat data in event"
 			if e.cue not in ["windup", "swing", "hit", "miss", "block", "hurt", "fall"]:
 				return "Unexpected combat cue"
@@ -214,12 +234,15 @@ func _cross(drive: Driver, code: Key) -> void:
 func _floor_change(drive: Driver) -> String:
 	var port: WorldPort = drive.view.port
 	var fought: int = port.snapshot.tick
-	if port.objects.combatants[0].hp != 14:
+	# One world minute (REGEN_TICKS) may pass during the walk and fight, restoring 1 HP after the first hit.
+	@warning_ignore("integer_division")
+	var after_fight: int = 14 + fought / REGEN_TICKS
+	if port.objects.combatants[0].hp != after_fight:
 		return "Expected two wounds after the first fight, not %d of 36" % port.objects.combatants[0].hp
 	var marker := port.landmark_point()
 	if not marker.is_finite():
 		return "Missing guide"
-	var walk := drive.walk_to(Vector2(drive.here().x, marker.z + 4.0), func() -> String: return "")
+	var walk := drive.walk_to(Vector2(marker.x, marker.z + 4.0), func() -> String: return "")
 	if walk != "":
 		return walk
 	var gate := Driver.nearest_gate(port)
@@ -240,20 +263,26 @@ func _floor_change(drive: Driver) -> String:
 	_cross(drive, KEY_PERIOD)
 	var rows: Array = port.objects.combatants
 	# Only the walk heals. The three crossings take no time and give nothing back.
-	var wounded: int = 14 + port.snapshot.tick / REGEN_TICKS - fought / REGEN_TICKS
+	@warning_ignore("integer_division")
+	var wounded: int = after_fight + port.snapshot.tick / REGEN_TICKS - fought / REGEN_TICKS
 	if rows.size() != 1 or rows[0].hp != wounded or wounded >= 36:
 		return "Expected wounds to survive the stair crossing: %s, not %d" % [rows, wounded]
-	walk = drive.walk_to(CryptByStart.MEET, func() -> String: return "")
+	var step := drive.frame.bind(1.0 / port.ticks_per_second())
+	walk = CryptByStart.go(port, CryptByStart.DOWN[0], step)
+	if walk != "" or not port.stairs.available:
+		return "Expected to reach the second floor stairs: " + walk
+	_cross(drive, KEY_PERIOD)
+	walk = CryptByStart.go(port, CryptByStart.BATS, step)
 	rows = port.objects.combatants
-	if walk != "" or rows.size() != 2:
+	if walk != "" or rows.size() < 2:
 		return "Expected a distinct opponent below " + walk
 	port.set_move(Vector2(rows[1].position - rows[0].position).normalized())
 	for i in 500:
 		drive.frame(1.0 / port.ticks_per_second())
 		rows = port.objects.combatants
-		if rows.size() != 2 or rows[1].has("hp") or rows[1].has("max_hp"):
+		if rows.size() < 2 or rows.slice(1).any(func(r: Dictionary) -> bool: return r.has("hp") or r.has("max_hp")):
 			return "Unexpected opponent health or visibility"
-		if rows[1].phase == "windup":
+		if rows.slice(1).any(func(r: Dictionary) -> bool: return r.phase == "windup"):
 			port.set_move(Vector2.ZERO)
 		if rows[0].phase == "fallen":
 			break

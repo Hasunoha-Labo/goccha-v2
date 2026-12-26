@@ -31,19 +31,8 @@ func _finish() -> void:
 func _fixture() -> String:
 	drive = Driver.new(self)
 	drive.frame()
-	var window := Vector2i(5, 30)
 	var tree := Vector2i(25, 37)
-	var glass := Vector3(5.65, 1.20, 30.00625)
-	# Before walking up to this facade the same ray must reach public ground.
-	if drive.view.land.has_node("Cell_5_30"):
-		return "the fixture already shows the house"
-	_check(window, glass, Vector3(1, -0.5, 0.2), false, "undiscovered glass", true)
-	for waypoint: Vector2 in [Vector2(6.5, 34.5), Vector2(6.5, 30.5)]:
-		var error := drive.walk_to(waypoint, func() -> String: return "")
-		if error != "":
-			return error
 	drive.frame(0.6)
-	_check(window, glass, Vector3(1, -0.5, 0.2), true, "north glass")
 	var pine := _natural(tree)
 	var tip: Vector3 = pine.transform.origin + Vector3.UP * pine.mesh.get_aabb().end.y
 	_check(tree, tip - Vector3.UP * 0.05, Vector3(1, -0.25, 0), true, "pine tip")
@@ -83,7 +72,7 @@ func _aim(point: Vector3, direction: Vector3) -> Vector2:
 	return camera.unproject_position(point)
 
 
-func _check(cell: Vector2i, point: Vector3, direction: Vector3, hit: bool, label: String, hidden := false) -> void:
+func _check(cell: Vector2i, point: Vector3, direction: Vector3, hit: bool, label: String) -> void:
 	var at := _aim(point, direction)
 	var camera: Camera3D = drive.view.camera
 	var along := camera.project_ray_normal(at)
@@ -91,16 +80,14 @@ func _check(cell: Vector2i, point: Vector3, direction: Vector3, hit: bool, label
 		failures.append("%s: wanted %s through %s, got %s at %s" % [label, direction, point, along, at])
 		return
 	var from := camera.project_position(at, camera.near)
-	var first := Vector3.INF
-	if not hidden:
-		var node := drive.view.land.get_node_or_null("Cell_%d_%d" % [cell.x, cell.y]) as MeshInstance3D
-		var model := {"mesh": node.mesh, "transform": node.global_transform} if node else _natural(cell)
-		if model.is_empty():
-			failures.append("%s: missing mesh in %s" % [label, cell])
-			return
-		var faces: PackedVector3Array = model.transform * model.mesh.get_faces()
-		var sheets: bool = model.mesh.get_surface_count() > 0 and OwnLook.is_of_sheets(model.mesh.surface_get_material(0))
-		first = DrawnHit.first_face(faces, from, along, sheets)
+	var node := drive.view.land.get_node_or_null("Cell_%d_%d" % [cell.x, cell.y]) as MeshInstance3D
+	var model := {"mesh": node.mesh, "transform": node.global_transform} if node else _natural(cell)
+	if model.is_empty():
+		failures.append("%s: missing mesh in %s" % [label, cell])
+		return
+	var faces: PackedVector3Array = model.transform * model.mesh.get_faces()
+	var sheets: bool = model.mesh.get_surface_count() > 0 and OwnLook.is_of_sheets(model.mesh.surface_get_material(0))
+	var first := DrawnHit.first_face(faces, from, along, sheets)
 	var ground := DrawnHit.under(drive.view.terrain, camera, at)
 	if ground.is_empty() or hit != (from.distance_to(first) < ground.along):
 		failures.append("%s: expected hit=%s, mesh %s, ground %s" % [label, hit, first, ground])
@@ -125,15 +112,14 @@ func _check(cell: Vector2i, point: Vector3, direction: Vector3, hit: bool, label
 			failures.append("%s: clear to %s, asked for %s" % [label, ground.point, asked])
 
 
-## Isolate each model from occluders. Step across all four facade variants and
-## choose four distinct pine meshes, not four copies of one mesh.
+## Isolate each model from occluders, and choose four distinct pine meshes, not four copies of
+## one mesh.
 func _models() -> String:
 	await drive.dispose()
 	var cells := ScriptedWorld.meadow(Vector2i(60, 52))
 	var trees: Array[Vector2i] = []
 	for i in 4:
 		var x := 6 + 13 * i
-		cells[Vector2i(x, 8)].feature = "house"
 		var tree := Vector2i(x, 20)
 		while ((hash(tree) & 0x7fffffff) >> 5) % 4 != i:
 			tree.y += 1
@@ -149,14 +135,6 @@ func _models() -> String:
 	cells[rock].ground = "rock"
 	var world := ScriptedWorld.new(cells, Vector2(6.5, 10.5))
 	drive = Driver.new(self, world)
-	for i in 4:
-		var house := Vector2i(6 + 13 * i, 8)
-		world.warp(Vector2(house) + Vector2(0.5, 2.5))
-		drive.frame(0.6)
-		var base := Vector3(house.x, 0.3, house.y)
-		_check(house, base + Vector3(0.65, 0.9, 0.00625), Vector3(1, -0.5, 0.2), true, "glass")
-		_check(house, base + Vector3(0.65, 0.9, 0.99375), Vector3(1, -0.5, -0.2), true, "south facade")
-		_check(house, base + Vector3(0.65, 0.9, 0.002), Vector3(1, -0.5, 0), false, "beside glass")
 	var meshes := {}
 	for tree in trees:
 		var pine := _natural(tree)
@@ -205,8 +183,8 @@ func _models() -> String:
 				_check(cell, base + Vector3(0.5, 2.17, 0.15), Vector3(0, -0.3, 1), true, "keystone")
 				_check(cell, base + Vector3(0.5, 2.3, 0.15), Vector3(0, -0.3, 1), false, "over arch")
 			"cave_mouth":
-				_check(cell, base + Vector3(0.5, 0.35, 0.22), Vector3(0, -0.3, 1), true, "cave ledge")
-				_check(cell, base + Vector3(0.5, 0.72, 0.22), Vector3(0, -0.3, 1), false, "over cave rock")
+				_check(cell, base + Vector3(0.5, 1.05, 0.22), Vector3(0, -0.3, 1), true, "cave ledge")
+				_check(cell, base + Vector3(0.5, 1.55, 0.22), Vector3(0, -0.3, 1), false, "over cave rock")
 	var ridge := _natural(rock)
 	var peak := Vector3.DOWN
 	for p: Vector3 in ridge.mesh.get_faces():

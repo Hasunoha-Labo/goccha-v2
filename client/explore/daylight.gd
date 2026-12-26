@@ -16,9 +16,9 @@ const FreeCamera := preload("res://explore/free_camera.gd")
 ## v1 presets: ambient, sun, lamp (v1 `player`), exposure and AgX white are its values. `sky` is
 ## the darker and the paler mist in linear light, `glow` the light low in the sky on the sun's
 ## side, also linear, `haze` the colour far land fades to and `memory` the linear tone remembered
-## things fade towards, which must sink with the light or a dark roof brightens as it is left
-## behind. Those four, and all of `dawn` and `dusk`, are v2's own tuning; noon's are the ones main
-## already drew.
+## things fade towards, which must stay below shadowed surfaces at every hour or dark wood
+## brightens as it is left behind. Those four, and all of `dawn` and `dusk`, are v2's own tuning;
+## noon's sky, glow and haze are the ones main already drew.
 const LOOKS := {
 	"morning": {
 		"ambient": Color("c8c4be"), "ambient_energy": 0.36, "sun": Color("ece6dc"), "sun_energy": 0.72,
@@ -30,13 +30,13 @@ const LOOKS := {
 		"ambient": Color("aabbd1"), "ambient_energy": 0.39, "sun": Color("ffead0"), "sun_energy": 0.79,
 		"lamp": Color("ffcf86"), "lamp_energy": 0.0, "lamp_range": 7.0, "exposure": 1.14, "white": 8.0,
 		"sky": [Color(0.19, 0.26, 0.37), Color(0.36, 0.46, 0.55)], "glow": Color(0.0, 0.0, 0.0),
-		"haze": Color(0.275, 0.36, 0.46), "memory": Color(0.14, 0.15, 0.21),
+		"haze": Color(0.275, 0.36, 0.46), "memory": Color(0.105, 0.112, 0.158),
 	},
 	"evening": {
 		"ambient": Color("9b9ec1"), "ambient_energy": 0.39, "sun": Color("ffc78d"), "sun_energy": 0.81,
 		"lamp": Color("ffcf9e"), "lamp_energy": 0.48, "lamp_range": 7.0, "exposure": 1.16, "white": 8.0,
 		"sky": [Color(0.22, 0.20, 0.27), Color(0.46, 0.35, 0.32)], "glow": Color(0.42, 0.18, 0.05),
-		"haze": Color(0.42, 0.34, 0.35), "memory": Color(0.123, 0.132, 0.185),
+		"haze": Color(0.42, 0.34, 0.35), "memory": Color(0.095, 0.102, 0.143),
 	},
 	"night": {
 		"ambient": Color("536793"), "ambient_energy": 0.32, "sun": Color("7896ce"), "sun_energy": 0.34,
@@ -62,7 +62,7 @@ const LOOKS := {
 		"ambient": Color("677590"), "ambient_energy": 0.8, "sun": Color("859bc1"), "sun_energy": 0.34,
 		"lamp": Color("ffc183"), "lamp_energy": 2.15, "lamp_range": 6.25, "exposure": 1.45, "white": 6.0,
 		"sky": [Color(0.0, 0.0, 0.0), Color(0.0, 0.0, 0.0)], "glow": Color(0.0, 0.0, 0.0),
-		"haze": Color("09080b"), "memory": Color(0.14, 0.15, 0.21),
+		"haze": Color("09080b"), "memory": Color(0.105, 0.112, 0.158),
 	},
 }
 ## Which look holds at which minute of the day; between two entries one passes into the other.
@@ -98,6 +98,9 @@ var sun := DirectionalLight3D.new()
 var lamp := OmniLight3D.new()
 var minute := -1
 var below := false
+## Smooth daylight-to-cave mood blend in [0, 1] during cave mouth crossings, or -1 for instant switch.
+var cave_blend := -1.0
+var _applied_blend := -1.0
 ## The look now shown, for whoever draws remembered things.
 var shown := {}
 var _sky := ShaderMaterial.new()
@@ -161,16 +164,57 @@ func _follow_eye() -> void:
 
 
 ## Takes the newest observation. The shadows follow the view every time; the light is worked out only
-## when the published minute or floor changes.
+## when the published minute, floor or smooth cave blend changes.
 func refresh(port: RefCounted) -> void:
 	_follow_eye()
 	var now := minute_of(port.snapshot)
 	var under: bool = port.is_below()
-	if now == minute and under == below:
+	var blend := -1.0 if cave_blend < 0.0 else clampf(cave_blend, 0.0, 1.0)
+	if now == minute and under == below and is_equal_approx(blend, _applied_blend):
 		return
 	minute = now
 	below = under
-	_apply(look(now, under))
+	_applied_blend = blend
+	if blend < 0.0:
+		_apply(look(now, under))
+	else:
+		_apply(blended_look(now, under, blend))
+
+
+## Smooth transition look between outdoor daylight (t = 0) and dungeon mood (t = 1).
+## Keeps outdoor sky/haze above ground and dark cavern surround below ground so no blue void flashes.
+static func blended_look(at: int, under: bool, t: float) -> Dictionary:
+	var outside := look(at, false)
+	var inside := look(at, true)
+	var mixed := {}
+	for key: String in outside:
+		mixed[key] = _mix(outside[key], inside[key], t)
+	# Keep each floor's sun direction fixed so surface and cave shadows never swing mid-step.
+	mixed.from = inside.from if under else outside.from
+	if under:
+		mixed.haze = inside.haze
+		mixed.sky = inside.sky
+		mixed.glow = inside.glow
+		# Keep exposure near outdoor daytime under the sunlit opening and let CaveStair's localized
+		# DaylightSpot carry the sunlight shaft (never stacking global outdoor sun + dungeon ambient
+		# + carried torchlamp on the hero's head).
+		mixed.exposure = lerpf(float(outside.exposure), float(inside.exposure), smoothstep(0.15, 1.0, t))
+		mixed.ambient_energy = lerpf(minf(float(outside.ambient_energy), 0.34), float(inside.ambient_energy), smoothstep(0.25, 1.0, t))
+		mixed.sun_energy = lerpf(minf(float(outside.sun_energy), 0.36), float(inside.sun_energy), t)
+		var lamp_t := smoothstep(0.55, 1.0, t)
+		mixed.lamp_energy = lerpf(float(outside.lamp_energy), float(inside.lamp_energy), lamp_t)
+	else:
+		# Above ground, gently shade into the cool overhang as the hero steps under the rock
+		# without raising exposure, ambient fill or turning on the underground torchlamp in daylight.
+		var shade := t * 0.45
+		mixed.sky = _mix(outside.sky, inside.sky, shade)
+		mixed.haze = _mix(outside.haze, inside.haze, shade)
+		mixed.glow = _mix(outside.glow, inside.glow, shade)
+		mixed.exposure = float(outside.exposure)
+		mixed.ambient_energy = lerpf(float(outside.ambient_energy), float(outside.ambient_energy) * 0.85, t)
+		mixed.sun_energy = lerpf(float(outside.sun_energy), float(outside.sun_energy) * 0.72, t)
+		mixed.lamp_energy = float(outside.lamp_energy)
+	return mixed
 
 
 ## The minute of the day the world publishes, or UNTIMED for a missing or malformed one.

@@ -68,7 +68,7 @@ func _init(kind: String, row: Dictionary, rig: Node3D, skeleton: Skeleton3D, pos
 		_foot_trees.append(tree)
 		ends.append_array(tree)
 	for femur: String in row.planted:
-		ends.append(skeleton.get_bone_children(skeleton.find_bone(femur))[0])
+		ends.append_array(_descendants(skeleton, skeleton.get_bone_children(skeleton.find_bone(femur))[0]))
 	if not _known.has(kind):
 		_known[kind] = _corners(ends)
 	_ends = _known[kind][0]
@@ -178,11 +178,16 @@ func _shift(bone: int, by: Vector3) -> void:
 	_skeleton.set_bone_pose_position(bone, _skeleton.get_bone_pose_position(bone) + under * by)
 
 
-## Raises the body until nothing it carries is in the ground, then bends each leg whose foot still
-## is so that it stands on it.
-func keep_up() -> void:
+## How deep the lowest non-foot part is in the ground in the current pose [m].
+func rest_sunk() -> float:
+	return _sunk(_rest, _to_skeleton().inverse())
+
+
+## Raises the body until nothing it carries is deeper than `allow` in the ground, then bends each
+## leg whose foot still is so that it stands on it.
+func keep_up(allow := 0.0) -> void:
 	var into := _to_skeleton()
-	var deep := _sunk(_rest, into.inverse())
+	var deep := maxf(_sunk(_rest, into.inverse()) - allow, 0.0)
 	if deep > 0.0:
 		_shift(_carrier if _carrier >= 0 else _skeleton.get_parentless_bones()[0], into * (Vector3.UP * deep))
 	for i in _legs.size():
@@ -197,8 +202,8 @@ func keep_up() -> void:
 
 ## Poses the body with its weight at `course`, but no further back than `room` [m], its feet kept
 ## where they are. What it returns moves the model of a body that has no bone to carry it, in the
-## rig's frame, and shapes a soft one.
-func sway(course: Vector2, room: float) -> Transform3D:
+## rig's frame, and shapes a soft one. The feet of many legs stay by the share `held`, and go along by the rest.
+func sway(course: Vector2, room: float, held := 1.0) -> Transform3D:
 	_gone = Vector3.ZERO
 	if course.length() < LEAST:
 		return Transform3D.IDENTITY
@@ -209,8 +214,9 @@ func sway(course: Vector2, room: float) -> Transform3D:
 	for leg in _legs:
 		feet.append(_skeleton.get_bone_global_pose(leg[2]))
 	var soles: Array[Vector3] = []
-	if _many != null:
+	if _many != null and held > 0.0:
 		soles = _many.feet()
+	var was := _sunk(_rest, into.inverse()) if _carrier >= 0 else 0.0
 	if _carrier >= 0:
 		_shift(_carrier, into * by)
 	var turns := {}
@@ -218,12 +224,16 @@ func sway(course: Vector2, room: float) -> Transform3D:
 		turns[bone] = Quaternion(Vector3.RIGHT, course.x * float(_row.lean[bone]))
 	_pose.rotate_model_space(turns, PackedStringArray())
 	if _carrier >= 0:
-		# A body low to the ground comes down onto it and no further.
-		_shift(_carrier, into * (Vector3.UP * _sunk(_rest, into.inverse())))
+		# A body low to the ground comes down no deeper than the pose it started from.
+		var more := _sunk(_rest, into.inverse()) - was
+		if more > 0.0:
+			_shift(_carrier, into * (Vector3.UP * more))
 	for i in _legs.size():
 		_reach(_legs[i], feet[i], into)
-	if _many != null:
-		_many.place(soles)
+	if _many != null and held > 0.0:
+		_many.place(_kept(soles, held))
+	elif _many != null:
+		_many.keep_up(into * Vector3.UP)
 	var flat := clampf(1.0 - course.y * float(_row.get("squash", 0.0)), SQUASHED.x, SQUASHED.y)
 	return Transform3D(Basis.from_scale(Vector3(1.0 / sqrt(flat), flat, 1.0 / sqrt(flat))), Vector3.ZERO if _carrier >= 0 else by)
 
@@ -231,7 +241,7 @@ func sway(course: Vector2, room: float) -> Transform3D:
 ## Has the body posed so far give way as `struck` (StruckSway.course) has it: a foot on the ground
 ## stays there and one in the air goes along. It stands `off` its place already, in the rig's
 ## frame. What it returns is for the model, as in `sway`.
-func give_way(struck: Dictionary, off: Vector3) -> Transform3D:
+func give_way(struck: Dictionary, off: Vector3, held := 1.0) -> Transform3D:
 	var by := StruckSway.within(off + _gone, struck.shift)
 	if _carrier < 0:
 		_turn_by(struck.turns, 1.0)
@@ -244,7 +254,7 @@ func give_way(struck: Dictionary, off: Vector3) -> Transform3D:
 	for leg in _legs:
 		feet.append(_skeleton.get_bone_global_pose(leg[2]))
 	var knees := LegReach.knees(_skeleton, _legs, up)
-	var soles: Array[Vector3] = _many.feet() if _many != null else ([] as Array[Vector3])
+	var soles: Array[Vector3] = _many.feet() if _many != null and held > 0.0 else ([] as Array[Vector3])
 	_shift(_carrier, into * by)
 	var stood: Dictionary = _pose.snapshot()
 	_turn_by(struck.turns, 1.0)
@@ -260,11 +270,14 @@ func give_way(struck: Dictionary, off: Vector3) -> Transform3D:
 		_shift(_carrier, -up * LegReach.stretch(_skeleton, _legs, feet, up))
 		_shift(_carrier, up * maxf(_sunk(_trunk, into.inverse()) - SLACK, 0.0))
 		LegReach.stand(_pose, _skeleton, _legs, feet, into * _knees, up, knees, KNEE_CLEAR, func(more: Vector3) -> void: _shift(_carrier, more), _ahead_of)
-	if _many != null:
-		var carried: Array[Vector3] = _many.feet()
-		for i in soles.size():
-			# Feet that step by many_legs.gd go where they were going.
-			soles[i] = soles[i] if _many.any_way else carried[i].lerp(soles[i], LegReach.planted(soles[i].y))
+	if _many != null and held > 0.0:
+		# Feet that step by many_legs.gd go where they were going.
+		if _many.any_way:
+			soles = _kept(soles, held)
+		else:
+			var carried: Array[Vector3] = _many.feet()
+			for i in soles.size():
+				soles[i] = carried[i].lerp(soles[i], LegReach.planted(soles[i].y))
 		_many.place(soles)
 		# The hips of a body that tips come down too.
 		deep = _sunk(_rest, into.inverse())
@@ -272,7 +285,19 @@ func give_way(struck: Dictionary, off: Vector3) -> Transform3D:
 			_shift(_carrier, up * deep)
 			_many.place(soles)
 		_many.keep_up(up)
+	elif _many != null:
+		_many.keep_up(up)
 	return Transform3D.IDENTITY
+
+
+## Where feet that stood at `soles` are once the body has moved: there by the share `held`, along with it by the rest.
+func _kept(soles: Array[Vector3], held: float) -> Array[Vector3]:
+	if held >= 1.0:
+		return soles
+	var out: Array[Vector3] = _many.feet()
+	for i in out.size():
+		out[i] = out[i].lerp(soles[i], held)
+	return out
 
 
 func _turn_by(turns: Dictionary, share: float) -> void:
@@ -282,11 +307,18 @@ func _turn_by(turns: Dictionary, share: float) -> void:
 	_pose.rotate_model_space(by, PackedStringArray())
 
 
-## Carries the body so far, in the rig's frame, but nothing of it into the ground; its legs are placed after.
+## Carries the body so far, in the rig's frame, without pushing it deeper into the ground than the
+## pose it started from; its legs are placed after.
 func carry(by: Vector3) -> void:
+	if by.length_squared() == 0.0:
+		return
+	_gone += by
 	var into := _to_skeleton()
+	var was := _sunk(_trunk, into.inverse())
 	_shift(_carrier, into * by)
-	_shift(_carrier, into * (Vector3.UP * _sunk(_trunk, into.inverse())))
+	var more := _sunk(_trunk, into.inverse()) - was
+	if more > 0.0:
+		_shift(_carrier, into * (Vector3.UP * more))
 
 
 ## Has the end of each leg stand so far, in the rig's frame, from where the pose has it. The body comes
@@ -315,12 +347,11 @@ func _step(feet: Array[Transform3D]) -> void:
 	for i in _legs.size():
 		LegReach.swing(_pose, _skeleton, _legs[i], feet[i].origin)
 		_reach(_legs[i], feet[i], into)
-		if _foot_trees[i].size() > 1:
-			var deep := _sunk(_foot_corners(i), into.inverse())
-			if deep > 0.0:
-				var raised := feet[i]
-				raised.origin += up * deep
-				_reach(_legs[i], raised, into)
+		var deep := _sunk(_foot_corners(i), into.inverse())
+		if deep > 0.0:
+			var raised := feet[i]
+			raised.origin += up * deep
+			_reach(_legs[i], raised, into)
 
 
 ## Bends one leg so that its end is as `foot` has it, or as near as it reaches.

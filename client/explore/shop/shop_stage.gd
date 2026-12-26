@@ -31,18 +31,39 @@ func _steps(count: int) -> void:
 		await _step()
 
 
-## Takes what lies at the start, clicks on the shopkeeper as they come into sight and goes with them
-## until the trade begins. "" or what went wrong.
+## Waypoints down the main street from the north gate to the store on the square.
+const STREET: Array[Vector2] = [
+	Vector2(768.5, 742.5),
+	Vector2(768.5, 748.5),
+	Vector2(768.5, 754.5),
+	Vector2(768.5, 760.5),
+	Vector2(765.5, 763.5),
+	Vector2(763.5, 763.5),
+]
+
+
+## Takes what lies at the start, walks down the main street until the shopkeeper comes near enough
+## to know, clicks on them and goes with them until the trade begins. "" or what went wrong.
 func _begin_trade() -> String:
 	var gathered := drive.gather(0, TICK)
 	if gathered != "":
 		return gathered
 	var keeper := 0
-	for i in 1500:
+	var next := 0
+	for i in 2400:
 		await _walk()
 		keeper = _keeper()
 		if keeper != 0 and _pixel(keeper).is_finite():
 			break
+		if drive.view.port.snapshot.player.destination == null:
+			var seen := _distant_resident()
+			if seen != 0 and _pixel(seen).is_finite():
+				drive.click(MOUSE_BUTTON_LEFT, _pixel(seen))
+			elif next < STREET.size():
+				var spot := _ground_pixel(STREET[next])
+				next += 1
+				if spot.is_finite():
+					drive.click(MOUSE_BUTTON_LEFT, spot)
 	if keeper == 0 or not _pixel(keeper).is_finite():
 		return "no shopkeeper on screen"
 	await _click_person(keeper)
@@ -52,6 +73,28 @@ func _begin_trade() -> String:
 		await _walk()
 	await _steps(3)
 	return "" if drive.view.shop.visible else "the walk ended in no trade: %s" % [drive.view.port.issued.slice(-5)]
+
+
+func _distant_resident() -> int:
+	for row: Dictionary in drive.view.port.objects.residents:
+		if row.visible and row.get("calling", "") == "shopkeeper":
+			return row.observed_id
+	return 0
+
+
+func _ground_pixel(tile: Vector2) -> Vector2:
+	var ground: Vector3 = drive.view.pointer.on_ground(Vector3(tile.x, 0.0, tile.y))
+	if drive.view.camera.is_position_behind(ground):
+		return Vector2.INF
+	var centre: Vector2 = drive.view.camera.unproject_position(ground)
+	if root.get_visible_rect().has_point(centre) and drive.view.pointer.at(centre).get("kind", "") == Pointer.GROUND:
+		return centre
+	for ring in range(4, 96, 4):
+		for step in 16:
+			var at := centre + Vector2.from_angle(step * TAU / 16) * ring
+			if root.get_visible_rect().has_point(at) and drive.view.pointer.at(at).get("kind", "") == Pointer.GROUND:
+				return at
+	return Vector2.INF
 
 
 func _click_person(id: int) -> void:

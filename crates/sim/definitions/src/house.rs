@@ -25,6 +25,7 @@ pub type Side = Bounded<4, MOST_CELLS>;
 /// A side of what is parted from the main room.
 pub type Part = Bounded<ROOM_CELLS, 12>;
 pub type Storeys = Bounded<1, 3>;
+pub type Visitors = Bounded<0, 1000>;
 
 /// One for each kind, and no other.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +75,9 @@ impl Kind {
 #[serde(deny_unknown_fields)]
 pub struct House {
     pub kind: Kind,
+    /// How many people who do not live or work there come on a day. The more, the nearer to the
+    /// square of its town it stands.
+    pub visitors_per_day: Visitors,
     /// The uses of `client/exterior/catalog.json` it may look like. One is drawn for each.
     pub exteriors: Vec<Key>,
     /// The main part. One of these is drawn for each.

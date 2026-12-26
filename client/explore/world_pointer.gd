@@ -195,13 +195,32 @@ func _stair_in(cell: Vector2i) -> Dictionary:
 	var port: RefCounted = _view.port
 	for entity: Dictionary in port.snapshot.entities:
 		if entity.kind == "dungeon_entrance" and entity.cell == cell:
-			return {"kind": STAIRS, "way": port.way_in(entity), "point": port.point(entity.position, 0)}
+			var out := {"kind": STAIRS, "way": port.way_in(entity), "point": port.point(entity.position, 0)}
+			if entity.has("walk"):
+				out.walk = entity.walk
+			return out
 	var way: RefCounted = _view.land.way_in(cell)
 	return {} if way == null else _way(way)
 
 
 func _way(way: RefCounted) -> Dictionary:
-	return {"kind": STAIRS, "way": _view.port.way_kind(way.row), "point": way.place.origin}
+	var out := {"kind": STAIRS, "way": _view.port.way_kind(way.row), "point": way.place.origin}
+	if way.row.has("walk"):
+		out.walk = way.row.walk
+	return out
+
+
+## Walk-through destination for a clicked passage with walked steps, or INF for ordinary clicks.
+func walk_target(found: Dictionary) -> Vector3:
+	if found.get("kind") != STAIRS or not (found.get("walk") is Dictionary):
+		return Vector3.INF
+	var w: Dictionary = found.walk
+	var cell := Vector2i(floori(found.point.x), floori(found.point.z))
+	var dir := Vector2(w.towards)
+	var unit: float = _view.port.units_per_tile()
+	var past := clampf(float(w.line) / unit - 0.5 + 0.10, 0.10, 0.16)
+	var pt := Vector2(cell) + Vector2(0.5, 0.5) + dir * past
+	return on_ground(Vector3(pt.x, 0.0, pt.y))
 
 
 ## Follows the ray over the land for `reach`: {} when it meets nothing, otherwise {cell: of what

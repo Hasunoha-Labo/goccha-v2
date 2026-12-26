@@ -109,7 +109,7 @@ fn books(world: &World) -> Books {
     let (mut shops, mut houses) = (Vec::new(), Vec::new());
     for (id, parts) in world.individuals.projection().1 {
         if let Some(by) = parts.stocked_by {
-            pieces.insert(id, (by.keeper, by.since));
+            pieces.insert(id, (by.shop, by.since));
         }
         if parts.shop.is_some() {
             shops.push(id);
@@ -291,25 +291,46 @@ fn it_comes_on_the_first_tick_of_its_hours() {
     }
 }
 
-/// It deals with whoever keeps the shop, so once they lie dead nothing there changes any more.
+/// The caravan delivers to the shop itself (#124), whether a living keeper is on duty, the
+/// keeper has fallen or nobody holds the duty at all.
 #[test]
-fn it_passes_by_a_shop_whose_keeper_fell() {
+fn it_delivers_to_the_shop_even_without_a_living_keeper() {
     let mut visit = Visit::new(&MARKET);
     visit.earn(100);
     visit.buy("薬草軟膏");
     let keeper = visit.world.individuals.residents()[0];
-    for fell in [false, true] {
+    let mut results = Vec::new();
+    for state in ["alive", "fallen", "vacant"] {
         let mut world = visit.world.clone();
-        if fell {
-            world.injure(keeper, u32::MAX, &mut Vec::new());
+        match state {
+            "alive" => {}
+            "fallen" => {
+                world.injure(keeper, u32::MAX, &mut Vec::new());
+            }
+            "vacant" => {
+                world.individuals.relieve_shop(keeper);
+                world.refresh_objects();
+            }
+            _ => unreachable!(),
         }
+        let mut audit = world.audit().unwrap();
         let before = books(&world);
         for hour in 1..=24 {
             world.tick = hour * HOUR - 1;
+            let expected =
+                (hour == 6 || hour == 18).then(|| foretold(&world, &MARKET, hour * HOUR));
             world.advance(TICK_MICROS);
+            audit.check_later(&world).unwrap();
+            if let Some(expected) = expected {
+                assert_eq!(books(&world), expected, "{state} hour {hour}");
+            }
         }
-        assert_eq!(books(&world) == before, fell);
+        let after = books(&world);
+        assert_ne!(after, before, "{state}");
+        results.push(after);
     }
+    assert_eq!(results[1], results[0]);
+    assert_eq!(results[2], results[0]);
 }
 
 /// No visit while the game is paused, for no tick passes. What was there then goes on the first
@@ -903,8 +924,10 @@ fn a_house_with_a_place_or_other_money_is_found_out() {
     let piece = own.with(own.house)[0];
     for (spoil, target, flaw) in [
         (Spoil::Settled, piece, Flaw::Changed),
+        (Spoil::ShopSettled, piece, Flaw::Changed),
         (Spoil::Lost, piece, Flaw::Missing),
         (Spoil::NoCarrier, own.house, Flaw::Changed),
+        (Spoil::NoCarrier, own.shop, Flaw::Changed),
     ] {
         let mut broken = visit.clone();
         broken.world.individuals.spoil(spoil, target, me);

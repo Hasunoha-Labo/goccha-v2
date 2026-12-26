@@ -4,6 +4,8 @@ extends RefCounted
 ## short instead of stretching the leg. Points are in skeleton space. A foot's point is the
 ## middle of its sole, at the height of the sole's lowest corner.
 
+const RigPose := preload("res://actor/rig_pose.gd")
+
 ## v1 took a limb's sole to be its vertices within 1.5 cm of its lowest one at rest [m].
 const SOLE_DEPTH := 0.015
 const PASSES := 5
@@ -24,30 +26,50 @@ var any_way := false
 
 var _skeleton: Skeleton3D
 var _legs: Array[Dictionary] = []
+static var _ends_cache := {}
 
 
 func _init(skeleton: Skeleton3D, femurs: Array) -> void:
 	_skeleton = skeleton
-	for femur_name: String in femurs:
-		var femur := skeleton.find_bone(femur_name)
+	var key := [RigPose.mesh_key(skeleton), femurs]
+	var cached: Array = _ends_cache.get(key, [])
+	if cached.is_empty():
+		for femur_name: String in femurs:
+			var femur := skeleton.find_bone(femur_name)
+			var tibia := skeleton.get_bone_children(femur)[0]
+			var foot := _foot_bone(tibia)
+			var shin_data := _ends(tibia)
+			var foot_data := shin_data if foot == tibia else _ends(foot)
+			cached.append([foot_data[0], shin_data[1], foot_data[1], skeleton.get_bone_name(foot)])
+		_ends_cache[key] = cached
+	for i in femurs.size():
+		var femur := skeleton.find_bone(femurs[i])
 		var tibia := skeleton.get_bone_children(femur)[0]
-		var ends := _ends(tibia)
-		_legs.append({"femur": femur, "tibia": tibia, "corners": ends[0], "shin": ends[1]})
+		var foot := skeleton.find_bone(cached[i][3])
+		_legs.append({"femur": femur, "tibia": tibia, "foot": foot, "corners": cached[i][0], "shin": cached[i][1], "foot_verts": cached[i][2]})
+
+
+## A child of `tibia` that carries skinned vertices of its own (an articulated foot tip), or `tibia` itself.
+func _foot_bone(tibia: int) -> int:
+	for child: int in _skeleton.get_bone_children(tibia):
+		if not _ends(child)[1].is_empty():
+			return child
+	return tibia
 
 
 ## Takes the soles from the pose the skeleton now stands in, for the shins that lie flat at rest, as those of a
 ## body folded up in its shell do: their lowest side at rest is their whole length and not a sole.
 func measure_soles() -> void:
 	for leg in _legs:
-		if _length(leg.corners) < 0.5 * _length(leg.shin):
+		if leg.foot == leg.tibia and _length(leg.corners) < 0.5 * _length(leg.shin):
 			continue
-		var pose := _skeleton.get_bone_global_pose(leg.tibia)
-		var heights := PackedFloat32Array(Array(leg.shin).map(func(at: Vector3) -> float: return (pose * at).y))
+		var pose := _skeleton.get_bone_global_pose(leg.foot)
+		var heights := PackedFloat32Array(Array(leg.foot_verts).map(func(at: Vector3) -> float: return (pose * at).y))
 		var low := Array(heights).min() as float
 		var corners := PackedVector3Array()
 		for i in heights.size():
 			if heights[i] <= low + SOLE_DEPTH:
-				corners.append(leg.shin[i])
+				corners.append(leg.foot_verts[i])
 		leg.corners = corners
 
 
@@ -158,7 +180,7 @@ func _half_width(bone: int, points: PackedVector3Array, side: Vector3) -> float:
 
 
 func _middle(leg: Dictionary) -> Vector3:
-	var pose := _skeleton.get_bone_global_pose(leg.tibia)
+	var pose := _skeleton.get_bone_global_pose(leg.foot)
 	var sum := Vector3.ZERO
 	for corner: Vector3 in leg.corners:
 		sum += pose * corner
@@ -166,7 +188,7 @@ func _middle(leg: Dictionary) -> Vector3:
 
 
 func _foot(leg: Dictionary) -> Vector3:
-	var pose := _skeleton.get_bone_global_pose(leg.tibia)
+	var pose := _skeleton.get_bone_global_pose(leg.foot)
 	var foot := _middle(leg)
 	for corner: Vector3 in leg.corners:
 		foot.y = minf(foot.y, (pose * corner).y)
@@ -174,34 +196,41 @@ func _foot(leg: Dictionary) -> Vector3:
 
 
 ## Raises every foot whose leg is in the ground, `up` the way the ground faces, until none is: a leg
-## that lies over goes in with more than its sole.
+## that lies over goes in with more than its sole. Only dipped legs are moved, without kicking folded
+## legs outward past their current clearance.
 func keep_up(up: Vector3) -> void:
+	var was_any := any_way
+	any_way = false
 	for attempt in PASSES:
-		var targets := feet()
 		var deepest := 0.0
 		for i in _legs.size():
 			var pose := _skeleton.get_bone_global_pose(_legs[i].tibia)
 			var deep := 0.0
 			for at: Vector3 in _legs[i].shin:
 				deep = maxf(deep, -(pose * at).dot(up))
-			targets[i] += up * deep
-			deepest = maxf(deepest, deep)
+			if _legs[i].foot != _legs[i].tibia:
+				var fpose := _skeleton.get_bone_global_pose(_legs[i].foot)
+				for at: Vector3 in _legs[i].foot_verts:
+					deep = maxf(deep, -(fpose * at).dot(up))
+			if deep >= LEAST:
+				deepest = maxf(deepest, deep)
+				_place_one(_legs[i], _foot(_legs[i]) + up * deep, STRETCH)
 		if deepest < LEAST:
-			return
-		place(targets)
+			break
+	any_way = was_any
 
 
 ## Where the foot of a leg that is to stand at `target` can: one the hip has come over is dragged
 ## along the way the leg stands out, as a leg passing under its own hip would turn right round, and
 ## so is one out of reach, which would leave the ground.
-func _within_reach(leg: Dictionary, target: Vector3) -> Vector3:
+func _within_reach(leg: Dictionary, target: Vector3, stretch := STRETCH) -> Vector3:
 	var hip := _skeleton.get_bone_global_pose(leg.femur).origin
 	var knee := _skeleton.get_bone_global_pose(leg.tibia).origin
 	var under := Vector3(hip.x, target.y, hip.z)
 	var way := target - under
 	var out := way if any_way and way.length() > LEAST else _outward(leg)
 	way += out.normalized() * maxf((CLEAR if any_way else minf(CLEAR, out.length())) - way.dot(out.normalized()), 0.0)
-	var length := (hip.distance_to(knee) + knee.distance_to(_middle(leg))) * STRETCH
+	var length := (hip.distance_to(knee) + knee.distance_to(_middle(leg))) * stretch
 	var high := hip.y - target.y
 	if any_way and target.y > 0.0:
 		var asked := Vector2(way.length(), high).length()
@@ -215,15 +244,21 @@ func _within_reach(leg: Dictionary, target: Vector3) -> Vector3:
 
 
 ## Turns every hip and knee so the feet stand at `targets`, one per leg, or as near as they can.
-func place(targets: Array[Vector3]) -> void:
+func place(targets: Array[Vector3], stretch := STRETCH) -> void:
 	for i in _legs.size():
-		var target := _within_reach(_legs[i], targets[i])
-		# Turning the leg tilts the sole and moves its lowest corner, so settle in passes.
-		for attempt in PASSES:
-			var miss := target - _foot(_legs[i])
-			if miss.length() < LEAST:
-				break
-			_bend(_legs[i], _middle(_legs[i]) + miss)
+		_place_one(_legs[i], targets[i], stretch)
+
+
+func _place_one(leg: Dictionary, asked: Vector3, stretch: float) -> void:
+	if asked.distance_to(_foot(leg)) < LEAST:
+		return
+	var target := _within_reach(leg, asked, stretch)
+	# Turning the leg tilts the sole and moves its lowest corner, so settle in passes.
+	for attempt in PASSES:
+		var miss := target - _foot(leg)
+		if miss.length() < LEAST:
+			break
+		_bend(leg, _middle(leg) + miss)
 
 
 func _bend(leg: Dictionary, goal: Vector3) -> void:

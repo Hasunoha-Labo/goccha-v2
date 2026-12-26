@@ -97,7 +97,11 @@ func _play() -> String:
 		if failure == "":
 			failure = await fight.descend()
 		if failure == "":
-			failure = CryptByStart.go(port, [CryptByStart.MEET], drive.frame.bind(fight.seconds))
+			failure = CryptByStart.go(port, CryptByStart.DOWN[0], drive.frame.bind(fight.seconds))
+		if failure == "":
+			fight.take_stairs_down()
+			await fight.step()
+			failure = CryptByStart.go(port, CryptByStart.BATS, drive.frame.bind(fight.seconds))
 	if failure != "":
 		return failure
 	drive.tap(KEY_F5)
@@ -142,7 +146,11 @@ func _play() -> String:
 			return "not at the entrance"
 		view._take_stairs()
 		await _film("downstairs", 20)
-		failure = await _travel(fell_at)
+		failure = CryptByStart.go(port, CryptByStart.DOWN[0], drive.frame.bind(fight.seconds))
+		if failure == "":
+			view._take_stairs()
+			await _film("downstairs", 20)
+			failure = await _travel(fell_at)
 	if failure != "":
 		return failure
 	if fight.find() == "":

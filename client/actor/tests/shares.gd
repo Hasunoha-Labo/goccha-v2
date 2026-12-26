@@ -2,7 +2,7 @@ extends RefCounted
 ## A trial of many bodies in shares, for a script may take only so long: `x_test.gd`, whose `bodies()` are all of them,
 ## and beside it `x_2_test.gd`, `x_3_test.gd` ..., which do nothing but extend it. How many there are says how many shares
 ## there are, so every body is in one of them whatever is added. shares_test.gd holds whom each trial has to have, and
-## tells when they take one more script.
+## tells when they take one more script. A test of any other cases is divided by `mine` in the same way.
 
 ## The most a script takes, where a body on many legs counts as two.
 const MOST := 5
@@ -24,10 +24,15 @@ static func run(tree: SceneTree, trial: Callable) -> void:
 	tree.quit(mini(failures.size(), 1))
 
 
-## The bodies that `script` tries of `all`.
+## What `script` tries of `all`, in the same order: with two scripts every other one, so a long one goes beside a short one.
 static func mine(script: Script, all: Array) -> Array:
-	var beside := scripts(script.resource_path)
-	var own := beside.find(script.resource_path)
+	return share(script.resource_path, all)
+
+
+static func share(path: String, all: Array) -> Array:
+	var beside := scripts(path)
+	var own := beside.find(path)
+	assert(own < all.size(), "nothing is left for %s: remove it" % path)
 	return range(own, all.size(), beside.size()).map(func(i: int) -> Variant: return all[i])
 
 

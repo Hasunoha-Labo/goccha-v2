@@ -67,7 +67,13 @@ pub(super) fn rescue(
             let kind = kinds.find(|enemy| enemy.id.as_str() == &**id);
             ("blow", kind.map_or("", |enemy| enemy.name.as_str()))
         }
-        Some(FallCause::Blow(CombatantKind::Player | CombatantKind::Person(_))) => ("blow", ""),
+        Some(FallCause::Blow(CombatantKind::Animal(id))) => {
+            let mut kinds = content.into_iter().flat_map(Rules::animals);
+            let kind = kinds.find(|animal| animal.id.as_str() == &**id);
+            ("blow", kind.map_or("", |animal| animal.name.as_str()))
+        }
+        Some(FallCause::Blow(CombatantKind::Player | CombatantKind::Person(_)))
+        | Some(FallCause::UnseenBlow) => ("blow", ""),
         Some(FallCause::Hunger) => ("hunger", ""),
         None => ("", ""),
     };
@@ -289,13 +295,17 @@ pub(super) fn snapshot(objects: &Objects, bag: &VarDictionary) -> VarDictionary 
     for actor in &objects.combatants {
         let kind = match &actor.kind {
             CombatantKind::Player => "player",
-            CombatantKind::Person(id) | CombatantKind::Creature(id) => id,
+            CombatantKind::Person(id) | CombatantKind::Creature(id) | CombatantKind::Animal(id) => {
+                id
+            }
         };
         let mut row = vdict! {
             "observed_id" => i64::from(actor.observed_id),
             "kind" => kind,
             "position" => pos(actor.position),
+            "velocity" => velocity(actor.velocity),
             "heading" => heading(actor.facing),
+            "act" => actor.act.code(),
             "phase" => phase_name(actor.phase),
             "phase_start_tick" => actor.phase_start_tick as i64,
             "phase_end_tick" => actor.phase_end_tick as i64,
@@ -316,6 +326,7 @@ pub(super) fn snapshot(objects: &Objects, bag: &VarDictionary) -> VarDictionary 
                 "far" => i64::from(tell.far),
                 "far_half" => i64::from(tell.far_half),
                 "reach" => i64::from(tell.reach),
+                "rush_ticks" => i64::try_from(tell.rush_ticks).unwrap_or(i64::MAX),
             };
             row.set("tell", &ground);
         }

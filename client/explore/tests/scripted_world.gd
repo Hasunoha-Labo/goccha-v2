@@ -34,8 +34,33 @@ var _moving_ticks := 0
 var _position := Vector2.ZERO
 var _velocity := Vector2.ZERO
 var _facing := 0.0
+## The houses told of, by the corner of their rows.
+var standing := {}
+## From how far a house is in sight [m].
+var house_sight := SIGHT
 ## Within what everything is noticed [m].
 var near := 1000.0
+## Each as it was told of last, and the revision that came with.
+var _told := {}
+var _told_at := {}
+
+
+## Every house of a kind in houses.json (written by crates/sim/tests/houses.rs), in its order.
+static func houses(kind: String) -> Array:
+	var all: Array = JSON.parse_string(FileAccess.get_file_as_string("res://explore/tests/houses.json"))
+	return all.filter(func(house: Dictionary) -> bool: return house.kind == kind)
+
+
+## Builds a house with its north-west corner at `at`, told of as a world with towns tells of it. The
+## stand-in walks through it.
+func build(house: Dictionary, at: Vector2i) -> void:
+	standing[at] = {"at": at, "height": 1, "storeys": house.storeys, "look": house.look, "fires": house.fires}
+	look()
+
+
+func buildings(since_revision: int) -> Array:
+	return standing.keys().filter(func(at: Vector2i) -> bool: return _told_at[at] > since_revision).map(
+			func(at: Vector2i) -> Dictionary: return _told[at])
 
 
 static func meadow(size: Vector2i) -> Dictionary:
@@ -278,10 +303,20 @@ func look() -> void:
 		if _known.get(cell) != entry:
 			_known[cell] = entry
 			changed.append(cell)
-	if not changed.is_empty():
-		_revision += 1
-		for cell in changed:
-			_changed_at[cell] = _revision
+	var next := _revision + 1
+	for cell in changed:
+		_changed_at[cell] = next
+	var anew := not changed.is_empty()
+	for at: Vector2i in standing:
+		var row: Dictionary = standing[at].duplicate()
+		var rows: Array = row.storeys[0].rows
+		var from := Vector2(at)
+		row.visible = _position.distance_to(_position.clamp(from, from + Vector2(rows[0].length(), rows.size()))) < house_sight
+		if _told.get(at) != row:
+			_told[at] = row
+			_told_at[at] = next
+			anew = true
+	_revision += int(anew)
 
 
 func _answer() -> String:

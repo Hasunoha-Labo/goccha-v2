@@ -151,15 +151,32 @@ fn merge(
     for e in &o.entities {
         assert_eq!(e.cell, e.position.cell());
         // A role is told by a close look, or by what stands there and is like nothing else, and
-        // stays as told whatever comes after.
+        // stays as told whatever comes after. The front of a building is a cell beside its door.
         let looks = matches!(e.detail, Some(SiteRole::Camp | SiteRole::Cairn));
-        if e.visible && (looks || in_detail(land, eye, e.cell, detail2)) {
+        let door = matches!(e.detail, Some(SiteRole::Building { .. }));
+        let near = [e.cell].into_iter().chain(neighbours(e.cell));
+        let mut near = near.take(if door { 5 } else { 1 });
+        if e.visible && (looks || near.any(|c| in_detail(land, eye, c, detail2))) {
             roles.extend(e.detail.map(|role| (e.id, role)));
         }
         assert_eq!(e.detail, roles.get(&e.id).copied(), "leaked or lost {e:?}");
         match e.kind {
             EntityKind::Site => {
-                assert_eq!(e.visible, land[&e.cell].visible);
+                // One wall tells that a building stands there, and not what for. Its rows are 16 at most.
+                match e.detail {
+                    Some(SiteRole::Building { .. }) | None => {
+                        let own = land.get(&e.cell).is_some_and(|l| l.visible == e.visible);
+                        assert!(
+                            own || land.values().any(|l| {
+                                let wall = l.tile.feature == Some(Feature::House);
+                                let near = e.cell.distance_squared(l.cell) <= 2 * 16_i64.pow(2);
+                                wall && near && (l.visible || !e.visible)
+                            }),
+                            "site without visible cell or wall {e:?}"
+                        );
+                    }
+                    Some(_) => assert_eq!(e.visible, land[&e.cell].visible),
+                }
             }
             EntityKind::Landmark => {
                 let l = land.get(&e.cell).expect("landmark on unperceived land");

@@ -9,7 +9,9 @@ const SackView := preload("res://explore/sack_view.gd")
 const CartView := preload("res://explore/cart_view.gd")
 const SiteMarker := preload("res://explore/site_marker.gd")
 const Creature := preload("res://actor/creature_figure.gd")
+const Wildlife := preload("res://wildlife/wildlife.gd")
 const RigPose := preload("res://actor/rig_pose.gd")
+const Exterior := preload("res://exterior/exterior.gd")
 const CONTENT := "../content/%s/%s.json"
 ## The most a side may differ from the drawn one, as a share of it: a metre in twenty.
 const TOLERANCE := 0.05
@@ -23,7 +25,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	await Cases.run(self, [_what_stands_on_the_land, _what_stands_about, _who_goes_about, _nothing_is_left_out],
+	await Cases.run(self, [_what_stands_on_the_land, _the_houses_of_the_towns, _what_stands_about, _who_goes_about, _nothing_is_left_out],
 			func() -> void: pass, func(count: int) -> String: return "noticed sizes: %d cases, %d sizes" % [count, _checked.size()])
 
 
@@ -63,6 +65,44 @@ func _what_stands_on_the_land() -> String:
 	return ""
 
 
+## The houses of the towns as drawn from outside, held against the rules' building size formula.
+func _the_houses_of_the_towns() -> String:
+	var rows: Array = JSON.parse_string(FileAccess.get_file_as_string("res://explore/tests/houses.json"))
+	for i in rows.size():
+		var house: Dictionary = rows[i]
+		var outside := Exterior.outside(house)
+		var box := AABB()
+		for body: MeshInstance3D in outside.bodies:
+			var part := body.get_aabb()
+			box = part if box.size == Vector3.ZERO else box.merge(part)
+		outside.free()
+		box = box.intersection(AABB(Vector3(-50.0, 0.0, -50.0), Vector3.ONE * 100.0))
+		var ground: Array = house.storeys[0].rows
+		var wide: int = (ground[0] as String).length()
+		var deep: int = ground.size()
+		var out := _door_out(ground)
+		var has_porch: bool = house.look.get("porch") != null
+		var told := GocchaExplore.noticed_building(wide, deep, house.storeys.size(), out, has_porch)
+		var wrong := _agree("building_%d_%s" % [i, house.kind], told, box)
+		if wrong != "":
+			return wrong
+	return ""
+
+
+static func _door_out(ground: Array) -> Vector2i:
+	var deep := ground.size()
+	var wide := (ground[0] as String).length()
+	for y in deep:
+		var x := (ground[y] as String).find("d")
+		if x < 0:
+			continue
+		for side: Vector2i in [Vector2i.UP, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.DOWN]:
+			var next := Vector2i(x, y) + side
+			if next.x < 0 or next.y < 0 or next.x >= wide or next.y >= deep or ground[next.y][next.x] == "_":
+				return side
+	return Vector2i.ZERO
+
+
 func _what_stands_about() -> String:
 	for role: String in SiteMarker.ROLES:
 		var marker := SiteMarker.new({"id": 1, "site_role": role, "cell": Vector2i.ZERO}, Vector3.ZERO)
@@ -98,6 +138,16 @@ func _who_goes_about() -> String:
 		root.add_child(creature)
 		var box := _bounds(creature)
 		creature.free()
+		var wrong := _agree(row.id, row.body.longest_units, box)
+		if wrong != "":
+			return wrong
+	for row in _bodies("animals"):
+		var animal := Wildlife.body(row.id)
+		if animal == null:
+			return "no wildlife body for %s" % row.id
+		root.add_child(animal)
+		var box := _bounds(animal)
+		animal.free()
 		var wrong := _agree(row.id, row.body.longest_units, box)
 		if wrong != "":
 			return wrong

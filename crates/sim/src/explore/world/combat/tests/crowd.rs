@@ -161,7 +161,7 @@ pub(super) fn apart(a: Pos, b: Pos) -> i32 {
 /// no difference.
 #[test]
 fn two_meet_in_a_door_and_both_get_through() {
-    let laws = Laws::new(RULES, &CONTENT).unwrap();
+    let laws = Laws::new(RULES, &OWN).unwrap();
     for wide in [1, 2, 3, 9] {
         let row = if wide == 1 { 5 } else { 6 };
         let (west, east) = (Cell::new(2, row).center(), Cell::new(12, row).center());
@@ -200,7 +200,7 @@ fn two_meet_in_a_door_and_both_get_through() {
 /// very place. Nobody is moved by it.
 #[test]
 fn an_order_leads_past_whoever_stands_there() {
-    let laws = Laws::new(RULES, &CONTENT).unwrap();
+    let laws = Laws::new(RULES, &OWN).unwrap();
     for (wide, x) in [(1, 7), (9, 7), (9, 12)] {
         for (weighs, reached) in [(false, 266), (true, 300)] {
             let mut w = door(wide);
@@ -248,7 +248,7 @@ fn an_order_leads_past_whoever_stands_there() {
 /// and one in a blow, whoever comes through and wherever they stand.
 #[test]
 fn nobody_is_moved_by_who_goes_past() {
-    let laws = Laws::new(RULES, &CONTENT).unwrap();
+    let laws = Laws::new(RULES, &OWN).unwrap();
     let at = Cell::new(7, 5).center();
     for wide in [1, 9] {
         for state in ["traveller", "fallen", "hurt", "striking"] {
@@ -301,7 +301,7 @@ fn nobody_is_moved_by_who_goes_past() {
 /// the way they came. Once it is over both go on.
 #[test]
 fn a_change_of_mind_in_a_door_shuts_nobody_in() {
-    let laws = Laws::new(RULES, &CONTENT).unwrap();
+    let laws = Laws::new(RULES, &OWN).unwrap();
     let (west, east) = (Cell::new(2, 5).center(), Cell::new(12, 5).center());
     let here = Cell::new(7, 5).center();
     let mut w = door(1);
@@ -364,7 +364,7 @@ fn a_change_of_mind_in_a_door_shuts_nobody_in() {
 /// Five that come for the traveller from one side of open ground all find a place of their own.
 #[test]
 fn a_den_spreads_round_whom_it_wants() {
-    let laws = Laws::new(RULES, &CONTENT).unwrap();
+    let laws = Laws::new(RULES, &OWN).unwrap();
     let mut w = door(9);
     let me = w.control.0;
     let at = Cell::new(4, 5).center();
@@ -407,7 +407,7 @@ fn a_day_goes_on_with_the_traveller_in_ones_place() {
         ("/schedule/dwell_seconds", 5),
         ("/schedule/day_seconds", 90),
     ];
-    let content = edited(&CONTENT, Kind::Shopkeeper, None, day);
+    let content = edited(&OWN, Kind::Shopkeeper, None, day);
     let region = RegionInput::from_seed(7, SurfaceTuning::for_radius(64));
     let dungeons = Dungeons::built_in();
     let w = World::expedition(7, &region, &content, APPRAISAL, RULES, VITALS, dungeons).unwrap();
@@ -448,7 +448,7 @@ fn a_day_goes_on_with_the_traveller_in_ones_place() {
 /// them standing in the passage. What holds them apart is whom they are after, not their nature.
 #[test]
 fn hunters_after_nobody_pass_each_other() {
-    let laws = Laws::new(RULES, &CONTENT).unwrap();
+    let laws = Laws::new(RULES, &OWN).unwrap();
     for stands in [None, Some(6), Some(7), Some(9)] {
         let mut w = passage();
         let hunt = laws.hunt("cave_bat").unwrap();
@@ -473,7 +473,7 @@ fn hunters_after_nobody_pass_each_other() {
 /// past each other like anybody and both get there.
 #[test]
 fn hunters_after_different_ones_pass_each_other() {
-    let laws = Laws::new(RULES, &CONTENT).unwrap();
+    let laws = Laws::new(RULES, &OWN).unwrap();
     let mut w = passage();
     let (west, east) = (row(4), row(10));
     let wanted = [east, west].map(|at| walker(&mut w, &laws, at, at));
@@ -505,7 +505,7 @@ fn hunters_after_different_ones_pass_each_other() {
 /// them and the rest wait, and the next comes as soon as that one falls or is gone.
 #[test]
 fn whoever_waits_takes_the_place_that_falls_free() {
-    let laws = Laws::new(RULES, &CONTENT).unwrap();
+    let laws = Laws::new(RULES, &OWN).unwrap();
     for falls in [true, false] {
         let mut w = passage();
         let me = traveller_at(&mut w, &laws, row(8));
@@ -558,7 +558,7 @@ fn whoever_waits_takes_the_place_that_falls_free() {
 /// In a passage one tile wide one can be at the traveller from each side, however many come.
 #[test]
 fn a_passage_lets_one_at_the_traveller_from_each_side() {
-    let laws = Laws::new(RULES, &CONTENT).unwrap();
+    let laws = Laws::new(RULES, &OWN).unwrap();
     for (from, most) in [([2, 3, 4, 5, 6], 1), ([3, 4, 5, 10, 11], 2)] {
         let mut w = passage();
         let me = traveller_at(&mut w, &laws, row(8));
@@ -587,12 +587,12 @@ fn a_passage_lets_one_at_the_traveller_from_each_side() {
 /// more waits for nothing.
 #[test]
 fn everybody_has_their_turn_at_a_narrow_place() {
-    let laws = Laws::new(RULES, &CONTENT).unwrap();
+    let laws = Laws::new(RULES, &OWN).unwrap();
     let at = row(5);
     let (mut slowest, mut turns, mut lost) = (0, 0, 0);
     let (mut deepest, mut crowded, mut pairs) = (0, 0, 0);
     let (mut furnished, mut barred, mut longest) = (0, 0, 0);
-    let blocks = CONTENT.things().records.iter().find(|thing| thing.blocks);
+    let blocks = OWN.things().records.iter().find(|thing| thing.blocks);
     let shelf = Arc::new(blocks.unwrap().into());
     for case in 0..400u64 {
         let mut w = passage();
@@ -716,7 +716,7 @@ fn whoever_goes_round_another_looks_at_whom_it_is_after() {
             _ => passage(),
         };
         w.tuning.ramp_milliseconds = SurfaceTuning::STANDARD.ramp_milliseconds;
-        let me = traveller_at(&mut w, &Laws::new(RULES, &CONTENT).unwrap(), row(8));
+        let me = traveller_at(&mut w, &Laws::new(RULES, &OWN).unwrap(), row(8));
         let mut foes = Vec::new();
         for _ in 0..2 + case % 5 {
             let (law, hunt) = loop {

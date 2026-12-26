@@ -4,6 +4,8 @@ extends Node3D
 ## Never consult remembered items, infer contact from range, or replay a sound on seek.
 const Bodies := preload("res://actor/creature_bodies.gd")
 const Creature := preload("res://actor/creature_figure.gd")
+const Wildlife := preload("res://wildlife/wildlife.gd")
+const AnimalFigure := preload("res://wildlife/animal_figure.gd")
 const Effects := preload("res://explore/combat_effects.gd")
 const CombatAudio := preload("res://actor/combat_audio.gd")
 const Blow := preload("res://actor/fall_blow.gd")
@@ -11,6 +13,10 @@ const Fall := preload("res://actor/fall_body.gd")
 const FallGround := preload("res://actor/fall_ground.gd")
 const FallRun := preload("res://actor/fall_run.gd")
 const StruckSway := preload("res://actor/struck_sway.gd")
+const StruckPieces := preload("res://explore/struck_pieces.gd")
+const ItemLook := preload("res://explore/item_look.gd")
+const MaterialLooks := preload("res://explore/material_looks.gd")
+const WorldPort := preload("res://explore/world_port.gd")
 const FALL_SECONDS := 0.65
 const PHASES: Array[String] = ["idle", "move", "windup", "strike", "recover", "hurt", "fallen"]
 const CUES: Array[String] = ["windup", "swing", "hit", "miss", "block", "hurt", "fall"]
@@ -38,7 +44,7 @@ var land: Node3D
 ## The cells that chests the character knows of fill: nobody walks there and no body falls there.
 var _chests: Dictionary[Vector2i, bool] = {}
 
-var creatures: Dictionary[int, Creature] = {}
+var creatures: Dictionary[int, Node3D] = {}
 var effects := Effects.new()
 var _visible := {}
 var _inbox: Array[Dictionary] = []
@@ -65,11 +71,16 @@ var _reset := false
 var _warned := false
 var _terrain: Node3D
 var _player: Node3D
+## What a blow knocks off each material and substance (WorldPort.sheds).
+var _sheds := {}
+## The colours of what comes off each creature's own body, kept from when it was made.
+var _shades: Dictionary[int, Array] = {}
 
 
 func _init() -> void:
 	effects.name = "Effects"
 	add_child(effects)
+	effects.pieces.ground = func(point: Vector3) -> Vector3: return _stand(point, point)
 
 
 ## Floors replace terrain, loading replaces the port. An observer change
@@ -90,6 +101,9 @@ func begin(port: RefCounted, terrain: Node3D, sounds: Node) -> bool:
 		sounds.retain_combat_sources({})
 		_context = context
 		_warned = false
+		# Not at the first blow, which must not wait for a file.
+		if _sheds.is_empty():
+			_sheds = WorldPort.sheds()
 	_previous = _tick
 	_tick = state.tick
 	_near = port.near_metres()
@@ -117,6 +131,7 @@ func _clear_absent(current: Dictionary) -> void:
 		if creatures.has(id):
 			creatures[id].free()
 			creatures.erase(id)
+			_shades.erase(id)
 		effects.forget(id)
 		# The blow is kept: a body felled by it lies where it drove it when seen again.
 		_holds.erase(id)
@@ -141,13 +156,21 @@ static func problem(row: Variant) -> String:
 	var kind: Variant = row.get("kind")
 	if typeof(id) != TYPE_INT or id < 0:
 		return "invalid observed_id"
-	if typeof(kind) != TYPE_STRING or not (kind == "player" or Bodies.has(kind)) or (id == 0) != (kind == "player"):
+	if typeof(kind) != TYPE_STRING or not (kind == "player" or Bodies.has(kind) or not Wildlife.kind(kind).is_empty()) or (id == 0) != (kind == "player"):
 		return "invalid kind for observed_id"
 	if typeof(row.get("position")) != TYPE_VECTOR2I:
 		return "invalid position"
+	if row.has("velocity"):
+		var vel: Variant = row.get("velocity")
+		if typeof(vel) != TYPE_VECTOR2 or not vel.is_finite():
+			return "invalid velocity"
 	var heading: Variant = row.get("heading")
 	if not typeof(heading) in [TYPE_FLOAT, TYPE_INT] or not is_finite(heading):
 		return "invalid heading"
+	if row.has("act"):
+		var act: Variant = row.get("act")
+		if typeof(act) != TYPE_STRING or not act in ["", "feeding", "looking"]:
+			return "invalid act"
 	if typeof(row.get("phase")) != TYPE_STRING or not row.phase in PHASES:
 		return "invalid phase"
 	var start: Variant = row.get("phase_start_tick")
@@ -157,9 +180,11 @@ static func problem(row: Variant) -> String:
 	if typeof(row.get("weapon")) != TYPE_STRING or typeof(row.get("armor")) != TYPE_STRING:
 		return "invalid appearance"
 	if row.has("tell"):
-		for length: String in ["reach", "far_half"]:
+		for length: String in ["reach", "far_half", "rush_ticks"]:
 			if not row.tell is Dictionary or typeof(row.tell.get(length)) != TYPE_INT:
 				return "invalid tell"
+		if row.tell.rush_ticks < 0:
+			return "invalid tell"
 	return ""
 
 
@@ -212,9 +237,10 @@ func refresh(port: RefCounted, terrain: Node3D, player: Node3D, sounds: Node, cl
 			creatures[id].free()
 			creatures.erase(id)
 		if not creatures.has(id):
-			var made := Creature.new(row.kind, id)
+			var made: Node3D = Creature.new(row.kind, id) if Bodies.has(row.kind) else AnimalFigure.new(row.kind, id)
 			add_child(made)
 			creatures[id] = made
+			_shades[id] = StruckPieces.shades_of(made)
 		var creature := creatures[id]
 		_points[id] = point
 		var progress := _progress(id, row, clock)
@@ -226,6 +252,8 @@ func refresh(port: RefCounted, terrain: Node3D, player: Node3D, sounds: Node, cl
 				fall = _fall_of(id, row, port)
 			hurt = hurt.merged({"fall": fall})
 		creature.struck = _struck_of(id, row)
+		if creature.has_method("observe_tick"):
+			creature.observe_tick(_tick, point, row.heading, clock)
 		creature.present(point, row, progress, _span(id, row) / _tps, clock / _tps, hurt, target, player.position, facing)
 		current[id] = row
 	_clear_absent(current)
@@ -378,7 +406,8 @@ func receive(event: Dictionary, port: RefCounted, _sounds: Node) -> void:
 	var tick: Variant = event.get("tick")
 	if typeof(id) != TYPE_INT or typeof(tick) != TYPE_INT or not event.get("cue") in CUES \
 			or (event.cue == "swing" and not event.get("weapon") is String) \
-			or (event.cue == "block" and not event.get("through") in range(101)):
+			or (event.cue == "block" and not event.get("through") in range(101)) \
+			or not (event.get("outside", "") is String and event.get("worn", "") is String):
 		_refuse("invalid combat event")
 		return
 	if _reset or port.paused or not _visible.has(id) or tick > _tick or tick <= _previous:
@@ -397,27 +426,33 @@ func resolve(port: RefCounted, sounds: Node) -> void:
 	var weapons := {}
 	# How much of each blow came through to the body, of those it did not feel whole.
 	var shares := {}
+	# What each blow met and came through to, by the cue that tells of it.
+	var outsides := {}
 	for event in _inbox:
 		var cues: Dictionary = ticks.get_or_add(event.tick, {})
 		(cues.get_or_add(event.observed_id, []) as Array).append(event.cue)
 		var swung: Dictionary = weapons.get_or_add(event.tick, {})
 		if event.cue == "swing":
-			swung[event.observed_id] = event.weapon
+			var by_hero: bool = event.observed_id == 0 and _player.has_method("dealt_with")
+			swung[event.observed_id] = _player.dealt_with(event.weapon) if by_hero else event.weapon
 		var through: Dictionary = shares.get_or_add(event.tick, {})
 		if event.cue == "block":
 			through[event.observed_id] = event.through / 100.0
+		if event.has("outside"):
+			var met: Dictionary = outsides.get_or_add(event.tick, {}).get_or_add(event.observed_id, {})
+			met[event.cue] = event
 	var events := _inbox.duplicate()
 	_inbox.clear()
 	var held := false
 	var order := ticks.keys()
 	order.sort()
 	for tick: int in order:
-		held = _exchange(tick, ticks[tick], weapons[tick], shares[tick], events, sounds) or held
+		held = _exchange(tick, ticks[tick], weapons[tick], shares[tick], outsides.get(tick, {}), events, sounds) or held
 	if held:
 		refresh(port, _terrain, _player, sounds, _clock)
 
 
-func _exchange(tick: int, cues: Dictionary, weapons: Dictionary, shares: Dictionary, events: Array[Dictionary], sounds: Node) -> bool:
+func _exchange(tick: int, cues: Dictionary, weapons: Dictionary, shares: Dictionary, outsides: Dictionary, events: Array[Dictionary], sounds: Node) -> bool:
 	var landed: Array[int] = []
 	for id: int in cues:
 		var row: Dictionary = _visible[id]
@@ -428,10 +463,12 @@ func _exchange(tick: int, cues: Dictionary, weapons: Dictionary, shares: Diction
 		if "swing" in own:
 			if not "miss" in own:
 				landed.append(id)
-			_sound(sounds, id, Bodies.row(row.kind).swing if creature else CombatAudio.swing(weapons[id], false))
+			var swing_cue: String = Bodies.row(row.kind).swing if creature and Bodies.has(row.kind) else CombatAudio.swing(weapons[id], false)
+			_sound(sounds, id, swing_cue)
 		if "miss" in own:
 			_sound(sounds, id, "miss")
 	var held := false
+	var bursts: Array[Dictionary] = []
 	for id: int in cues:
 		var own: Array = cues[id]
 		var hurt := "hurt" in own
@@ -447,8 +484,10 @@ func _exchange(tick: int, cues: Dictionary, weapons: Dictionary, shares: Diction
 		toward.y = 0
 		var flat := toward.normalized() if toward.length_squared() > 0.0001 else Vector3.BACK
 		var body: Node3D = _player if id == 0 else creatures.get(id)
-		var chest: float = HERO_CHEST if id == 0 else creatures[id].chest
-		effects.impact(killed, share, at + Vector3.UP * chest - flat * 0.2, flat, tick, id, body)
+		effects.impact(killed, share, tick, id, body)
+		if outsides.has(id):
+			var blow := _blow_of(striker, id, weapons.get(striker, "")) if striker >= 0 else Blow.unseen(row.heading, _girth(id), _chest(id))
+			bursts.append_array(_bursts(id, blow, share, killed, outsides[id]))
 		var hold := (HOLDS.kill if killed else HOLDS.hurt * share) * _tps
 		held = held or hold > 0
 		if hurt and id != 0:
@@ -473,7 +512,53 @@ func _exchange(tick: int, cues: Dictionary, weapons: Dictionary, shares: Diction
 				continue
 			var landing: float = _fall_ticks * 0.55 if id == 0 else creatures[id].landing_seconds * _tps
 			effects.land(at, _breadth(id), tick + landing)
+	effects.pieces.throw(bursts, tick)
+	effects.pieces.show_at(_clock, _tps)
 	return held
+
+
+## What `blow` knocks off `id`: of what it met, and of the body that it came through to. Metal throws
+## sparks for the part it turned, and all else gives off more, the more came through. So a stopped
+## blow, one through in part and a whole one differ on every body.
+func _bursts(id: int, blow: Blow, share: float, killed: bool, met: Dictionary) -> Array[Dictionary]:
+	var bursts: Array[Dictionary] = []
+	var at := _points[id] + blow.at as Vector3
+	if id == 0 and _player.has_method("skeleton"):
+		# A blow is measured on a body as wide as its middle all the way up; the hero's head is wider.
+		var bones: Skeleton3D = _player.skeleton()
+		at.y = minf(at.y, (bones.global_transform * bones.get_bone_global_pose(bones.find_bone("chest"))).origin.y)
+	var worn: bool = met.get("block", {}).has("worn")
+	for cue: String in ["block", "hurt"]:
+		# A body that softens a blow by itself is met once, not twice.
+		if not met.has(cue) or (cue == "block" and not worn and met.has("hurt")):
+			continue
+		var of: String = met[cue].outside
+		var shades: Array = _shades.get(id, [Color.GRAY])
+		if cue == "block" and worn:
+			# A piece whose material nobody told is what its picture shows.
+			if of == "":
+				of = ItemLook.BASE.get(met[cue].worn, "")
+			var look := MaterialLooks.of(of)
+			if look != null:
+				shades = [look.shadow, look.base, look.light]
+		var kind: String = _sheds.get(of, "")
+		var part := 1.0 - share if kind == "sparks" else share
+		var count: int = effects.pieces.count(kind, blow.force, part, killed)
+		# A coat of the same as the body adds nothing to what the body tells.
+		if count > 0 and not bursts.is_empty() and bursts[0].kind == kind:
+			bursts.clear()
+		if count > 0:
+			bursts.append({"kind": kind, "count": count, "at": at, "along": blow.motion, "out": -blow.toward,
+				"force": blow.force, "shades": StruckPieces.shades(kind, shades), "floor": _points[id].y})
+	return bursts
+
+
+func _girth(id: int) -> float:
+	return HERO_GIRTH if id == 0 else creatures[id].girth
+
+
+func _chest(id: int) -> float:
+	return HERO_CHEST if id == 0 else creatures[id].chest
 
 
 ## Full from anywhere near the player, and from there on the fainter the further off.

@@ -1,9 +1,14 @@
 extends RefCounted
-## v1's combat cues (97d5acbc src/view/sound_engine.gd attack_swing_sounds and
-## _attack_impact_cues), with each cue's level and pitch jitter from v1's
-## assets/manifest/audio_manifest.json. Only the CC0 variants are staged; see
-## assets/v1/audio/LICENSES.md. No item identity, target or damage enters a pick.
+## Combat cues (level and pitch jitter from v1's audio_manifest.json; CC0 variants staged in
+## assets/v1/audio/LICENSES.md). Swing and impact sounds follow strictly from the striking part
+## (weapon_parts.gd) and how hard the weapon is to swing (weapon_heft.gd), never from a weapon or
+## species table.
+
+const Heft := preload("res://actor/weapon_heft.gd")
+const Parts := preload("res://actor/weapon_parts.gd")
 const DIR := "res://assets/v1/audio/combat/"
+## The heft of the least that takes both hands: from there on a swing sounds heavy.
+const HEAVY_HEFT := 0.5
 ## Cue: [volume_db, pitch_jitter, variant numbers].
 const CUES := {
 	"slash": [-9.0, 0.06, [1, 2, 3, 4, 5]],
@@ -18,11 +23,6 @@ const CUES := {
 	"kill": [-6.0, 0.02, [1, 2]],
 	"monster_growl": [-6.5, 0.05, [3, 4]],
 }
-## v1 swung with the weapon's style; the bare-handed jab is light.
-const SWINGS := {"sword": "slash", "spear": "thrust"}
-## v1 struck with a blade's hit, a point's pierce, otherwise a plain hit.
-## v1's own blade hit (hit_slash) is an Original recipe without staged rights.
-const HITS := {"spear": "hit_pierce"}
 
 
 static func paths(cue: String) -> Array[String]:
@@ -32,9 +32,34 @@ static func paths(cue: String) -> Array[String]:
 	return out
 
 
-static func swing(weapon: String, beetle: bool) -> String:
-	return "swing_heavy" if beetle else SWINGS.get(weapon, "swing_light")
+## Swing sound from striking parts and swing heft [0, 1].
+static func swing_for(parts: Array[Parts.Part], heft_value: float) -> String:
+	if not parts.is_empty() and parts[0].kind == "point" and parts[0].is_ahead():
+		return "thrust"
+	if heft_value >= HEAVY_HEFT:
+		return "swing_heavy"
+	if not parts.is_empty() and parts[0].kind == "edge":
+		return "slash"
+	return "swing_light"
+
+
+## Impact sound from striking parts (v1's blade hit is not staged; pointed thrusts pierce).
+static func hit_for(parts: Array[Parts.Part]) -> String:
+	if not parts.is_empty() and parts[0].kind == "point" and parts[0].is_ahead():
+		return "hit_pierce"
+	return "hit"
+
+
+static func swing(weapon: String, heavy := false, material := "") -> String:
+	if heavy:
+		return "swing_heavy"
+	if weapon == "" or not Parts.has(weapon):
+		return "swing_light"
+	var heft_val: float = Heft.of_key(weapon, material).heft()
+	return swing_for(Parts.raw_parts(weapon), heft_val)
 
 
 static func hit(weapon: String) -> String:
-	return HITS.get(weapon, "hit")
+	if weapon == "" or not Parts.has(weapon):
+		return "hit"
+	return hit_for(Parts.raw_parts(weapon))

@@ -13,6 +13,7 @@ impl Individuals {
         &mut self,
         rules: AppraisalRules,
     ) -> Result<(), AppraisalRefusal> {
+        self.changes.alter();
         let rules = Arc::new(rules);
         for &handle in self.by_id.values() {
             if !self.storage.satisfies::<&Knowledge>(handle) {
@@ -74,6 +75,8 @@ impl Individuals {
         &mut self,
         observer: PersistentId,
     ) -> Result<&mut Appraiser, AppraisalRefusal> {
+        // Whether somebody knows a piece shows in what they call it.
+        self.changes.alter();
         self.storage
             .query_one_mut::<&mut Appraiser>(*self.by_id.get(&observer).ok_or(Unavailable)?)
             .map_err(|_| Unavailable)
@@ -171,6 +174,7 @@ impl Individuals {
         owner: PersistentId,
         target: PersistentId,
     ) {
+        self.changes.alter();
         let at = self.read_character(owner, |p, _, _| p);
         let plane = super::Plane::default();
         let handle = self.by_id[&target];

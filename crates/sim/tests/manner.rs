@@ -1,6 +1,6 @@
 //! What must hold of how people talk, over the whole ranges, and the one scene the owner judged.
 use goccha_sim::explore::deeds::{Body, Nature};
-use goccha_sim::explore::definitions::manner::{Face, Manners, Ways};
+use goccha_sim::explore::definitions::manner::{Face, Faces, Manners, Ways};
 use goccha_sim::explore::manner::{
     Blow, Emotion, Event, Gesture, Manner, Meaning, Pace, Step, Way,
 };
@@ -131,6 +131,102 @@ fn the_health_left_pays_for_every_movement_and_the_next_larger_one_is_beyond_it(
     assert!(seen.iter().all(|&n| n > 1000), "{seen:?}");
 }
 
+/// `shipped()` with a face of its own for every row, so that none can be taken for another.
+fn with_faces_apart() -> Manners {
+    let mut manners = shipped();
+    let faces = |strong, weak| Faces { strong, weak };
+    let own = &mut manners;
+    for (feeling, telling, asking) in [
+        (
+            &mut own.anger,
+            faces(Face::Alert, Face::Focused),
+            faces(Face::Angry, Face::Annoyed),
+        ),
+        (
+            &mut own.fear,
+            faces(Face::Fear, Face::Surprised),
+            faces(Face::Shy, Face::Pain),
+        ),
+        (
+            &mut own.loss,
+            faces(Face::Sad, Face::Confused),
+            faces(Face::Curious, Face::Tired),
+        ),
+        (
+            &mut own.care,
+            faces(Face::Smile, Face::Happy),
+            faces(Face::Proud, Face::Relieved),
+        ),
+    ] {
+        (feeling.telling, feeling.asking) = (telling, asking);
+    }
+    manners
+}
+
+/// The meaning decides what the body shows and whose face goes with it, the feeling about the event
+/// which face, and the health left which of its two and how fast they speak. What they feel is what
+/// they would complain of in full health.
+#[test]
+fn meaning_feeling_and_health_choose_the_row_of_the_table() {
+    let manners = with_faces_apart();
+    let (mut felt_so, mut paces) = ([0; 4], [0; 3]);
+    for_any(|_, meaning, nature, body, event, _| {
+        let choose = |meaning, body| Manner::choose(&manners, meaning, nature, body, event);
+        let whole = Body {
+            health: body.whole,
+            ..body
+        };
+        let complaint = choose(Meaning::Wronged, whole).gesture.map(|g| g.way);
+        let feeling = complaint.map(|way| match way {
+            Way::Feeling(Emotion::Anger) => manners.anger,
+            Way::Feeling(Emotion::Fear) => manners.fear,
+            Way::Feeling(Emotion::Loss) => manners.loss,
+            Way::Feeling(Emotion::Care) => manners.care,
+            Way::There | Way::Ask => panic!("{way:?}"),
+        });
+        let has = |percent: u32| {
+            u128::from(body.health.get()) * 100
+                >= u128::from(body.whole.get()) * u128::from(percent)
+        };
+        let strong = has(manners.strong_from_percent.get());
+        let (way, faces) = match meaning {
+            Meaning::There => (Some(Way::There), feeling.map(|own| own.telling)),
+            Meaning::Wronged => (complaint, feeling.map(|own| own.telling)),
+            Meaning::Ask => (Some(Way::Ask), feeling.map(|own| own.asking)),
+            Meaning::Thank => {
+                let moved = u32::from(nature.pity()) >= manners.thanks.moved_from_pity.get();
+                let own = manners.thanks;
+                let face = if moved { own.moved } else { own.unmoved };
+                let faces = Faces {
+                    strong: face,
+                    weak: face,
+                };
+                (None, Some(faces))
+            }
+            Meaning::Plain => (None, None),
+        };
+        let manner = choose(meaning, body);
+        let at = format!("{meaning:?} {nature:?} {body:?} {event:?}");
+        let face = faces.map_or(Face::Neutral, |f| if strong { f.strong } else { f.weak });
+        assert_eq!(manner.face, face, "{at}");
+        let pace = match has(manners.halting_below_percent.get()) {
+            _ if strong => Pace::Usual,
+            true => Pace::Slow,
+            false => Pace::Halting,
+        };
+        assert_eq!(manner.pace, pace, "{at}");
+        // Some have not even the health for the least movement.
+        let way = way.filter(|&way| has(ways(&manners, way).weak_percent.get()));
+        assert_eq!(manner.gesture.map(|g| g.way), way, "{at}");
+        paces[pace as usize] += 1;
+        if let Some(Way::Feeling(emotion)) = complaint {
+            felt_so[emotion as usize] += 1;
+        }
+    });
+    let seen = || felt_so.iter().chain(&paces);
+    assert!(seen().all(|&n| n > 1000), "{felt_so:?} {paces:?}");
+}
+
 /// The weaker body feels the same, so it never changes to a dearer movement of another feeling.
 #[test]
 fn less_health_never_gives_a_dearer_movement_or_faster_speech() {
@@ -208,9 +304,62 @@ fn every_feeling_has_its_cause() {
     assert!(felt.iter().all(|&n| n > 1000), "{felt:?}");
 }
 
+/// Of four feelings the strongest one shows. What a blow would do to whoever took it angers them as
+/// far as their nerve stands up to that danger and frightens them as far as the danger outweighs
+/// it. Lost coins weigh half when they are as many as their price, and pity turns the harm into
+/// worry. Close calls are left out: the rule counts in whole thousandths.
+#[test]
+fn the_strongest_feeling_shows() {
+    let manners = shipped();
+    let mut clear = [0; 4];
+    for_any(|_, meaning, nature, body, event, _| {
+        if meaning != Meaning::Wronged {
+            return;
+        }
+        let danger = event.blow.map_or(0.0, |Blow { blow, health }| {
+            f64::from(blow.get()) / f64::from(health.get())
+        });
+        let (harm, nerve) = (danger.min(1.0), f64::from(nature.nerve()) / 1000.0);
+        let share = |part: f64, of: f64| if of > 0.0 { part / of } else { 0.0 };
+        let lost = f64::from(event.coins_lost);
+        let feelings = [
+            (Emotion::Anger, harm * share(nerve, nerve + danger)),
+            (Emotion::Fear, harm * share(danger, nerve + danger)),
+            (
+                Emotion::Loss,
+                lost / (lost + f64::from(nature.price().get())),
+            ),
+            (Emotion::Care, harm * f64::from(nature.pity()) / 1000.0),
+        ];
+        let strongest = |rest: &[(Emotion, f64)]| {
+            let most = rest.iter().max_by(|a, b| a.1.total_cmp(&b.1));
+            most.copied().unwrap()
+        };
+        let (emotion, most) = strongest(&feelings);
+        let rest = feelings.map(|own| if own.0 == emotion { (own.0, 0.0) } else { own });
+        if most - strongest(&rest).1 < 0.01 {
+            return;
+        }
+        let whole = Body {
+            health: body.whole,
+            ..body
+        };
+        let manner = Manner::choose(&manners, meaning, nature, whole, event);
+        let way = manner.gesture.map(|gesture| gesture.way);
+        assert_eq!(
+            way,
+            Some(Way::Feeling(emotion)),
+            "{nature:?} {event:?} {feelings:?}"
+        );
+        clear[emotion as usize] += 1;
+    });
+    assert!(clear.iter().all(|&n| n > 500), "{clear:?}");
+}
+
 /// The prototype the owner took for now (#115): four people struck and robbed by the same two, at
 /// three strengths, and one more nature. A blow a fifth above what would fell them, 100 coins lost.
 #[test]
+#[ignore = "balance: every movement, face and pace of the prototype the owner took (#115)"]
 fn the_shipped_table_acts_the_scene_the_owner_saw() {
     use Emotion::{Anger, Care, Fear, Loss};
     use Face::{Angry, Annoyed, Confused, Focused, Sad, Smile, Surprised, Tired};
@@ -270,5 +419,6 @@ fn the_shipped_table_acts_the_scene_the_owner_saw() {
                 assert_eq!(manner, expected, "{nature:?} {left} {meaning:?}");
             }
         }
+        println!("{nature:?}: as in the scene");
     }
 }

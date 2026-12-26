@@ -15,11 +15,10 @@ const MaterialLooks := preload("res://explore/material_looks.gd")
 const PickupHud := preload("res://explore/pickup_hud.gd")
 const Orders := preload("res://explore/world_orders.gd")
 const Pointer := preload("res://explore/world_pointer.gd")
+const WorldPort := preload("res://explore/world_port.gd")
 const UiStyle := preload("res://explore/ui/ui_style.gd")
 const KeyNames := preload("res://explore/ui/key_names.gd")
 
-## The bridge names a creature by its kind alone.
-const CREATURES := {"iron_beetle": "鉄甲虫", "cave_bat": "洞窟コウモリ"}
 ## v1 data/tiles names where v1 has the same ground.
 const GROUNDS := {"grass": "草地", "road": "街道", "dirt": "土", "stone": "石床", "water": "水辺", "rock": "岩場",
 	"cartway": "車道", "footway": "歩道"}
@@ -145,12 +144,17 @@ func _notification(what: int) -> void:
 		close()
 
 
+static func _creature_name(kind_key: String) -> String:
+	var label := WorldPort.enemy_name(kind_key)
+	return "敵" if label == "" else label
+
+
 func _title(found: Dictionary) -> String:
 	match found.kind:
 		Pointer.FOE:
-			return CREATURES.get(found.kind_key, "敵")
+			return _creature_name(found.kind_key)
 		Pointer.BODY:
-			return "%sの亡骸" % CREATURES.get(found.kind_key, "敵")
+			return "%sの亡骸" % _creature_name(found.kind_key)
 		Pointer.ITEM, Pointer.PERSON:
 			return found.name
 		Pointer.CHEST:

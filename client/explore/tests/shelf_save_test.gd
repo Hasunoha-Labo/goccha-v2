@@ -10,8 +10,8 @@ const Furniture := preload("res://furniture/furniture.gd")
 const AJAR := preload("res://explore/cave/cave_set_in.gd").AJAR
 ## On the floor in the middle, from where one arrives: to where one looks at each of two shelves.
 const TO_THE_SHELVES: Array[Array] = [
-	[Vector2(23.5, 20.5), Vector2(23.5, 21.6)],
-	[Vector2(23.5, 20.5), Vector2(23.5, 13.4)],
+	[Vector2(18.5, 19.5), Vector2(15.5, 20.5)],
+	[Vector2(18.5, 19.5), Vector2(26.5, 19.5), Vector2(26.5, 26.5), Vector2(26.5, 34.5)],
 ]
 
 
@@ -92,7 +92,9 @@ func _look(row: Dictionary) -> Array:
 	var marked: bool = view.pickup.marked() == id and view.holder_ring.visible
 	var keys := row.keys()
 	keys.sort()
-	return [met.get("kind"), met.get("id") == id, title, labels, marked, view.terrain.placed.drawn_in(_wall(row)),
+	# `_b` is a cell-hashed decorative variant of the same ajar shelf, independent of contents.
+	var wall_look: String = view.terrain.placed.drawn_in(_wall(row)).replace("_b ", " ")
+	return [met.get("kind"), met.get("id") == id, title, labels, marked, wall_look,
 			_front(id).get_node("Lid").visible, keys, view.port.query_loot(id), view.port.query_open_chest(id)]
 
 

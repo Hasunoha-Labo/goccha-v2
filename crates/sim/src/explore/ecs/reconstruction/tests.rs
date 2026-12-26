@@ -425,55 +425,165 @@ fn a_cart_is_rebuilt_only_on_the_ground_and_at_one_living_puller() {
     );
 }
 
-/// A piece is in a bag, on the ground or in the shop of somebody who trades, and all money is in
-/// purses a float can still count.
+/// A shop is money, goods and nothing else; a person may hold its duty, at most one per shop;
+/// and all money is in purses a float can still count.
 #[test]
 fn a_shop_and_its_stock_are_rebuilt_whole_or_refused() {
     use crate::explore::items::shipped::CONTENT;
     let (area, mut people, control) = scene();
     let keeper = people.residents()[0];
     people.fund(control.0, 0);
-    people.fund(keeper, 7);
     let goods = vec![Item::plain("品".into(), 3)];
-    people.open_shop(keeper, Prices::new(&CONTENT), goods);
+    let shop = people.open_shop(7, Prices::new(&CONTENT), goods, None, Ties::default());
+    people.assign_shop(keeper, shop);
+    people.dress(keeper, Calling::Shopkeeper);
     people.perceive_objects(&area, 0);
     let rows = people.save_rows(control);
-    assert_eq!(rows.rows[3].1.stocked_by, Some((3, 0)));
+    // 0: control (1), 1: ground item (2), 2: resident (3), 3: shop (4), 4: stocked item (5).
+    assert_eq!(rows.rows[2].1.keeps_shop, Some(shop.stored()));
+    assert_eq!(rows.rows[3].0, shop.stored());
+    assert_eq!(rows.rows[4].1.stocked_by, Some((shop.stored(), 0)));
     let (back, _) = rows.clone().rebuild(&area, 0).unwrap();
     assert_eq!(back.save_rows(control), rows);
     assert_eq!(
-        (back.purse(control.0), back.purse(keeper)),
-        (Some(0), Some(7))
+        (
+            back.purse(control.0),
+            back.purse(shop),
+            back.purse(keeper),
+            back.kept_shop(keeper),
+        ),
+        (Some(0), Some(7), None, Some(shop))
     );
 
-    let reject = |change: fn(&mut Population)| {
+    let reject = |what: &str, change: fn(&mut Population)| {
         let mut input = rows.clone();
         change(&mut input);
-        assert!(input.rebuild(&area, 0).is_none());
+        assert!(input.rebuild(&area, 0).is_none(), "{what}");
     };
-    reject(|p| p.rows[3].1.stocked_by = None);
-    reject(|p| p.rows[3].1.stocked_by = Some((9, 0)));
-    // The traveller has a purse, but no shop.
-    reject(|p| p.rows[3].1.stocked_by = Some((1, 0)));
-    reject(|p| {
-        p.rows[3].1.position = p.rows[0].1.position;
-        p.rows[3].1.plane = Some(Plane::default());
+    reject("stocked item nowhere", |p| p.rows[4].1.stocked_by = None);
+    reject("stocked at nonexistent id", |p| {
+        p.rows[4].1.stocked_by = Some((9, 0));
     });
-    reject(|p| {
-        p.rows[3].1.carried_by = Some(1);
-        p.rows[3].1.placement = Some(Placement::Worn(goccha_items::Slot::Body));
+    // The traveller has a purse, and the keeper has a duty, but neither is a shop.
+    reject("stocked at traveller", |p| {
+        p.rows[4].1.stocked_by = Some((1, 0));
     });
-    reject(|p| p.rows[1].1.stocked_by = Some((3, 0)));
-    reject(|p| p.rows[2].1.stocked_by = Some((3, 0)));
-    reject(|p| p.rows[2].1.shop = None);
-    reject(|p| p.rows[2].1.purse = None);
-    reject(|p| p.rows[1].1.purse = Some(0));
-    reject(|p| p.rows[1].1.shop = p.rows[2].1.shop.clone());
-    reject(|p| p.rows[0].1.purse = Some(Purse::LIMIT - 6));
-    reject(|p| p.rows[0].1.purse = Some(u64::MAX));
+    reject("stocked at keeper body", |p| {
+        p.rows[4].1.stocked_by = Some((3, 0));
+    });
+    reject("stocked and on ground", |p| {
+        p.rows[4].1.position = p.rows[0].1.position;
+        p.rows[4].1.plane = Some(Plane::default());
+    });
+    reject("stocked and carried", |p| {
+        p.rows[4].1.carried_by = Some(1);
+        p.rows[4].1.placement = Some(Placement::Worn(goccha_items::Slot::Body));
+    });
+    reject("ground item also stocked", |p| {
+        p.rows[1].1.stocked_by = Some((4, 0));
+    });
+    reject("resident also stocked", |p| {
+        p.rows[2].1.stocked_by = Some((4, 0));
+    });
+    reject("shop without shop component", |p| p.rows[3].1.shop = None);
+    reject("shop without purse", |p| p.rows[3].1.purse = None);
+    reject("shop with a place", |p| {
+        (p.rows[3].1.position, p.rows[3].1.plane) = (p.rows[0].1.position, p.rows[0].1.plane);
+    });
+    reject("shop with a body", |p| {
+        let body = p.rows[2].1.clone();
+        let (shop, purse) = (p.rows[3].1.shop.take(), p.rows[3].1.purse);
+        p.rows[3].1 = Row {
+            shop,
+            purse,
+            keeps_shop: None,
+            ..body
+        };
+    });
+    reject("shop keeping itself", |p| p.rows[3].1.keeps_shop = Some(4));
+    reject("item with purse", |p| p.rows[1].1.purse = Some(0));
+    reject("item with shop", |p| {
+        p.rows[1].1.shop = p.rows[3].1.shop.clone();
+    });
+    reject("item with duty", |p| p.rows[1].1.keeps_shop = Some(4));
+    reject("old form: shop on resident body", |p| {
+        p.rows[2].1.shop = p.rows[3].1.shop.clone();
+    });
+    reject("duty pointing at nonexistent id", |p| {
+        p.rows[2].1.keeps_shop = Some(99);
+    });
+    reject("duty pointing at self", |p| {
+        p.rows[2].1.keeps_shop = Some(3)
+    });
+    reject("duty pointing at item", |p| {
+        p.rows[2].1.keeps_shop = Some(2)
+    });
+    reject("duty pointing at traveller", |p| {
+        p.rows[2].1.keeps_shop = Some(1);
+    });
+    reject("non-person body holding duty", |p| {
+        // Without fighter or routine, `control` is not a person.
+        p.rows[2].1.keeps_shop = None;
+        associations(p).rows.pop();
+        p.rows[0].1.keeps_shop = Some(4);
+    });
+    // Two real residents: handing the duty to the second succeeds, holding it together fails.
+    {
+        let (area, mut people, control) = scene();
+        let other = crate::explore::residents::placed(&crate::explore::fixture::resident(
+            2,
+            (0, 0),
+            "人二",
+        ));
+        step::populate(
+            &mut people,
+            &area,
+            SurfaceTuning::STANDARD,
+            BTreeMap::new(),
+            [(2, (area.start().center(), other))].into(),
+        );
+        let [first, second] = people.residents()[..] else {
+            panic!("expected two residents");
+        };
+        people.fund(control.0, 0);
+        let shop = people.open_shop(
+            7,
+            Prices::new(&CONTENT),
+            vec![Item::plain("品".into(), 3)],
+            None,
+            Ties::default(),
+        );
+        people.assign_shop(first, shop);
+        people.dress(first, Calling::Shopkeeper);
+        people.perceive_objects(&area, 0);
+        let mut both = people.save_rows(control);
+        both.rows
+            .iter_mut()
+            .find(|(id, _)| *id == second.stored())
+            .unwrap()
+            .1
+            .keeps_shop = Some(shop.stored());
+        assert!(both.rebuild(&area, 0).is_none(), "two keepers for one shop");
+        people.relieve_shop(first);
+        people.assign_shop(second, shop);
+        people.dress(second, Calling::Shopkeeper);
+        people.perceive_objects(&area, 0);
+        assert!(people.save_rows(control).rebuild(&area, 0).is_some());
+    }
+    reject("money over limit", |p| {
+        p.rows[0].1.purse = Some(Purse::LIMIT - 6);
+    });
+    reject("money overflow", |p| p.rows[0].1.purse = Some(u64::MAX));
     let mut rich = rows.clone();
     rich.rows[0].1.purse = Some(Purse::LIMIT - 7);
     assert!(rich.rebuild(&area, 0).is_some());
+    // A shop with no keeper on duty is valid; without a keeper its shelf is not seen.
+    let mut vacant = rows.clone();
+    vacant.rows[2].1.keeps_shop = None;
+    associations(&mut vacant).rows.pop();
+    let (vacant, _) = vacant.rebuild(&area, 0).unwrap();
+    assert_eq!(vacant.kept_shop(keeper), None);
+    assert_eq!(vacant.purse(shop), Some(7));
     // No purse at all is another state than an empty one.
     let mut none = rows.clone();
     none.rows[0].1.purse = None;
@@ -492,14 +602,17 @@ fn a_trading_house_is_rebuilt_whole_or_refused() {
     let (area, mut people, control) = scene();
     let keeper = people.residents()[0];
     people.fund(control.0, 0);
-    people.fund(keeper, 7);
     let goods = |count| vec![Item::plain("品".into(), count)];
-    people.open_shop(keeper, Prices::new(&CONTENT), goods(3));
+    let shop = people.open_shop(7, Prices::new(&CONTENT), goods(3), None, Ties::default());
+    people.assign_shop(keeper, shop);
+    people.dress(keeper, Calling::Shopkeeper);
     people.open_house(Caravan::new(&CONTENT), 5, goods(4));
     people.perceive_objects(&area, 0);
     let rows = people.save_rows(control);
-    assert_eq!(rows.rows.len(), 6);
-    assert_eq!(rows.rows[5].1.stocked_by, Some((5, 0)));
+    // 0: control (1), 1: item (2), 2: keeper (3), 3: shop (4), 4: shop stock (5),
+    // 5: house (6), 6: house stock (7).
+    assert_eq!(rows.rows.len(), 7);
+    assert_eq!(rows.rows[6].1.stocked_by, Some((6, 0)));
     let rebuilt = |rows: &Population, tick| {
         let (back, _) = rows.clone().rebuild(&area, tick)?;
         assert_eq!(back.save_rows(control), *rows);
@@ -515,48 +628,55 @@ fn a_trading_house_is_rebuilt_whole_or_refused() {
     let reject = |what: &str, change: fn(&mut Population)| {
         assert!(rebuilt(&changed(change), 0).is_none(), "{what}");
     };
-    reject("no purse", |p| p.rows[4].1.purse = None);
+    reject("no purse", |p| p.rows[5].1.purse = None);
     reject("too much money", |p| {
-        p.rows[4].1.purse = Some(Purse::LIMIT - 6);
+        p.rows[5].1.purse = Some(Purse::LIMIT - 6);
     });
     reject("a place", |p| {
-        (p.rows[4].1.position, p.rows[4].1.plane) = (p.rows[0].1.position, p.rows[0].1.plane);
+        (p.rows[5].1.position, p.rows[5].1.plane) = (p.rows[0].1.position, p.rows[0].1.plane);
     });
     reject("a body", |p| {
         let body = p.rows[2].1.clone();
-        let (house, purse) = (p.rows[4].1.trading_house.take(), p.rows[4].1.purse);
-        p.rows[4].1 = Row {
+        let (house, purse) = (p.rows[5].1.trading_house.take(), p.rows[5].1.purse);
+        p.rows[5].1 = Row {
             trading_house: house,
             purse,
-            shop: None,
+            keeps_shop: None,
             ..body
         };
     });
     reject("a shop of its own", |p| {
-        p.rows[4].1.shop = p.rows[2].1.shop.clone();
+        p.rows[5].1.shop = p.rows[3].1.shop.clone();
+    });
+    reject("a shop that is also a house", |p| {
+        p.rows[3].1.trading_house = p.rows[5].1.trading_house.clone();
     });
     reject("on a shelf itself", |p| {
-        p.rows[4].1.stocked_by = Some((3, 0));
+        p.rows[5].1.stocked_by = Some((4, 0));
     });
     reject("two of them", |p| {
-        let house = p.rows[4].1.clone();
-        p.high = 7;
-        p.rows.push((7, house));
+        let house = p.rows[5].1.clone();
+        p.high = 8;
+        p.rows.push((8, house));
     });
     reject("the shopkeeper", |p| {
-        p.rows[2].1.trading_house = p.rows[4].1.trading_house.clone();
+        p.rows[2].1.trading_house = p.rows[5].1.trading_house.clone();
+    });
+    reject("duty pointing at trading house", |p| {
+        p.rows[2].1.keeps_shop = Some(6);
     });
     reject("no shop to go to", |p| {
-        p.rows[2].1.shop = None;
-        p.rows[3].1.stocked_by = Some((5, 0));
+        p.rows[2].1.keeps_shop = None;
+        p.rows[4].1.stocked_by = Some((6, 0));
+        p.rows.remove(3);
         associations(p).rows.pop();
     });
-    reject("goods with nobody", |p| p.rows[4].1.trading_house = None);
+    reject("goods with nobody", |p| p.rows[5].1.trading_house = None);
 
     people.perceive_objects(&area, 9);
     for (since, sound) in [(9, true), (10, false)] {
         let mut now = people.save_rows(control);
-        now.rows[3].1.stocked_by = Some((3, since));
+        now.rows[4].1.stocked_by = Some((4, since));
         assert_eq!(rebuilt(&now, 9).is_some(), sound);
     }
 }

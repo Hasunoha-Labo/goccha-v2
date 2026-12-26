@@ -18,25 +18,31 @@ void vertex() {
 	at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
-// Between the middles of the cells, leaving out those it does not go to.
+// Between the middles of the cells, leaving out those a sound does not go to from the cell of this
+// place: it goes slantwise only between two that are open (sound.rs).
 float distance_at(vec2 place) {
 	vec2 p = place - corner - 0.5;
 	ivec2 cell = ivec2(floor(p));
 	vec2 part = fract(p);
+	ivec2 own = ivec2(floor(place - corner));
+	bool within = texelFetch(away, own, 0).r >= 0.0;
 	float sum = 0.0;
 	float weights = 0.0;
 	for (int i = 0; i < 4; i++) {
-		ivec2 off = ivec2(i & 1, i >> 1);
-		float far = texelFetch(away, cell + off, 0).r;
-		vec2 by = mix(1.0 - part, part, vec2(off));
-		float weight = far < 0.0 ? 0.0 : by.x * by.y;
+		ivec2 to = cell + ivec2(i & 1, i >> 1);
+		float far = texelFetch(away, to, 0).r;
+		vec2 by = mix(1.0 - part, part, vec2(to - cell));
+		bool goes = far >= 0.0 && (!within || texelFetch(away, ivec2(own.x, to.y), 0).r >= 0.0
+				&& texelFetch(away, ivec2(to.x, own.y), 0).r >= 0.0);
+		float weight = goes ? by.x * by.y : 0.0;
 		sum += far * weight;
 		weights += weight;
 	}
 	float by_cells = weights > 0.0 ? sum / weights : 1000.0;
-	// The world counts from the middle of a cell. Close by it is from the feet.
+	// The world counts from the middle of a cell. Close by it is from the feet, but not through rock,
+	// round which the way is longer than counting it by cells makes it.
 	float straight = length(place - here);
-	return mix(straight, by_cells, smoothstep(0.5, 1.6, straight));
+	return by_cells > straight + 1.5 ? by_cells : mix(straight, by_cells, smoothstep(0.5, 1.6, straight));
 }
 
 void fragment() {

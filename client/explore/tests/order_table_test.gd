@@ -12,6 +12,7 @@ extends "res://explore/tests/world_target_test.gd"
 
 const Rows := preload("res://explore/loot/loot_rows_test.gd")
 const Orders := preload("res://explore/world_orders.gd")
+const Shares := preload("res://actor/tests/shares.gd")
 
 const FOE_AT := Vector2(17.5, 15.5)
 const BODY_AT := Vector2(14.5, 17.0)
@@ -25,6 +26,7 @@ const GROUND_AT := Vector2(19.0, 22.0)
 ## The two timings: a few observations between the two inputs, or both in one frame.
 const BETWEEN := "an observation between"
 const AT_ONCE := "the same frame"
+const TIMINGS: Array[String] = [BETWEEN, AT_ONCE]
 
 const GONE := "gone"
 const ALIVE := "alive"
@@ -63,10 +65,14 @@ func _cases() -> Array:
 	return [_every_order_against_every_input, _every_action_of_the_input_map, _the_waiting_blow]
 
 
+func _timings() -> Array:
+	return Shares.mine(get_script(), TIMINGS)
+
+
 func _every_order_against_every_input() -> String:
 	await _open(_lay_out)
 	_rest = drive.view.camera.state()
-	for timing: String in [BETWEEN, AT_ONCE]:
+	for timing: String in _timings():
 		for verb: String in _verbs:
 			for burden: String in LOADS:
 				if burden != "" and verb != Orders.PICK_UP:
@@ -106,7 +112,7 @@ func _lifted_once() -> String:
 ## A press of each action in the input map while the herb is walked up to: the ones that tell
 ## the character something end the order and its walk, every other leaves both.
 func _every_action_of_the_input_map() -> String:
-	for timing: String in [BETWEEN, AT_ONCE]:
+	for timing: String in _timings():
 		var kept: Array[String] = []
 		for action: StringName in InputMap.get_actions():
 			if not action.begins_with("explore_"):
@@ -130,7 +136,7 @@ func _every_action_of_the_input_map() -> String:
 
 
 func _the_waiting_blow() -> String:
-	for timing: String in [BETWEEN, AT_ONCE]:
+	for timing: String in _timings():
 		var failure := _the_waiting_blow_in(timing)
 		if failure != "":
 			return "%s: %s" % [timing, failure]

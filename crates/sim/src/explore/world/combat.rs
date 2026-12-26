@@ -22,6 +22,7 @@ pub(super) mod data;
 mod drive;
 mod state;
 pub(in crate::explore) use attention::{Attention, Dwells, Seat};
+pub use blow::Outside;
 pub use blow::Tell;
 use blow::{Contact, Due, Shape};
 pub(in crate::explore) use data::Laws;
@@ -39,6 +40,8 @@ pub enum CombatantKind {
     Person(Arc<str>),
     /// By the id of its record in `content/enemies/enemies.json`.
     Creature(Arc<str>),
+    /// By the id of its record in `content/animals/animals.json`.
+    Animal(Arc<str>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,8 +84,12 @@ pub struct CombatantView {
     pub health: Option<(u16, u16)>,
     pub kind: CombatantKind,
     pub position: Pos,
+    /// Ground-plane displacement in the last tick (subunits/tick).
+    pub velocity: Velocity,
     /// The way its body points.
     pub facing: MoveIntent,
+    /// Idle wildlife posture (`feeding`, `looking`, or `none`).
+    pub act: super::animal::AnimalAct,
     pub phase: Phase,
     pub phase_start_tick: u64,
     pub phase_end_tick: u64,
@@ -110,6 +117,8 @@ struct Size {
     walk: i32,
     /// What a blow finds of it.
     struck: i32,
+    /// Standing height, by which animals notice it from afar.
+    height: i32,
     /// The longest side of it as it is drawn, by which it is noticed from afar.
     longest: i32,
     /// Whether it and other solid bodies stand in each other's way.
@@ -133,6 +142,7 @@ impl Size {
     const TRAVELLER: Self = Self {
         walk: BODY_RADIUS_UNITS,
         struck: BODY_RADIUS_UNITS,
+        height: crate::explore::noticing::PERSON,
         longest: crate::explore::noticing::PERSON,
         solid: true,
     };
@@ -160,6 +170,8 @@ pub(in crate::explore) struct Law {
     max_hp: u16,
     /// What a blow on it has to go through under what it wears, from the outside in.
     layers: Vec<Layer>,
+    /// The id of what the outermost of them is made of, which everybody sees.
+    outside: Box<str>,
     size: Size,
     /// The blow without a weapon.
     bare: Swing,
@@ -243,6 +255,30 @@ impl Fighter {
         self.law.size.walk
     }
 
+    pub(super) fn height(&self) -> i32 {
+        self.law.size.height
+    }
+
+    pub(super) fn solid(&self) -> bool {
+        self.law.size.solid
+    }
+
+    pub(super) fn hp(&self) -> u16 {
+        self.hp
+    }
+
+    pub(in crate::explore) fn kind(&self) -> &CombatantKind {
+        &self.law.kind
+    }
+
+    pub(super) fn bare_striker(&self) -> Striker {
+        self.law.bare.striker
+    }
+
+    pub(super) fn layers(&self) -> &[Layer] {
+        &self.law.layers
+    }
+
     pub(in crate::explore) fn longest(&self) -> i32 {
         self.law.size.longest
     }
@@ -257,9 +293,22 @@ impl Fighter {
         self.hp > 0
     }
 
+    /// Whether this fighter is a person (the traveller or a resident).
+    pub(in crate::explore) fn is_person(&self) -> bool {
+        matches!(
+            self.law.kind,
+            CombatantKind::Player | CombatantKind::Person(_)
+        )
+    }
+
     /// What kind of body it is, whatever it does.
+    #[cfg(test)]
     pub(in crate::explore) fn is_creature(&self) -> bool {
         matches!(self.law.kind, CombatantKind::Creature(_))
+    }
+
+    pub(in crate::explore) fn is_animal(&self) -> bool {
+        matches!(self.law.kind, CombatantKind::Animal(_))
     }
 
     /// Whether it is of a kind that wears a piece for others to find.
@@ -333,7 +382,7 @@ impl Fighter {
         self.ramming = false;
     }
 
-    fn track_motion(&mut self, tick: u64, moving: bool) {
+    pub(in crate::explore) fn track_motion(&mut self, tick: u64, moving: bool) {
         if matches!(self.phase, Phase::Fallen | Phase::Windup) || self.end > tick {
             return;
         }
@@ -356,11 +405,24 @@ impl Fighter {
             );
         }
     }
+
+    pub(in crate::explore) fn ready_blow(&self, tick: u64) -> Option<PersistentId> {
+        let target = self.target?;
+        (self.end == tick).then_some(target)
+    }
+
+    pub(in crate::explore) fn started_windup(&self, tick: u64) -> bool {
+        self.target.is_some() && self.start + 1 == tick
+    }
+
+    pub(in crate::explore) fn can_wind_up(&self, tick: u64) -> bool {
+        self.hp > 0 && self.target.is_none() && self.ready <= tick
+    }
 }
 
 impl World {
-    fn position(&self, id: PersistentId) -> Pos {
-        self.individuals.read_character(id, |p, _, _| p)
+    pub(super) fn position(&self, id: PersistentId) -> Pos {
+        self.individuals.read_body(id, |p, _| p)
     }
 
     fn visible_id(&self, eye: PersistentId, target: PersistentId) -> Option<ObservedId> {
@@ -474,24 +536,35 @@ impl World {
             };
             let f = self.individuals.fighter(id).unwrap();
             // Other people are told of by name, as [`ResidentView`](crate::explore::ResidentView).
-            if id != actor && !f.is_creature() {
+            if id != actor && f.is_person() {
                 continue;
             }
-            let (position, facing) = self
+            let (position, velocity, facing) = self
                 .individuals
-                .read_character(id, |p, m, _| (p, m.facing()));
+                .read_body(id, |p, m| (p, m.velocity, m.facing()));
+            let act = self.animal_act(id);
             // Only the public type of what is worn, never its material.
             let worn = self.individuals.equipment(id);
+            let rush_ticks = if f.ramming {
+                self.individuals
+                    .drive(id)
+                    .and_then(|d| d.hunt.ram)
+                    .map_or(0, |ram| ram.ticks)
+            } else {
+                0
+            };
             let tell = f
                 .swing
                 .filter(|_| f.phase == Phase::Windup)
-                .and_then(|swing| f.shape(swing, own_size).tell());
+                .and_then(|swing| f.shape(swing, own_size).tell(rush_ticks));
             views.push(CombatantView {
                 observed_id,
                 health: (id == actor).then_some((f.hp, f.law.max_hp)),
                 kind: f.law.kind.clone(),
                 position,
+                velocity,
                 facing,
+                act,
                 phase: f.phase,
                 phase_start_tick: f.start,
                 phase_end_tick: f.end,
@@ -552,14 +625,14 @@ impl World {
     /// Stands still at once, unless told to go, once everybody has looked in this tick: whoever
     /// sees them sees them stand.
     fn plant(&mut self, id: PersistentId) {
-        if self.individuals.character_mut(id).1.plant() {
+        if self.individuals.body_mut(id).1.plant() {
             self.refresh_objects();
         }
     }
 
     /// Returns the public handle the cue was reported under, if it was seen.
     fn cue(&self, id: PersistentId, cue: Cue, events: &mut Vec<Event>) -> Option<u32> {
-        self.cue_with(id, cue, None, None, events)
+        self.cue_with(id, cue, None, None, None, events)
     }
 
     fn cue_with(
@@ -568,6 +641,7 @@ impl World {
         cue: Cue,
         weapon: Option<String>,
         through: Option<u8>,
+        outside: Option<Outside>,
         events: &mut Vec<Event>,
     ) -> Option<u32> {
         let observed_id = if id == self.control.0 {
@@ -581,6 +655,7 @@ impl World {
             cue,
             weapon,
             through,
+            outside,
         });
         Some(observed_id)
     }
@@ -593,28 +668,23 @@ impl World {
     }
 
     fn land_blows(&mut self, events: &mut Vec<Event>) {
-        let mut due = Vec::new();
-        for id in self.individuals.fighters() {
-            let moving = self
-                .individuals
-                .read_character(id, |_, m, _| m.velocity != Velocity::default());
-            let f = self.individuals.fighter_mut(id);
-            f.track_motion(self.tick, moving);
-            let Some(target) = f.target else {
-                continue;
-            };
-            let lands = f.end == self.tick;
-            if f.start + 1 == self.tick && id == self.control.0 {
-                self.cue(id, Cue::Windup, events);
-            }
-            if lands {
-                due.push(Due {
-                    blow: self.blow(id, target),
-                    id,
-                    target,
-                });
-            }
+        let (hero_windup, ready) = self
+            .individuals
+            .advance_fighters_for_blows(self.tick, self.control.0);
+        if hero_windup {
+            self.cue(self.control.0, Cue::Windup, events);
         }
+        if ready.is_empty() {
+            return;
+        }
+        let due = ready
+            .into_iter()
+            .map(|(id, target)| Due {
+                blow: self.blow(id, target),
+                id,
+                target,
+            })
+            .collect();
         self.land_together(due, events);
     }
 
@@ -653,21 +723,15 @@ impl World {
     }
 
     fn wind_up(&mut self, events: &mut Vec<Event>) {
+        let ready = self
+            .individuals
+            .ready_windup_drivers(self.tick, self.control.0);
+        if ready.is_empty() {
+            return;
+        }
         let quarry = self.quarry();
-        for id in self.individuals.fighters() {
-            let f = self.individuals.fighter_mut(id);
-            if f.hp == 0 || f.target.is_some() {
-                continue;
-            }
-            // The controlled body strikes when it is told to.
-            if f.ready > self.tick || id == self.control.0 {
-                continue;
-            }
-            let Some(drive) = self.individuals.drive(id) else {
-                continue;
-            };
-            let mark = self.mark(id, &drive, &quarry);
-            let Some(mark) = mark.filter(|mark| self.visible_id(mark.id, id).is_some()) else {
+        for (id, drive) in ready {
+            let Some(mark) = self.mark(id, &drive, &quarry) else {
                 continue;
             };
             // Read only here: looking through what everyone wears is dear, and nothing
@@ -706,7 +770,14 @@ impl World {
     /// Tells of a blow and wears what it was struck with. Returns the pain it gives.
     fn strike(&mut self, due: &Due, events: &mut Vec<Event>) -> u32 {
         let (blow, id, target) = (&due.blow, due.id, due.target);
-        self.cue_with(id, Cue::Swing, Some(blow.weapon.clone()), None, events);
+        self.cue_with(
+            id,
+            Cue::Swing,
+            Some(blow.weapon.clone()),
+            None,
+            None,
+            events,
+        );
         let Some(harm) = &blow.harm else {
             self.cue(id, Cue::Miss, events);
             return 0;
@@ -714,12 +785,15 @@ impl World {
         let dealt = harm.pain();
         if points(harm.kept) > 0 || dealt == 0 {
             let through = if dealt == 0 { 0 } else { harm.through() };
-            self.cue_with(target, Cue::Block, None, Some(through), events);
+            let met = blow.met.clone();
+            self.cue_with(target, Cue::Block, None, Some(through), met, events);
         }
         self.wear(id, Slot::Hand, |weapon| weapon.struck(harm.wear), events);
         if dealt > 0 {
             self.cue(id, Cue::Hit, events);
-            self.cue(target, Cue::Hurt, events);
+            // Under what is worn, which gave way, and never a layer further in.
+            let bare = Some(self.skin(target));
+            self.cue_with(target, Cue::Hurt, None, None, bare, events);
         }
         dealt
     }
@@ -727,6 +801,7 @@ impl World {
     /// What all the blows of a tick do to the one they met, of whom this was the hardest.
     fn suffer(&mut self, hardest: &Due, pain: u32, events: &mut Vec<Event>) {
         let &Due { id, target, .. } = hardest;
+        let seen = self.visible_id(target, id).is_some();
         match self.injure(target, pain, events) {
             Injury::Wounded => {
                 self.plant(target);
@@ -739,8 +814,12 @@ impl World {
                 }
             }
             Injury::Fell => {
-                let kind = self.individuals.fighter_mut(id).law.kind.clone();
-                self.felled_by(target, FallCause::Blow(kind));
+                let cause = if seen {
+                    FallCause::Blow(self.individuals.fighter_mut(id).law.kind.clone())
+                } else {
+                    FallCause::UnseenBlow
+                };
+                self.felled_by(target, cause);
             }
             Injury::Ignored => {}
         }
@@ -788,8 +867,15 @@ impl World {
         t.stand_down();
         t.enter(Phase::Fallen, self.tick, 0);
         let armor = t.armor.take();
+        if let Some(shop) = self.individuals.kept_shop(target) {
+            self.individuals.note_vacant(shop, self.tick);
+        }
+        if let Some(mut animal) = self.individuals.animal(target) {
+            animal.fall();
+            self.individuals.set_animal(target, animal);
+        }
         self.individuals.let_go(target);
-        let m = self.individuals.character_mut(target).1;
+        let m = self.individuals.body_mut(target).1;
         m.steer(MoveIntent::STOP);
         m.plant();
         // It comes round no further.

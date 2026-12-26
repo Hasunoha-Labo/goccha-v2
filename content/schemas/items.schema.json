@@ -20,8 +20,8 @@
     },
     "version": {
       "type": "integer",
-      "maximum": 5,
-      "minimum": 5
+      "maximum": 7,
+      "minimum": 7
     }
   },
   "additionalProperties": false,
@@ -417,19 +417,14 @@
           "maximum": 65535,
           "minimum": 1
         },
-        "recovery_ticks": {
+        "strikes_at_units": {
+          "description": "How far from the hand the middle of what strikes is. How much of the weight is behind the\nblow follows from this, the radius and the weight. Every 50 g of that add a point to the\narm's 18, times the material's `multipliers_permille.attack`.",
           "type": "integer",
           "maximum": 65535,
           "minimum": 1
         },
-        "striking_grams": {
-          "description": "What of `base_weight_grams` is behind the blow. Every 150 g of it add a point to the arm's\n18, times the material's `multipliers_permille.attack`.",
-          "type": "integer",
-          "maximum": 65536999,
-          "minimum": 1
-        },
-        "windup_ticks": {
-          "description": "64 to a second, at `base_weight_grams`. A lighter one of the same form takes less.",
+        "swing_radius_units": {
+          "description": "How far from the hand all of `base_weight_grams` would lie to be as hard to swing as it is:\nthe radius of gyration about the grip. 1024 to a metre. The times of a blow follow from this\nand the weight.",
           "type": "integer",
           "maximum": 65535,
           "minimum": 1
@@ -440,10 +435,9 @@
         "broken_size",
         "durability_points",
         "form",
-        "striking_grams",
         "reach_units",
-        "windup_ticks",
-        "recovery_ticks"
+        "swing_radius_units",
+        "strikes_at_units"
       ]
     }
   }

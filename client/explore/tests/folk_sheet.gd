@@ -34,6 +34,8 @@ const PersonLook := preload("res://actor/person_look.gd")
 const ChestView := preload("res://explore/chest_view.gd")
 const ItemLook := preload("res://explore/item_look.gd")
 const MaterialLooks := preload("res://explore/material_looks.gd")
+const HandHold := preload("res://actor/hand_hold.gd")
+const Parts := preload("res://actor/weapon_parts.gd")
 const HUMAN := "res://assets/v1/actors/actor_player_wanderer_anim.glb"
 const HUMAN_META := "res://assets/v1/actors/actor_player_wanderer_motion_meta.json"
 const BODIES := "res://assets/v2/actors/"
@@ -46,8 +48,6 @@ const NEAR := 4.6
 const TURNS: Array[float] = [25.0, 90.0, 205.0, 25.0]
 ## The room a row of three may take in its picture, in pixels.
 const ROW := Vector2(1300, 380)
-## The parts of a hand's hold that are the same for everything (rig meta, runtime_sockets).
-const HANDS := {"hand_r": "weapon", "hand_l": "offhand_weapon"}
 const CALLINGS: Array[String] = ["shopkeeper", "", "", "", "", ""]
 const BIRDS: Array[String] = ["kite", "heron"]
 
@@ -122,7 +122,7 @@ class Body:
 		scene.free()
 		return found
 
-	func _put_on(row: Dictionary, clips: Clips) -> void:
+	func _put_on(row: Dictionary, _clips: Clips) -> void:
 		var shown := mesh(str(row.model), str(row.material)) if row.material != "" else as_it_is(str(row.model))
 		if shown == null:
 			print("no model of %s: left out" % row.model)
@@ -137,10 +137,9 @@ class Body:
 		# About x, y and z of the drawing, which are x, -z and y here.
 		var turn := Basis(Vector3.UP, deg_to_rad(row.turn[2])) * Basis(Vector3.FORWARD, deg_to_rad(row.turn[1])) * Basis(Vector3.RIGHT, deg_to_rad(row.turn[0]))
 		var place := Transform3D(turn, at)
-		if HANDS.has(row.bone) and row.has("grip"):
-			# The hand holds the piece by its grip, turned as it turns the hero's sword.
-			var hold: Transform3D = clips.meta.socket_transform(clips.meta.socket(HANDS[row.bone]))
-			place = Transform3D(hold.basis * turn, at) * Transform3D(Basis.IDENTITY, -Vector3(row.grip[0], row.grip[1], row.grip[2]))
+		if told.get("hands", {}).has(row.bone) and Parts.has(str(row.model)):
+			# The one rule (hand_hold.gd): place the thing in this body's own hand.
+			place = HandHold.place(HandHold.hand_from_dict(told.hands[row.bone]), Parts.thing(str(row.model)))
 		piece.transform = place
 		worn.append(piece)
 		only.append(row.only)
@@ -176,6 +175,24 @@ class Body:
 			if above < 0:
 				skeleton.set_bone_pose_position(i, skeleton.get_bone_rest(i).origin + (now.origin - rest_at.origin) * float(told.leg))
 		skeleton.force_update_all_bone_transforms()
+
+	## Takes one of its own poses: the human's clip, then what it turns of its own joints; shows what it has in that pose.
+	func pose(clips: Clips, named: String) -> void:
+		if told.has("own_poses"):
+			hold(named)
+			return
+		var row: Array = told.poses[named]
+		clips.seek(str(row[0]), float(row[1]))
+		take(clips)
+		for joint: String in row[2] if row.size() > 2 else {}:
+			var i := skeleton.find_bone(joint)
+			var on := Basis(Vector3.UP, deg_to_rad(row[2][joint][1])) * Basis(Vector3.RIGHT, deg_to_rad(row[2][joint][0]))
+			var turned := on * skeleton.get_bone_global_pose(i).basis
+			var above := skeleton.get_bone_global_pose(skeleton.get_bone_parent(i)).basis
+			skeleton.set_bone_pose_rotation(i, (above.inverse() * turned).get_rotation_quaternion())
+			skeleton.force_update_all_bone_transforms()
+		for i in worn.size():
+			worn[i].visible = only[i].is_empty() or named in only[i]
 
 
 var drive: Driver
@@ -367,24 +384,6 @@ func _new(kind: String, at: Vector3, turned: float) -> Body:
 	return body
 
 
-func _pose(body: Body, pose: String) -> void:
-	if body.told.has("own_poses"):
-		body.hold(pose)
-		return
-	var row: Array = body.told.poses[pose]
-	clips.seek(str(row[0]), float(row[1]))
-	body.take(clips)
-	for joint: String in row[2] if row.size() > 2 else {}:
-		var i := body.skeleton.find_bone(joint)
-		var on := Basis(Vector3.UP, deg_to_rad(row[2][joint][1])) * Basis(Vector3.RIGHT, deg_to_rad(row[2][joint][0]))
-		var turned := on * body.skeleton.get_bone_global_pose(i).basis
-		var above := body.skeleton.get_bone_global_pose(body.skeleton.get_bone_parent(i)).basis
-		body.skeleton.set_bone_pose_rotation(i, (above.inverse() * turned).get_rotation_quaternion())
-		body.skeleton.force_update_all_bone_transforms()
-	for i in body.worn.size():
-		body.worn[i].visible = body.only[i].is_empty() or pose in body.only[i]
-
-
 func _near() -> void:
 	var out := {}
 	view.player.visible = false
@@ -392,7 +391,7 @@ func _near() -> void:
 		var bodies: Array[Body] = []
 		for i in TURNS.size():
 			bodies.append(_new(kind, _spot, TURNS[i]))
-			_pose(bodies[i], "ready")
+			bodies[i].pose(clips, "ready")
 		if bodies[0].told.has("own_poses"):
 			bodies.pop_back().free()
 		else:
@@ -423,7 +422,7 @@ func _acts() -> void:
 	for kind in _kinds:
 		var body := _new(kind, _spot, TURNS[0])
 		for pose: String in body.poses().slice(1):
-			_pose(body, pose)
+			body.pose(clips, pose)
 			# As near as all of it is in the picture, and in its middle.
 			var off := NEAR
 			var high := 0.5
@@ -474,7 +473,7 @@ func _chest() -> void:
 	for kind in _kinds:
 		var body := _new(kind, _spot, 0.0)
 		if "shut" in body.poses():
-			_pose(body, "shut")
+			body.pose(clips, "shut")
 			alike.append(body)
 		else:
 			body.free()
@@ -552,7 +551,7 @@ func _play() -> void:
 	for kind in _kinds:
 		var body := _new(kind, _spot + _across() * 0.45, 25.0)
 		for pose: String in body.poses():
-			_pose(body, pose)
+			body.pose(clips, pose)
 			out["%s_%s" % [kind, pose]] = {"body": _box(body), "hero": _hero_box()}
 			await _save("play/%s_%s" % [kind, pose])
 		body.free()
@@ -571,7 +570,7 @@ func _beside_the_hero(name: String, from: Vector3, way: Vector3) -> void:
 	var bodies: Array[Body] = []
 	for i in _kinds.size():
 		bodies.append(_new(_kinds[i], from + way * 1.15 * (i + 1), 25.0))
-		_pose(bodies[i], "ready")
+		bodies[i].pose(clips, "ready")
 	var told := {"hero": _hero_box()}
 	for i in bodies.size():
 		told[_kinds[i]] = _box(bodies[i])
@@ -594,7 +593,7 @@ func _masks() -> void:
 	var shown := {"hero": view.player}
 	for kind in _all():
 		var body := _new(kind, _spot, 25.0)
-		_pose(body, "ready")
+		body.pose(clips, "ready")
 		shown[kind] = body
 	for bird in BIRDS:
 		var model: Node3D = (load("res://wildlife/bodies/%s.glb" % bird) as PackedScene).instantiate()
@@ -690,7 +689,7 @@ func _crypt() -> void:
 	view.player.rotation.y = deg_to_rad(-20.0)
 	for kind in _kinds:
 		var body := _new(kind, here + way * 1.4, 25.0)
-		_pose(body, "ready")
+		body.pose(clips, "ready")
 		out[kind] = {"body": _box(body), "hero": _hero_box()}
 		await _save("crypt/%s" % kind)
 		body.free()

@@ -548,15 +548,15 @@ func _numbered(outline: Node, far: Array[int], camera: Camera3D) -> String:
 		else "the mask holds %s" % [drawn.keys()]
 
 
-## A sword half behind a house, seen from the camera: rimmed, since a sight line reaches the
+## A sword half behind a tower, seen from the camera: rimmed, since a sight line reaches the
 ## end that sticks out, and in the capture the rim stops at the wall and the roof instead of
 ## showing through them.
 func _outline_cover() -> String:
 	var cells := _land()
 	var across := Vector2(-_toward.y, _toward.x)
-	var house := Vector2i((START - _toward * 1.2).floor())
+	var tower := Vector2i((START - _toward * 1.2).floor())
 	var sword := START - _toward * 2.6 + across * 0.7
-	cells[house].feature = "house"
+	cells[tower].feature = "landmark"
 	var world := Floor.new(cells, START)
 	world.observations.items = [_row(401, "剣", sword, "sword")]
 	world.answers = {401: ""}
@@ -568,9 +568,9 @@ func _outline_cover() -> String:
 		failure = "could not capture"
 	drive.hold(KEY_ALT, true)
 	drive.frame()
-	print("cover: house %s sword %s rimmed %s" % [house, sword, drive.view.objects.rimmed()])
+	print("cover: tower %s sword %s rimmed %s" % [tower, sword, drive.view.objects.rimmed()])
 	if failure == "" and drive.view.objects.rimmed() != [401]:
-		failure = "the sword sticking out past the house was not rimmed"
+		failure = "the sword sticking out past the tower was not rimmed"
 	if failure == "" and not await _still("outline_cover_alt"):
 		failure = "could not capture"
 	drive.hold(KEY_ALT, false)
@@ -578,23 +578,23 @@ func _outline_cover() -> String:
 	return failure
 
 
-## Items wholly behind a house, one low behind its wall and one further back behind its roof:
+## Items wholly behind a tower, one low behind its wall and one further back behind its roof:
 ## neither Alt nor a reported drop rims them, and the picture does not change. The same items
-## on the same ground without the house are both rimmed.
+## on the same ground without the tower are both rimmed.
 func _outline_hidden() -> String:
 	for built: bool in [true, false]:
-		var failure := await _behind_house(built)
+		var failure := await _behind_tower(built)
 		if failure != "":
 			return failure
 	return ""
 
 
-func _behind_house(built: bool) -> String:
+func _behind_tower(built: bool) -> String:
 	var cells := _land()
-	var house := Vector2i((START - _toward * 1.2).floor())
+	var tower := Vector2i((START - _toward * 1.2).floor())
 	if built:
-		cells[house].feature = "house"
-	var middle := Vector2(house) + Vector2.ONE * 0.5
+		cells[tower].feature = "landmark"
+	var middle := Vector2(tower) + Vector2.ONE * 0.5
 	var world := Floor.new(cells, START)
 	world.observations.items = [
 		_row(411, "剣", middle - _toward * 0.9, "sword"),
@@ -617,13 +617,13 @@ func _behind_house(built: bool) -> String:
 	var changed := _changed(plain, _picture())
 	drive.hold(KEY_ALT, false)
 	await drive.dispose()
-	print("behind a house %s: rimmed %s, %d pixels changed" % [built, lit, changed])
+	print("behind a tower %s: rimmed %s, %d pixels changed" % [built, lit, changed])
 	if not shot:
 		return "could not capture"
 	if lit != ([] if built else [411, 412]):
-		return "items wholly behind a house (built: %s) rimmed %s" % [built, lit]
+		return "items wholly behind a tower (built: %s) rimmed %s" % [built, lit]
 	if plain != null and (changed == 0) != built:
-		return "Alt changed %d pixels, house built: %s" % [changed, built]
+		return "Alt changed %d pixels, tower built: %s" % [changed, built]
 	return ""
 
 

@@ -4,7 +4,7 @@
 uniform sampler2D scene : hint_screen_texture, filter_linear, repeat_disable;
 uniform float memory : hint_range(0.0, 1.0) = 1.0;
 // Linear light. It has to stay darker than what it covers, so daylight.gd names it by the hour.
-uniform vec3 dusk = vec3(0.14, 0.15, 0.21);
+uniform vec3 dusk = vec3(0.105, 0.112, 0.158);
 
 #ifdef OWN_LOOK
 #include "res://plants/plant.gdshaderinc"

@@ -197,6 +197,7 @@ impl Land {
         Some(row.records.as_ref()?.views[block.index][x % WIDTH])
     }
 
+    /// Whether something is known to stand in the way there.
     pub(super) fn blocked(&self, cell: Cell) -> bool {
         self.block(cell)
             .is_some_and(|b| (b.blocked | b.taken) & bit(cell.x as usize) != 0)

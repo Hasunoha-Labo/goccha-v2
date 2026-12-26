@@ -153,21 +153,25 @@ func _maps() -> void:
 
 func _judged() -> void:
 	var window: Control = _window()
-	for i in 2000:
+	var until := Time.get_ticks_msec() + 20_000
+	while Time.get_ticks_msec() < until:
 		await process_frame
 		if GocchaEditedMap.ready() and window.entries.all(func(entry: RefCounted) -> bool: return not entry.verdict.is_empty()):
 			break
+		OS.delay_msec(1)
 	for i in 3:
 		await process_frame
 
 
 func _until(scene: String) -> bool:
-	for i in 900:
+	var until := Time.get_ticks_msec() + 20_000
+	while Time.get_ticks_msec() < until:
 		await process_frame
 		if current_scene != null and current_scene.scene_file_path == scene:
 			for j in 4:
 				await process_frame
 			return true
+		OS.delay_msec(1)
 	return false
 
 

@@ -45,16 +45,16 @@ func _wears_out_and_is_mended() -> String:
 		failure = await fight.wear(await fight.carried("sword"))
 	if failure != "":
 		return failure
-	if _mark() != null:
-		return "a sword with 14 of 40 left is marked"
-	failure = await _strike(8)
+	if _mark() != null or _left().condition in ["worn", "broken"]:
+		return "a sword with %s left is marked from the start" % _left()
+	failure = await _strike("worn")
 	if failure == "":
-		failure = _told("硫黄製の剣が傷んできた（8/40）", MarkRow.piece(UiStyle.voxel_texture("sil_rhand"), false))
+		failure = _told("硫黄製の剣が傷んできた（%d/%d）" % [_left().points, _left().max], MarkRow.piece(UiStyle.voxel_texture("sil_rhand"), false))
 	if failure != "":
 		return failure
 	if view.sounds._world_voice.has_meta("cue") or view.player.worn().hand != "sword":
 		return "the sword breaks before its time"
-	failure = await _strike(0)
+	failure = await _strike("broken")
 	if failure == "":
 		failure = _told("硫黄製の剣が壊れた！", MarkRow.piece(UiStyle.voxel_texture("sil_rhand"), true))
 	if failure != "":
@@ -70,20 +70,21 @@ func _held() -> Mesh:
 	return weapon.mesh if weapon != null else null
 
 
-## Strikes until the sword has `points` left.
-func _strike(points: int) -> String:
-	return await fight._walk_until(func() -> bool: return _left() == points, func() -> Vector2:
+## Strikes until the sword is in that condition.
+func _strike(condition: String) -> String:
+	return await fight._walk_until(func() -> bool: return _left().condition == condition, func() -> Vector2:
 		var answer: String = view.port.query_attack(fight.foe_id)
-		if answer == "" and _left() > points:
+		if answer == "" and _left().condition != condition:
 			drive.tap(KEY_J)
 		return -fight.apart().normalized() if answer == "out_of_reach" else Vector2.ZERO)
 
 
-func _left() -> int:
+## What the bag tells of how long the sword in the hand still lasts.
+func _left() -> Dictionary:
 	for row: Dictionary in view.port.objects.bag.items:
 		if row.equipped and row.slot == "hand":
-			return row.durability.points
-	return -1
+			return row.durability
+	return {"points": -1, "max": -1, "condition": "nothing in the hand"}
 
 
 ## The mark at the top left for what the hand holds.
@@ -109,8 +110,10 @@ func _mend() -> String:
 			drive.click(MOUSE_BUTTON_LEFT, button.get_global_rect().get_center())
 	await _frame()
 	await _frame()
-	if _left() != 30 or _mark() != null or _held() != ItemLook.mesh("sword", "sulfur"):
-		return "the kit left %d, a mark %s and a hand of '%s'" % [_left(), _mark(), view.player.worn().hand]
+	var mended: float = _left().max * WornOut.item("repair_kit").kind.supply.effect.repair.up_to_permille / 1000.0
+	# Less than a point is told as one.
+	if absf(_left().points - mended) >= 1.0 or _mark() != null or _held() != ItemLook.mesh("sword", "sulfur"):
+		return "the kit left %s, a mark %s and a hand of '%s'" % [_left(), _mark(), view.player.worn().hand]
 	if not view.inventory._footer.text.contains("硫黄製の剣　直した"):
 		return "the bag says %s" % view.inventory._footer.text
 	return ""

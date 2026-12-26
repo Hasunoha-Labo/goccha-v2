@@ -51,6 +51,22 @@ pub fn sizes() -> Vec<(&'static str, i32)> {
     ]
 }
 
+/// Longest side of a building whose ground footprint spans `wide` by `deep` cells across `storeys`,
+/// with its door facing `out` and `has_porch` telling whether a porch projects from the door wall.
+pub fn building(wide: i32, deep: i32, storeys: i32, out: (i32, i32), has_porch: bool) -> i32 {
+    // Eaves overhang both horizontal axes (~0.41 m); a porch adds ~0.25 m along the door axis.
+    const EAVE: i32 = 416;
+    const PORCH: i32 = 256;
+    const STOREY: i32 = 1280;
+    let along = |cells: i32, door_axis: bool| {
+        cells * UNITS_PER_TILE + EAVE + if has_porch && door_axis { PORCH } else { 0 }
+    };
+    let height = storeys * STOREY + STOREY;
+    along(wide, out.0 != 0)
+        .max(along(deep, out.1 != 0))
+        .max(height)
+}
+
 /// None for what the land itself is drawn with, seen or not.
 pub(super) fn feature(feature: Feature) -> Option<i32> {
     match feature {
@@ -60,7 +76,7 @@ pub(super) fn feature(feature: Feature) -> Option<i32> {
         Feature::Landmark => Some(9088),
         Feature::Entrance => Some(2240),
         Feature::Shaft => Some(1229),
-        Feature::CaveMouth => Some(1024),
+        Feature::CaveMouth => Some(2944),
         Feature::Tree | Feature::Pillar | Feature::Opening => None,
     }
 }

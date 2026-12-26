@@ -43,7 +43,7 @@ const Driver := preload("res://explore/tests/driver.gd")
 const Daylight := preload("res://explore/daylight.gd")
 const Kit := preload("res://explore/v1_look/kit.gd")
 const Wildlife := preload("res://wildlife/wildlife.gd")
-const Turns := preload("res://wildlife/tests/turns.gd")
+const Turns := preload("res://wildlife/turns.gd")
 const FONT := preload("res://assets/MPLUSRounded1c-Medium.ttf")
 const OUT := "/out"
 const FPS := 30
@@ -707,6 +707,7 @@ func _film(id: String) -> void:
 					_title.text = "%s%s　%s%s" % [Wildlife.kind(id).name_ja, "（子）" if row.stage == "young" else "",
 						TITLES[actor.clip] + ("・曲がる" if part[2] != 0.0 else ""), "　試験用の透ける水" if _tank.visible else "　水は省いて写す" if _on_water(id) else ""]
 					frame += 1
+					view.terrain.run_wind(1.0 / FPS)
 					await RenderingServer.frame_post_draw
 					_save(root.get_texture().get_image(), "%s/frame_%04d.png" % [id, frame])
 			actor.node.free()
@@ -752,6 +753,7 @@ func _stand(id: String) -> void:
 					var at := fposmod(i / float(FPS) + 0.7 * k, float(said.seconds)) if near or not said.has("cuts") else Turns.at(said, k, Turns.stood(k) + i / float(FPS))
 					actors[k].player.seek(at, true)
 				frame += 1
+				view.terrain.run_wind(1.0 / FPS)
 				await RenderingServer.frame_post_draw
 				_save(root.get_texture().get_image(), "%s/frame_%04d.png" % [id, frame])
 			for actor in actors:
@@ -846,6 +848,7 @@ func _herd() -> void:
 				var above: Vector2 = view.camera.unproject_position(actor.node.position + Vector3.UP * (float(actor.row.high_m[1]) + 0.12))
 				one[3].position = above - Vector2(one[3].size.x / 2.0, one[3].size.y)
 			frame += 1
+			view.terrain.run_wind(1.0 / FPS)
 			await RenderingServer.frame_post_draw
 			_save(root.get_texture().get_image(), "herd/frame_%04d.png" % frame)
 		for one: Array in herd:

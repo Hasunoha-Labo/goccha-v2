@@ -23,7 +23,7 @@ const BARE_REACH := 0.12
 const REACH_MIN := 0.03
 ## The end of a part lies this far along the way to the end of its mesh.
 const TIP_INSET := 0.85
-const MAX_CACHE := 32
+const MAX_CACHE := 64
 ## Bones that carry nothing: lids, brows and the eyes of the dead.
 const COSMETIC_BONES: Array[String] = ["eye_core", "eyes_happy"]
 const COSMETIC_PREFIXES: Array[String] = ["eyelid", "ko_", "brow_"]
@@ -113,9 +113,9 @@ static func measure(skeleton: Skeleton3D) -> Shape:
 		part.name = skeleton.get_bone_name(bone)
 		part.rest = skeleton.get_bone_global_rest(bone)
 		shape.parts.append(part)
-	if key != "":
+	if not key.is_empty():
 		if _cache.size() >= MAX_CACHE:
-			_cache.clear()
+			_cache.erase(_cache.keys()[0])
 		_cache[key] = shape
 	return shape
 
@@ -167,15 +167,29 @@ static func _is_cosmetic(bone_name: String) -> bool:
 	return false
 
 
-## "" when a mesh has no skin, which is not kept.
-static func _cache_key(skeleton: Skeleton3D, meshes: Array[MeshInstance3D]) -> String:
-	var parts := PackedStringArray()
+## [] when a mesh has no skin, which is not kept.
+## Keyed by every input measure() reads: skeleton bone names, parents and rest transforms, plus each
+## visible skinned mesh's identity, surfaces, bounds and resolved rest binds (not Skin instance ID).
+static func _cache_key(skeleton: Skeleton3D, meshes: Array[MeshInstance3D]) -> Array:
+	var bone_count := skeleton.get_bone_count()
+	var key: Array = [bone_count]
+	for bone in bone_count:
+		key.append(skeleton.get_bone_parent(bone))
+		key.append(skeleton.get_bone_name(bone))
+		key.append(skeleton.get_bone_rest(bone))
+	key.append(meshes.size())
 	for drawn in meshes:
 		if drawn.skin == null:
-			return ""
-		parts.append("%d:%d" % [drawn.mesh.get_instance_id(), drawn.skin.get_instance_id()])
-	parts.append(str(skeleton.get_bone_count()))
-	return "|".join(parts)
+			return []
+		key.append(drawn.mesh.get_instance_id())
+		key.append(drawn.mesh.get_surface_count())
+		key.append(drawn.mesh.get_aabb())
+		var binds := _binds(skeleton, drawn.skin)
+		key.append(binds.size())
+		for bind: Array in binds:
+			key.append(bind[0])
+			key.append(bind[1])
+	return key
 
 
 static func _skinned_meshes(skeleton: Skeleton3D) -> Array[MeshInstance3D]:

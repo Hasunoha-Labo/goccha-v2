@@ -12,6 +12,7 @@ const PlacedView := preload("res://explore/placed_view.gd")
 const Things := preload("res://explore/see_through/things.gd")
 const OwnLook := preload("res://explore/see_through/own_look.gd")
 const Prepare := preload("res://explore/see_through/prepare.gd")
+const Plants := preload("res://plants/plants.gd")
 const Water := preload("res://explore/water/water.gd")
 const LID := preload("res://explore/v1_look/lid.gdshader")
 ## Cells along a chunk's side.
@@ -62,6 +63,8 @@ var _chunks := {}
 var _last_centre := Vector2.INF
 ## Cells whose ground is left open for a stair mouth that LandView draws, with what is left of it.
 var _openings := {}
+## Cells whose generic rock ridges are suppressed once a known cave outcrop replaces them.
+var _suppressed_rock := {}
 ## The ground of such cells while it comes or goes.
 var _lids: Dictionary[Vector2i, Node3D] = {}
 ## Cells where no plant of the meadow is drawn.
@@ -69,6 +72,7 @@ var _cleared := {}
 var _things := Things.new()
 ## The water above ground, null where there is none, once it was asked for.
 var _water: Water
+var _wind_time := 0.0
 var _poured := false
 var _entered := false
 
@@ -240,6 +244,22 @@ func open_ground(cell: Vector2i, open: bool, left := PackedVector2Array()) -> vo
 	_rebuild(_key(cell))
 
 
+## Suppresses generic rock ridges on `cells` once a known cave mouth outcrop replaces them,
+## or restores them if the mouth leaves. Before discovery, rock draws as ordinary terrain.
+func suppress_rock(cells: Array[Vector2i], suppressed: bool) -> void:
+	var dirty := {}
+	for cell in cells:
+		if suppressed == _suppressed_rock.has(cell):
+			continue
+		if suppressed:
+			_suppressed_rock[cell] = true
+		else:
+			_suppressed_rock.erase(cell)
+		dirty[_key(cell)] = true
+	for key: Vector2i in dirty:
+		_rebuild(key)
+
+
 ## Draws no plants of the meadow in `cells` any more: something stands there that is seen through.
 func clear_meadow(cells: Array[Vector2i]) -> void:
 	for cell in cells:
@@ -307,7 +327,8 @@ func _rebuild(key: Vector2i) -> void:
 
 
 func _build(key: Vector2i) -> void:
-	var chunk := Kit.chunk(_terrain(key), _bounds(key), step_metres, _openings, cave.ground if cave != null else null)
+	var chunk := Kit.chunk(_terrain(key), _bounds(key), step_metres, _openings,
+			cave.ground if cave != null else null, _suppressed_rock)
 	if cave != null:
 		cave.walls.build(chunk, _bounds(key), _middle_height)
 	elif _pour() != null:
@@ -325,6 +346,12 @@ func _build(key: Vector2i) -> void:
 func run_water(delta: float, daylight: Node) -> void:
 	if _water != null:
 		_water.advance(delta, daylight)
+
+
+## Lets the plants' wind run on by `delta` seconds, on this view's own clock.
+func run_wind(delta: float) -> void:
+	_wind_time = fposmod(_wind_time + maxf(delta, 0.0), Plants.WIND_ROUND)
+	Plants.set_wind_time(_wind_time)
 
 
 func _pour() -> Water:
@@ -458,7 +485,7 @@ func natural_met(cell: Vector2i, ray: Kit.Picking, from: Vector3, along: Vector3
 
 ## The boxes of the tree or rock standing in a cell, in world space.
 func standing_in(cell: Vector2i) -> Array[AABB]:
-	if not _area.has_point(cell):
+	if not _area.has_point(cell) or _suppressed_rock.has(cell):
 		return []
 	return Kit.natural_boxes(_terrain(_key(cell)), cell, step_metres)
 

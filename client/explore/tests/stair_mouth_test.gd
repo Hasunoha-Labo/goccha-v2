@@ -159,7 +159,7 @@ func _opens_and_closes() -> String:
 	if absf(drawn - feet.y) > 0.002 or feet.y > 2 * STEP - 0.1:
 		return "in the mouth the feet are at %.3f, the flight drawn at %.3f" % [feet.y, drawn]
 	# Another thing there, or nothing, and the entrance again: each dissolves, and the ground with it.
-	for feature: String in ["house", "entrance", "", "shaft", "house", "cave_mouth", "", "entrance"]:
+	for feature: String in ["landmark", "entrance", "", "shaft", "landmark", "cave_mouth", "", "entrance"]:
 		var opens := feature in OPEN
 		land.apply({MOUTH: _entry(feature)})
 		land.advance(LandView.REVEAL * 0.5)
@@ -188,7 +188,7 @@ func _never_a_hole() -> String:
 	for run in 200:
 		var told := []
 		for change in 4:
-			var entry := _entry(["entrance", "cave_mouth", "shaft", "house", "tower", ""][random.randi() % 6])
+			var entry := _entry(["entrance", "cave_mouth", "shaft", "landmark", "tower", ""][random.randi() % 6])
 			entry.visible = random.randf() < 0.7
 			told.append(entry.feature)
 			land.apply({MOUTH: entry})

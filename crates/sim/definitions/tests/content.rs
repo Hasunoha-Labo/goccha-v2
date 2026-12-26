@@ -126,17 +126,6 @@ fn a_broken_reference_is_named_by_file_field_and_reason() {
             "no enemy has the id absent",
         ),
         (
-            change(
-                Kind::Dwellers,
-                None,
-                "/places/watchtower",
-                json!([{"enemy": "cave_bat", "count": 1}, {"enemy": "cave_bat", "count": 2}]),
-            ),
-            DWELLERS,
-            "places.watchtower[1].enemy",
-            "given twice",
-        ),
-        (
             chests("/contents/gear/kinds/1/item", json!("salve")),
             CHESTS,
             "contents.gear.kinds[1].item",
@@ -1075,6 +1064,55 @@ fn every_ground_is_of_one_known_substance() {
             (&*refused.file, &*refused.field),
             (SUBSTANCES, "records[0].id")
         );
+    }
+    // What a ground is of has to say how it rings (hardness and absorbent), within their bounds.
+    let mut checked = std::collections::BTreeSet::new();
+    for (_, id) in grounds {
+        if !checked.insert(id.as_str()) {
+            continue;
+        }
+        let target_file = if SHIPPED.substances().iter().any(|s| s.id == *id) {
+            SUBSTANCES
+        } else {
+            "content/materials/materials.json"
+        };
+        for (property, wrong) in [
+            ("hardness", None),
+            ("hardness", Some(0)),
+            ("hardness", Some(101)),
+            ("absorbent", None),
+            ("absorbent", Some(-1)),
+            ("absorbent", Some(101)),
+        ] {
+            let refused = Content::read(|file| {
+                let text = fs::read_to_string(root().join(file))?;
+                if file != target_file {
+                    return Ok(text);
+                }
+                let mut table: Value = serde_json::from_str(&text).unwrap();
+                let record = table["records"]
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .find(|row| row["id"] == json!(id.as_str()))
+                    .unwrap();
+                let own = record["properties_percent"].as_object_mut().unwrap();
+                match wrong {
+                    None => own.remove(property),
+                    Some(value) => own.insert(property.into(), json!(value)),
+                };
+                Ok(table.to_string())
+            })
+            .unwrap_err();
+            assert_eq!(refused.file, target_file);
+            // A missing one is told by the whole, a wrong one by itself.
+            let (at, told) = match wrong {
+                None => (".properties_percent".into(), &refused.reason),
+                Some(_) => (format!(".properties_percent.{property}"), &refused.field),
+            };
+            assert!(refused.field.ends_with(&at), "{id}: {}", refused.field);
+            assert!(told.contains(property), "{id}: {told}");
+        }
     }
 }
 

@@ -36,6 +36,30 @@
       }
     },
     {
+      "gear": {
+        "item": "dagger",
+        "material": "iron",
+        "worn_points": 0,
+        "labelled": true
+      }
+    },
+    {
+      "gear": {
+        "item": "hatchet",
+        "material": "iron",
+        "worn_points": 0,
+        "labelled": true
+      }
+    },
+    {
+      "gear": {
+        "item": "mace",
+        "material": "iron",
+        "worn_points": 0,
+        "labelled": true
+      }
+    },
+    {
       "supply": {
         "item": "travel_ration",
         "count": 3

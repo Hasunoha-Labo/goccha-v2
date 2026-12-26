@@ -1,8 +1,8 @@
 mod shipped;
 
 use goccha_sim::explore::definitions::content::{
-    ABILITIES, CARAVAN, CHESTS, DEPARTURE, DWELLERS, ENEMIES, ITEMS, LOOT, MATERIALS, PEOPLE,
-    PRICES, RESCUE, SHOP, SHOPKEEPER, SUBSTANCES, THINGS, TRADING_HOUSE,
+    ABILITIES, ANIMALS, CARAVAN, CHESTS, DEPARTURE, DWELLERS, ENEMIES, ITEMS, LOOT, MATERIALS,
+    PEOPLE, PRICES, RESCUE, SHOP, SHOPKEEPER, SUBSTANCES, THINGS, TRADING_HOUSE,
 };
 use goccha_sim::explore::{
     Cell, Command, MoveIntent, Observation, ObservedId, PickupRefusal, RegionInput, Rejected,
@@ -171,6 +171,7 @@ fn cli_reads_the_json_definitions_when_it_starts() {
         SUBSTANCES,
         ITEMS,
         ENEMIES,
+        ANIMALS,
         PEOPLE,
         ABILITIES,
         DWELLERS,
@@ -187,8 +188,8 @@ fn cli_reads_the_json_definitions_when_it_starts() {
     ] {
         put(file, &shipped(file));
     }
-    // Four seconds in, the shopkeeper is in sight.
-    let scene = "v1 region 7 64 256\nadvance 15625\n";
+    // The mason's stone lies where a journey begins.
+    let scene = "v1 region 7 64 0\nadvance 15625\n";
     put("client/scenarios/trial.scenario", scene);
     let run = || {
         Process::new(env!("CARGO_BIN_EXE_scenario"))
@@ -198,18 +199,22 @@ fn cli_reads_the_json_definitions_when_it_starts() {
             .unwrap()
     };
     let before = String::from_utf8(run().stdout).unwrap();
-    assert!(before.contains("ミナ") && !before.contains("カナ"));
+    assert!(before.contains("石材") && !before.contains("石板"));
 
-    let edit = |file: &str, from: &str, to: &str| {
+    let edit = |file: &str, from: &str, to: &str, once: bool| {
         let text = shipped(file);
-        assert_eq!(text.matches(from).count(), 1, "{from}");
-        put(file, &text.replace(from, to));
+        if once {
+            assert_eq!(text.matches(from).count(), 1, "{from}");
+        } else {
+            assert!(text.contains(from), "{from}");
+        }
+        put(file, &text.replacen(from, to, 1));
     };
-    edit(SHOPKEEPER, "ミナ", "カナ");
+    edit(ITEMS, "石材", "石板", true);
     let after = String::from_utf8(run().stdout).unwrap();
-    assert_eq!(after, before.replace("ミナ", "カナ"));
+    assert_eq!(after, before.replace("石材", "石板"));
 
-    edit(ENEMIES, "\"chitin_scrap\"", "\"chitin_crumb\"");
+    edit(ENEMIES, "\"chitin_scrap\"", "\"chitin_crumb\"", false);
     let refused = run();
     assert!(!refused.status.success() && refused.stdout.is_empty());
     assert_eq!(
@@ -231,7 +236,7 @@ fn runtime_changes_affect_motion_but_remote_definitions_stay_private() {
 
     // Both scenarios replace the live population. Hidden rows precede the
     // visible item so even a shift in its observed ID would be a leak.
-    let nearby = "item\t3\t117248\t98816\tMarker\t20\n";
+    let nearby = "item\t3\t130560\t98816\tMarker\t20\n";
     let with_remote = [
         "item\t1\t512\t512\tSecret\t1\n",
         "resident\t{\"id\": 2, \"name\": \"Remote\", \"position\": {\"x\": 512, \"y\": 512}, \"commute\": null}\n",

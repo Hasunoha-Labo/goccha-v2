@@ -202,10 +202,36 @@ fn whoever_arrives_remembers_nothing() {
         let people = &world.individuals;
         let mut below = people.fighters();
         below.retain(|&id| people.plane(id) != Plane::default());
+        assert!(!below.is_empty());
         let known = |id| people.read_character(id, |_, _, known| known.entities());
-        let known: Vec<_> = below.into_iter().flat_map(known).collect();
-        assert!(!known.is_empty());
-        assert!(known.iter().all(|e| e.last_seen_tick == arrived));
+        assert!(
+            below
+                .iter()
+                .copied()
+                .flat_map(known)
+                .all(|e| e.last_seen_tick == arrived)
+        );
+        let seen_ticks = |id| {
+            use crate::explore::step::Seen;
+            people.read_observer(id, |s, _| {
+                s.into_iter()
+                    .flat_map(|s| s.records.values())
+                    .filter_map(|k| match &k.state {
+                        Seen::Item(s)
+                        | Seen::Resident(s)
+                        | Seen::Combatant(s)
+                        | Seen::Held(s)
+                        | Seen::Sack(s)
+                        | Seen::Chest(s, _)
+                        | Seen::Cart(s, _) => Some(s.last_seen_tick),
+                        Seen::Carried => None,
+                    })
+                    .collect::<Vec<_>>()
+            })
+        };
+        let ticks: Vec<_> = below.iter().copied().flat_map(seen_ticks).collect();
+        assert!(!ticks.is_empty());
+        assert!(ticks.into_iter().all(|tick| tick == arrived));
         let memory = world.individuals.close_eyes(world.control.0);
         world
             .individuals
@@ -276,7 +302,7 @@ fn nobody_underground_is_missed_meanwhile() {
             there.extend(people.residents());
             there.retain(|&id| id != world.control.0);
             let one = |id| {
-                let (at, facing) = people.read_character(id, |at, m, _| (at, m.facing()));
+                let (at, facing) = people.read_body(id, |at, m| (at, m.facing()));
                 let alive = people.fighter(id).map(|f| f.alive());
                 format!("{:?} {at:?} {facing:?} {alive:?}", people.plane(id))
             };

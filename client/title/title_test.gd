@@ -7,6 +7,7 @@ const CaseRunner := preload("res://explore/tests/case_runner.gd")
 const RealFight := preload("res://explore/tests/real_fight.gd")
 const JourneyStart := preload("res://explore/tests/journey_start.gd")
 const MaterialLooks := preload("res://explore/material_looks.gd")
+const Shares := preload("res://actor/tests/shares.gd")
 const TITLE_SCENE := "res://title/title.tscn"
 
 
@@ -16,9 +17,10 @@ func _initialize() -> void:
 
 func _run() -> void:
 	root.size = Driver.game_window()
-	await CaseRunner.run(self, [_the_title_picks_any_world, _the_title_offers_what_there_is, _every_new_journey_has_a_world_of_its_own, _every_journey_reads_the_looks,
+	var cases := Shares.mine(get_script(), [_the_title_picks_any_world, _the_title_offers_what_there_is, _every_new_journey_has_a_world_of_its_own, _every_journey_reads_the_looks,
 			_a_map_that_cannot_be_kept, _chosen_once, _begun_once, _a_wait_can_be_given_up, _by_keys_alone, _each_journey_keeps_its_slot, _a_new_journey_risks_no_record,
-			_nothing_is_left_running, _left_while_down],
+			_nothing_is_left_running, _left_while_down])
+	await CaseRunner.run(self, cases,
 			_leave, func(ran: int) -> String: return "from the title and back: %d cases" % ran)
 
 
@@ -413,10 +415,12 @@ func _each_journey_keeps_its_slot() -> String:
 		var before := current_scene
 		await _tap(KEY_F9)
 		await _tap(KEY_F9)
-		for i in 900:
+		var until := Time.get_ticks_msec() + 20_000
+		while Time.get_ticks_msec() < until:
 			await process_frame
 			if current_scene != null and current_scene != before:
 				break
+			OS.delay_msec(1)
 		for i in 4:
 			await process_frame
 		var record: Node = current_scene.get_node("JourneySave")

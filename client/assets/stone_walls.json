@@ -1,6 +1,6 @@
 {
   "$schema": "../../tools/art/terrain/stone_walls.schema.json",
-  "version": 1,
+  "version": 2,
   "stones": [
     {
       "id": "dungeon",
@@ -251,6 +251,10 @@
   "places": [
     {
       "id": "ruins",
+      "stone": "built",
+      "side_tint": "#fff3de",
+      "top_tint": "#f4e9d6",
+      "grey": false,
       "face": {
         "folder": "v2",
         "picture": "tile_old_ruins_masonry",
@@ -266,6 +270,10 @@
     },
     {
       "id": "crypt",
+      "stone": "built",
+      "side_tint": "#f6f7e4",
+      "top_tint": "#eef0dc",
+      "grey": false,
       "face": {
         "folder": "v2",
         "picture": "tile_old_crypt_masonry",
@@ -281,6 +289,10 @@
     },
     {
       "id": "watchtower",
+      "stone": "built",
+      "side_tint": "#b9aa97",
+      "top_tint": "#c9bdab",
+      "grey": true,
       "face": {
         "folder": "v2",
         "picture": "tile_old_tower_masonry",
@@ -296,6 +308,10 @@
     },
     {
       "id": "abandoned_mine",
+      "stone": "cut",
+      "side_tint": "#e6dccb",
+      "top_tint": "#fff6e6",
+      "grey": false,
       "face": {
         "folder": "v1",
         "picture": "tile_bedrock",
@@ -311,6 +327,10 @@
     },
     {
       "id": "rock_cave",
+      "stone": "laid",
+      "side_tint": "#efe0c8",
+      "top_tint": "#fff6e6",
+      "grey": false,
       "face": {
         "folder": "v1",
         "picture": "tile_bedrock",

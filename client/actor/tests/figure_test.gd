@@ -5,6 +5,7 @@ extends SceneTree
 ## timings come from the motion metadata file, read here independently.
 
 const Figure := preload("res://actor/protagonist_figure.gd")
+const WeaponParts := preload("res://actor/weapon_parts.gd")
 const META_PATH := "res://assets/v1/actors/actor_player_wanderer_motion_meta.json"
 const DT := 1.0 / 60.0
 ## v1 ran the player at 240 mm per 100 ms tick.
@@ -270,7 +271,10 @@ func _sword_hangs_from_weapon_socket() -> String:
 	var mount := sword.get_parent()
 	if not mount is BoneAttachment3D or mount.bone_name != socket.bone:
 		return _done(figure, "the sword should hang from bone %s" % socket.bone)
+	# What it is held by lies where the socket has the middle of the fist.
 	var local := _socket_transform(socket)
+	var fist := Vector3(socket.godot_grip_m[0], socket.godot_grip_m[1], socket.godot_grip_m[2])
+	local = local.translated_local(fist - WeaponParts.grip("sword"))
 	if not sword.transform.is_equal_approx(local):
 		return _done(figure, "sword offset %s differs from the socket %s" % [sword.transform, local])
 	_run_line(figure, 2.2, V1_RUN_MPS, 0.7)

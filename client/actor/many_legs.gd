@@ -17,8 +17,7 @@ extends RefCounted
 ##   (doi 10.1242/jeb.130.1.155). Where between them the row of single lifts takes over is not measured there:
 ##   it is drawn from what each duty leaves room for.
 ## Turning on the spot, going aside and going back are the same: the places move, so the feet step.
-## It is for every body whose row has a `gait` (creature_bodies.gd); the beetle still steps by its clip and
-## creature_steps.gd, which says why.
+## It is for every body whose row has a `gait` (creature_bodies.gd).
 ##
 ## State changes once a tick of the world, and in between everything is a closed form of the clock, so any
 ## frame rate shows the same. Points are in the world, level; their y is the height over the ground.
@@ -88,6 +87,11 @@ const WAITS := 0.3
 const FURTHEST := 0.45
 ## A foot makes the gestures of a stand from when they have it this near to its place [m].
 const JOINS_IN := 0.002
+## The feet that go first to where a clip has them are there by this much of the time it takes over all of them.
+const FIRST := 0.55
+## How far a foot coasts at most that slows down as `x * (1 - x)^4` does, of the way it would go at its pace in that
+## time: the peak of that, at a fifth.
+const COASTS := 0.2 * 0.8 ** 4
 ## How much of the way to the middle of the feet that carry it the body goes.
 const LEANS := 0.1
 
@@ -147,8 +151,13 @@ var _seeded := 0.0
 ## How far the body leans now, and did as the feet were taken over.
 var _leans := Vector3.ZERO
 var _leant := Vector3.ZERO
-## What a clip took over from, or empty.
+## What a clip took over from, or empty; how long it takes over them, how fast each foot was about to go on in its
+## swing then, how long it coasts on so and how high a clip had it [s, m/s, s, m].
 var _left := PackedVector3Array()
+var _hands := 0.0
+var _swung := PackedVector3Array()
+var _coasts := PackedFloat32Array()
+var _held := PackedFloat32Array()
 
 
 ## Legs front to back, the left ones and then the right ones, as they stand: hips, knees and feet in one
@@ -545,7 +554,8 @@ func _steer(leg: int, places: PackedVector3Array, paces: PackedVector3Array, hip
 	var hip := _level(hips[leg]) + _goes[leg] * (1.0 - _through[leg]) / _rate[leg]
 	goal = _between(leg, goal, places, paces, hips)
 	goal = hip + (goal - hip).limit_length(sqrt(maxf((_lengths[leg] * STRETCH) ** 2 - hips[leg].y ** 2, 0.0)))
-	_to[leg] += (goal - _to[leg]).limit_length(maxf(2.0 * pace, 1.0) * TICK)
+	var slew := maxf(pace if _through[leg] >= 0.75 else 2.0 * pace, 1.0) * TICK
+	_to[leg] += (goal - _to[leg]).limit_length(slew)
 
 
 ## The nearest to `goal` that a foot may land for its leg to keep clear of those beside it as they stand by then.
@@ -599,10 +609,7 @@ func feet(clock: float, by := PackedVector3Array()) -> PackedVector3Array:
 		var at := _to[i]
 		if not _is_down(i):
 			var way := minf(_through[i] + maxf(clock - _told, 0.0) * _rate[i], 1.0)
-			at = _over(i, smoothstep(0.06, 0.9, way))
-			# Up at once, over, and down onto its place.
-			at.y = _from[i].y * (1.0 - smoothstep(0.1, 1.0, way)) \
-					+ maxf(_high[i] - _from[i].y, 0.0) * smoothstep(0.0, 0.42, way) * (1.0 - smoothstep(0.5, 1.0, way))
+			at = _swing_point(i, way)
 		if rests:
 			_joined[i] = _joined[i] or by[i].length() < JOINS_IN
 			at += by[i] if _joined[i] else Vector3.ZERO
@@ -610,31 +617,46 @@ func feet(clock: float, by := PackedVector3Array()) -> PackedVector3Array:
 	return out
 
 
-## Where a foot is over the ground `share` of its swing on.
+func _swing_point(i: int, way: float) -> Vector3:
+	var u := clampf((way - 0.06) / 0.84, 0.0, 1.0)
+	var fast := smoothstep(1.2, 2.0, _rate[i] * _swing(i))
+	var at := _over(i, lerpf(u * u * (3.0 - 2.0 * u), u, 0.4 * fast * (1.0 - u * u)))
+	# Up at once, over, and down onto its place.
+	at.y = _from[i].y * (1.0 - smoothstep(0.1, 1.0, way)) \
+			+ maxf(_high[i] - _from[i].y, 0.0) * smoothstep(0.0, 0.38, way) * (1.0 - smoothstep(0.58, 1.0, way))
+	return at
+
+
+## Where a foot is over the ground `share` of its swing on. A wide sweep around its hip arcs outward
+## instead of cutting straight past the hip.
 func _over(leg: int, share: float) -> Vector3:
 	var straight := _from[leg].lerp(_to[leg], share)
-	if not _back[leg] or _hips.is_empty():
+	if _hips.is_empty():
 		return straight
 	var lifted := _level(_from[leg] - _hips[leg])
 	var lands := _level(_to[leg] - _hips[leg])
 	var was := _sides[leg].signed_angle_to(lifted, Vector3.UP)
-	var round_it := smoothstep(CROSSED.x, CROSSED.y, absf(was))
+	var will := _sides[leg].signed_angle_to(lands, Vector3.UP)
+	var round_it := smoothstep(CROSSED.x, CROSSED.y, absf(was)) if _back[leg] \
+			else smoothstep(0.8, 1.5, absf(will - was))
 	if round_it == 0.0:
 		return straight
-	var will := _sides[leg].signed_angle_to(lands, Vector3.UP)
-	var out := _sides[leg].normalized().rotated(Vector3.UP, lerpf(was, will, share)) * lerpf(lifted.length(), lands.length(), share)
+	var radius := lerpf(lifted.length(), lands.length(), share)
+	if not _back[leg]:
+		radius *= 1.0 - 0.16 * sin(PI * share)
+	var out := _sides[leg].normalized().rotated(Vector3.UP, lerpf(was, will, share)) * radius
 	return straight.lerp(_level(_hips[leg]) + out, round_it)
 
 
-## How far the body goes over the feet that carry it.
-func lean(clock: float) -> Vector3:
-	_leans = _leant.lerp(_leaning(feet(clock)), smoothstep(0.0, 0.15, clock - _seeded))
+## How far the body goes over the feet that carry it. `keep` scales it down as a blow lands.
+func lean(clock: float, keep := 1.0) -> Vector3:
+	_leans = _leant.lerp(_leaning(feet(clock)), smoothstep(0.0, 0.15, clock - _seeded)) * keep
 	return _leans
 
 
 ## The same while a clip takes the feet over, which are `at` now.
-func lean_out(at: PackedVector3Array, through: float) -> Vector3:
-	_leans = _leant.lerp(_leaning(at), smoothstep(0.0, 0.3, through)) * (1.0 - smoothstep(0.3, 1.0, through))
+func lean_out(at: PackedVector3Array, through: float, keep := 1.0) -> Vector3:
+	_leans = _leant.lerp(_leaning(at), smoothstep(0.0, 0.3, through)) * (1.0 - smoothstep(0.3, 1.0, through)) * keep
 	return _leans
 
 
@@ -654,10 +676,37 @@ func _leaning(at: PackedVector3Array) -> Vector3:
 	return (carried / load - middle) * LEANS * share
 
 
-## A clip takes the feet over from where they are drawn now.
-func hand_over(at: PackedVector3Array) -> void:
+## A clip takes the feet over from where they are drawn now, for `span` from `clock` on: one in the air does not
+## stop dead but coasts on, no further than where it was coming down: past that it would pull the body along, and that
+## the feet that stand. Without a clock they stop.
+func hand_over(at: PackedVector3Array, clock := -1.0, span := 0.0) -> void:
 	_left = at.duplicate()
 	_leant = _leans
+	_hands = span
+	_swung.resize(at.size())
+	_swung.fill(Vector3.ZERO)
+	_coasts.resize(at.size())
+	_coasts.fill(0.0)
+	_held.clear()
+	for foot in at:
+		_held.append(foot.y)
+	if clock < 0.0 or span <= 0.0 or _to.size() != at.size():
+		return
+	for i in at.size():
+		if _is_down(i) or at[i].y <= 0.004:
+			continue
+		var way := minf(_through[i] + maxf(clock - _told, 0.0) * _rate[i], 1.0)
+		var swings_at := _swing_point(i, way)
+		# A clip that the body turned in may have it elsewhere than its step round.
+		if at[i].distance_to(swings_at) > JOINS_IN:
+			continue
+		_held[i] = 0.0
+		var goes := (_swing_point(i, minf(way + TICK * _rate[i], 1.0)) - swings_at) / TICK
+		var quick := _level(goes).length()
+		if quick < 0.001:
+			continue
+		_swung[i] = Vector3(goes.x, maxf(goes.y, 0.0), goes.z)
+		_coasts[i] = minf(FIRST * span, _level(_to[i] - at[i]).length() / (COASTS * quick))
 
 
 ## Whether a clip is still taking them over.
@@ -665,11 +714,17 @@ func is_handing() -> bool:
 	return not _left.is_empty()
 
 
+## How high the last clip had `leg` when this one took it over, 0 for one that was in its swing.
+func left_height(leg: int) -> float:
+	return _held[leg] if leg < _held.size() else 0.0
+
+
 ## Where every foot is `through` (0..1) the way from there to where the clip has it, `to`: those in the air and
 ## the group of the most of them first, then the others. Empty once the clip has them all.
 func handed(to: PackedVector3Array, through: float) -> PackedVector3Array:
 	if _left.is_empty() or through >= 1.0:
 		_left.clear()
+		_leans = Vector3.ZERO
 		return PackedVector3Array()
 	var airs := [0, 0]
 	for i in _left.size():
@@ -678,8 +733,13 @@ func handed(to: PackedVector3Array, through: float) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	for i in _left.size():
 		var goes := group(i) == first or _left[i].y > 0.004
-		var way := clampf(through / 0.55 if goes else (through - 0.22) / 0.65, 0.0, 1.0)
+		var way := clampf(through / FIRST if goes else (through - 0.22) / 0.65, 0.0, 1.0)
 		var at := _left[i].lerp(to[i], smoothstep(0.0, 1.0, way))
-		at.y += minf(LIFT * _lengths[i], 0.45 * _level(to[i] - _left[i]).length()) * sin(PI * way)
+		# Out and back again counts as way it goes over the ground.
+		var far := _level(to[i] - _left[i]).length() + 2.0 * COASTS * _coasts[i] * _level(_swung[i]).length()
+		at.y += minf(LIFT * _lengths[i], 0.65 * far) * sin(PI * way)
+		if _coasts[i] > 0.0:
+			var on := minf(through * _hands / _coasts[i], 1.0)
+			at += _swung[i] * _coasts[i] * on * (1.0 - on) ** 4
 		out.append(at)
 	return out

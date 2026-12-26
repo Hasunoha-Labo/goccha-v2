@@ -7,15 +7,14 @@ extends SceneTree
 const Driver := preload("res://explore/tests/driver.gd")
 const CaseRunner := preload("res://explore/tests/case_runner.gd")
 const EditedContent := preload("res://explore/tests/edited_content.gd")
+const OwnNumbers := preload("res://explore/tests/own_numbers.gd")
 const WorldPort := preload("res://explore/world_port.gd")
 const LootPanel := preload("res://explore/loot/loot_panel.gd")
 const Card := preload("res://explore/inventory/item_card.gd")
 const SWORD := "未鑑定の剣"
-## What each sword weighs, as a row and as text.
-const WEIGHTS := [[3600, "3.6s"], [6120, "6.1s"]]
 ## Together with the vest a load that leaves room for an iron sword and not for a golden one.
 const BALLAST := """  "records": [
-    {"id": "lead", "name": "鉛", "base_weight_grams": 22000,
+    {"id": "lead", "name": "鉛", "base_weight_grams": %d,
       "size": {"width_units": 192, "height_units": 192, "thickness_units": 192},
       "kind": {"supply": {"effect": {"heal": {"hp_points": 1}}}}},"""
 const LYING := """  "goods": [
@@ -37,6 +36,12 @@ func _run() -> void:
 
 
 func _two_swords() -> String:
+	var iron_g: int = OwnNumbers.GRAMS.sword
+	@warning_ignore("integer_division")
+	var gold_g: int = iron_g * OwnNumbers.HEAVY.gold / 1000
+	var lead_g: int = OwnNumbers.LOAD_GRAMS - OwnNumbers.GRAMS.vest - iron_g
+	var weights := [[iron_g, "%.1fs" % (iron_g / 1000.0)], [gold_g, "%.1fs" % (gold_g / 1000.0)]]
+	var ballast := BALLAST % lead_g
 	var shown := []
 	var told := []
 	var dir := DirAccess.create_temp("weights")
@@ -44,9 +49,11 @@ func _two_swords() -> String:
 	for material: String in ["iron", "gold"]:
 		if drive != null:
 			await drive.dispose()
-		var edited := EditedContent.put(dir.get_current_dir().path_join("ballast"), {
-			"items/items": ['  "records": [', BALLAST], "departure/departure": ['  "goods": [', LYING],
-			"trade/prices": ['  "items": [', UNTRADED]})
+		var edited := OwnNumbers.put(dir.get_current_dir().path_join("own"))
+		if edited == "":
+			edited = EditedContent.put(dir.get_current_dir().path_join("ballast"), {
+				"items/items": ['  "records": [', ballast], "departure/departure": ['  "goods": [', LYING],
+				"trade/prices": ['  "items": [', UNTRADED]})
 		if edited == "":
 			edited = EditedContent.put(dir.get_current_dir().path_join(material),
 					{"departure/departure": ["silver", material]})
@@ -85,14 +92,14 @@ func _two_swords() -> String:
 		return "the window over the ground shows %s" % [shown[0]]
 	for i in 2:
 		var row: Dictionary = shown[i][5].items.filter(func(item: Dictionary) -> bool: return item.observed_id == shown[i][4])[0]
-		if row.weight_g != WEIGHTS[i][0]:
-			return "the ground row weighs %d, not %d" % [row.weight_g, WEIGHTS[i][0]]
+		if row.weight_g != weights[i][0]:
+			return "the ground row weighs %d, not %d" % [row.weight_g, weights[i][0]]
 		row.weight_g = 0
 		var window := str(shown[i][6])
-		if window.count(WEIGHTS[i][1]) < 2 or window.contains(WEIGHTS[1 - i][1]):
-			return "the card and the menu do not show %s: %s" % [WEIGHTS[i][1], window]
+		if window.count(weights[i][1]) < 2 or window.contains(weights[1 - i][1]):
+			return "the card and the menu do not show %s: %s" % [weights[i][1], window]
 		# What the weight alone decides has been read above; the rest must be the same.
-		shown[i] = [shown[i][0], shown[i][2], shown[i][4], shown[i][5], window.replace(WEIGHTS[i][1], ""), shown[i][7]]
+		shown[i] = [shown[i][0], shown[i][2], shown[i][4], shown[i][5], window.replace(weights[i][1], ""), shown[i][7]]
 	if shown[0] != shown[1]:
 		return "but for the weight the iron sword shows\n%s\nand the golden one\n%s" % shown
 	if told[0][0] != "" or told[1][0] != "too_heavy" or not told[1][1].contains("拾えなかった　重すぎる"):
@@ -146,7 +153,7 @@ func _before() -> Array:
 	panel.close()
 	drive.tap(KEY_TAB)
 	await _settle()
-	return [prompt, answer, not rims.is_empty(), rims, target, view.port.query_ground(), window]
+	return [prompt, answer, rims.filter(func(id: int) -> bool: return id != target), rims, target, view.port.query_ground(), window]
 
 
 func _texts(node: Node) -> Array:

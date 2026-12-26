@@ -243,11 +243,15 @@ struct Plan {
     treasure: Option<usize>,
 }
 
-fn plan(draw: &mut Draw, style: &Style) -> Plan {
-    let start = (
-        draw.below(style.grid.0 as usize) as i32,
-        draw.below(style.grid.1 as usize) as i32,
-    );
+fn plan(draw: &mut Draw, style: &Style, wall_entry: bool) -> Plan {
+    let start = if wall_entry {
+        (style.grid.0 - 1, style.grid.1 - 1)
+    } else {
+        (
+            draw.below(style.grid.0 as usize) as i32,
+            draw.below(style.grid.1 as usize) as i32,
+        )
+    };
     let cells = kept_cells(draw, style, start);
     let mut rooms = Vec::new();
     let mut index_of = BTreeMap::new();
@@ -493,17 +497,27 @@ fn line(from: Cell, to: Cell) -> impl Iterator<Item = Cell> {
     (0..=n).map(move |i| Cell::new(from.x + sx * i, from.y + sy * i))
 }
 
-/// Bend at the seam between the two grid cells, as v1 does.
-fn corridor(a: &Room, b: &Room) -> (Vec<Cell>, Cell) {
-    let (s, e) = (a.centre, b.centre);
+/// Bend at the seam between the two grid cells, as v1 does. When a south-wall
+/// landing room joins west or north, keep the west passage along its south edge
+/// (past the north-facing guard) and widen the north passage west (off the east
+/// rock cliff). Also the way the passage widens from that path.
+fn corridor(a: &Room, b: &Room, wall_landing: (bool, bool), width: i32) -> (Vec<Cell>, Cell) {
+    let mut s = a.centre;
+    let mut e = b.centre;
     let (bend1, bend2, widen) = if a.grid.1 == b.grid.1 {
+        if wall_landing.0 {
+            s.y = a.origin.y + a.size.y - width.min(2);
+        }
+        if wall_landing.1 {
+            e.y = b.origin.y + b.size.y - width.min(2);
+        }
         let (left, right) = if a.origin.x < b.origin.x {
             (a, b)
         } else {
             (b, a)
         };
         let seam = (left.origin.x + left.size.x + right.origin.x) / 2;
-        (Cell::new(seam, s.y), Cell::new(seam, e.y), Cell::new(0, 1))
+        (Cell::new(seam, s.y), Cell::new(seam, e.y), 1)
     } else {
         let (top, bottom) = if a.origin.y < b.origin.y {
             (a, b)
@@ -511,13 +525,18 @@ fn corridor(a: &Room, b: &Room) -> (Vec<Cell>, Cell) {
             (b, a)
         };
         let seam = (top.origin.y + top.size.y + bottom.origin.y) / 2;
-        (Cell::new(s.x, seam), Cell::new(e.x, seam), Cell::new(1, 0))
+        let wx = if wall_landing.0 || wall_landing.1 {
+            -1
+        } else {
+            1
+        };
+        (Cell::new(s.x, seam), Cell::new(e.x, seam), wx)
     };
     let path = line(s, bend1)
         .chain(line(bend1, bend2))
         .chain(line(bend2, e))
         .collect();
-    (path, widen)
+    (path, Cell::new(widen, 1))
 }
 
 /// Whether the ray between two cell centres meets rock, using the same
@@ -551,10 +570,13 @@ fn hidden(grid: &Grid, from: Cell, to: Cell) -> bool {
 
 /// Build the floor, or `None` when the draw lacks a room reached two ways, a
 /// spot in it hidden from the landing, or a guard's post with a way past it.
+/// With `wall_entry`, the landing sits in a one-tile alcove cut into the south
+/// rock wall of its room so entry steps climb straight into solid rock.
 pub(super) fn generate(
     draw: &mut Draw,
     style: &Style,
     guard: Option<&Guard>,
+    wall_entry: bool,
 ) -> Option<(Area, Layout)> {
     let Plan {
         rooms,
@@ -564,7 +586,7 @@ pub(super) fn generate(
         vaults,
         halls,
         treasure,
-    } = plan(draw, style);
+    } = plan(draw, style, wall_entry);
     let treasure = treasure?;
     let mut grid = Grid::solid(style);
     for room in &rooms {
@@ -590,7 +612,8 @@ pub(super) fn generate(
             });
             continue;
         }
-        let (path, widen) = corridor(&rooms[a], &rooms[b]);
+        let wl = (wall_entry && a == landing, wall_entry && b == landing);
+        let (path, widen) = corridor(&rooms[a], &rooms[b], wl, style.corridor);
         links.push(dig_link(&mut grid, style, &rooms, (a, b), path, widen));
     }
     finish(
@@ -607,9 +630,12 @@ pub(super) fn generate(
             post: Cell::new(0, 0),
         },
         guard,
+        wall_entry.then_some(style.floor),
     )
 }
 
+/// Digs along `path` as wide as the style has its passages, the legs that step aside too. `widen` is
+/// the diagonal way each cell of the path grows to a block.
 fn dig_link(
     grid: &mut Grid,
     style: &Style,
@@ -620,8 +646,8 @@ fn dig_link(
 ) -> Link {
     let mut cells = Vec::new();
     for c in path {
-        let wide = Cell::new(c.x + widen.x, c.y + widen.y);
-        for c in std::iter::once(c).chain((style.corridor > 1).then_some(wide)) {
+        let block = (0..style.corridor.pow(2)).map(|i| (i % style.corridor, i / style.corridor));
+        for c in block.map(|(x, y)| Cell::new(c.x + x * widen.x, c.y + y * widen.y)) {
             grid.dig(c, style.floor);
             let outside = !rooms[a].contains(c) && !rooms[b].contains(c);
             if outside && grid.open(c) && !cells.contains(&c) {
@@ -643,7 +669,11 @@ fn dig_link(
 /// the second, so no floor of the landing sees the treasure. Tests cover
 /// the tightest and widest accepted rooms and gaps. None only where the
 /// guard's post or the way past it does not fit.
-pub(super) fn ring(style: &Style, guard: Option<&Guard>) -> Option<(Area, Layout)> {
+pub(super) fn ring(
+    style: &Style,
+    guard: Option<&Guard>,
+    wall_entry: bool,
+) -> Option<(Area, Layout)> {
     let (span_x, span_y) = style.span();
     let size = Cell::new(style.room_min.0, style.room_min.1);
     let rooms: Vec<Room> = [(0, 0), (1, 0), (0, 1), (1, 1)]
@@ -668,24 +698,84 @@ pub(super) fn ring(style: &Style, guard: Option<&Guard>) -> Option<(Area, Layout
             grid.dig(c, style.floor);
         });
     }
-    let (right, down) = (Cell::new(1, 0), Cell::new(0, 1));
-    let links = [
-        ((0, 1), rooms[0].centre, down),
-        ((0, 2), rooms[0].centre, right),
-        ((1, 3), rooms[1].origin, right),
-        ((2, 3), rooms[2].origin, down),
-    ]
-    .map(|((a, b), from, widen)| {
-        let to = if widen == down {
-            Cell::new(rooms[b].origin.x, from.y)
-        } else {
-            Cell::new(from.x, rooms[b].origin.y)
-        };
+    let (onward, west, north) = (Cell::new(1, 1), Cell::new(-1, 1), Cell::new(1, -1));
+    let mut rooms = rooms;
+    let (landing, far, specs) = if wall_entry {
+        // Landing in SE room (3), treasure in NW room (0); north passage on east column widening
+        // west and west passage on south row widening north leave the east rock cliff unbroken.
+        for (i, h) in [(3, 0), (1, 1), (2, 1), (0, 2)] {
+            rooms[i].hops = h;
+        }
+        let rx = rooms[3].origin.x + size.x - 1;
+        let sy = rooms[3].origin.y + size.y - 1;
+        (
+            3,
+            0,
+            [
+                (
+                    (3, 1),
+                    Cell::new(rx, rooms[3].origin.y),
+                    Cell::new(rx, rooms[1].origin.y + size.y - 1),
+                    west,
+                ),
+                (
+                    (3, 2),
+                    Cell::new(rooms[3].origin.x, sy),
+                    Cell::new(rooms[2].origin.x + size.x - 1, sy),
+                    north,
+                ),
+                (
+                    (1, 0),
+                    rooms[1].origin,
+                    Cell::new(rooms[0].origin.x + size.x - 1, rooms[1].origin.y),
+                    onward,
+                ),
+                (
+                    (2, 0),
+                    rooms[2].origin,
+                    Cell::new(rooms[2].origin.x, rooms[0].origin.y + size.y - 1),
+                    onward,
+                ),
+            ],
+        )
+    } else {
+        (
+            0,
+            3,
+            [
+                (
+                    (0, 1),
+                    rooms[0].centre,
+                    Cell::new(rooms[1].origin.x, rooms[0].centre.y),
+                    onward,
+                ),
+                (
+                    (0, 2),
+                    rooms[0].centre,
+                    Cell::new(rooms[0].centre.x, rooms[2].origin.y),
+                    onward,
+                ),
+                (
+                    (1, 3),
+                    rooms[1].origin,
+                    Cell::new(rooms[1].origin.x, rooms[3].origin.y),
+                    onward,
+                ),
+                (
+                    (2, 3),
+                    rooms[2].origin,
+                    Cell::new(rooms[3].origin.x, rooms[2].origin.y),
+                    onward,
+                ),
+            ],
+        )
+    };
+    let links = specs.map(|(pair, from, to, widen)| {
         dig_link(
             &mut grid,
             style,
             &rooms,
-            (a, b),
+            pair,
             line(from, to).collect(),
             widen,
         )
@@ -695,43 +785,243 @@ pub(super) fn ring(style: &Style, guard: Option<&Guard>) -> Option<(Area, Layout
         Layout {
             rooms,
             links: links.into(),
-            landing: 0,
-            far: 3,
+            landing,
+            far,
             vaults: Vec::new(),
             halls: Vec::new(),
-            treasure: 3,
+            treasure: far,
             relic: Cell::new(0, 0),
             post: Cell::new(0, 0),
         },
         guard,
+        wall_entry.then_some(style.floor),
     )
 }
 
 /// Seal stray floor, then place the relic and the guard's post.
-fn finish(mut grid: Grid, mut layout: Layout, guard: Option<&Guard>) -> Option<(Area, Layout)> {
+fn finish(
+    mut grid: Grid,
+    layout: Layout,
+    guard: Option<&Guard>,
+    wall_floor: Option<Ground>,
+) -> Option<(Area, Layout)> {
     // Jittered cavern edges can leave floor that only touches diagonally.
-    let start = layout.rooms[layout.landing].centre;
-    let steps = grid.steps(start);
+    let centre = layout.rooms[layout.landing].centre;
+    let steps = grid.steps(centre);
     for (i, s) in steps.iter().enumerate() {
         if s.is_none() {
             grid.ground[i] = Ground::Rock;
         }
     }
-    layout.relic = relic_spot(&grid, &layout, &steps)?;
+    if let Some(floor) = wall_floor {
+        for cand in south_alcoves(&grid, &layout.rooms[layout.landing], guard) {
+            let mut trial = Grid {
+                width: grid.width,
+                height: grid.height,
+                ground: grid.ground.clone(),
+            };
+            for c in &cand.seal {
+                if let Some(i) = trial.index(*c) {
+                    trial.ground[i] = Ground::Rock;
+                }
+            }
+            let dug = cand
+                .dig
+                .iter()
+                .copied()
+                .chain([cand.alcove])
+                .all(|c| trial.dig(c, floor));
+            if !dug || !alcove_framed(&trial, cand.alcove) {
+                continue;
+            }
+            let trial_steps = trial.steps(cand.alcove);
+            if !cand.seal.is_empty() {
+                let all_reach = layout.rooms.iter().all(|r| {
+                    trial
+                        .index(r.centre)
+                        .is_some_and(|i| trial_steps[i].is_some())
+                });
+                if !all_reach {
+                    continue;
+                }
+                for (i, s) in trial_steps.iter().enumerate() {
+                    if s.is_none() {
+                        trial.ground[i] = Ground::Rock;
+                    }
+                }
+            }
+            if let Some(done) = place_and_build(
+                trial,
+                layout.clone(),
+                &trial_steps,
+                cand.alcove,
+                guard,
+                true,
+            ) {
+                return Some(done);
+            }
+        }
+        return None;
+    }
+    place_and_build(grid, layout, &steps, centre, guard, false)
+}
+
+/// Five rock sides around a south alcove (W, E, SW, S, SE) plus the unbroken east cliff
+/// (NE, ENE, EE) so camera-side wall cutting keeps the flanking rock wall intact.
+const ALCOVE_ROCK: [(i32, i32); 8] = [
+    (-1, 0),
+    (1, 0),
+    (-1, 1),
+    (0, 1),
+    (1, 1),
+    (1, -1),
+    (2, -1),
+    (2, 0),
+];
+
+struct AlcoveCandidate {
+    alcove: Cell,
+    dig: Vec<Cell>,
+    seal: Vec<Cell>,
+}
+
+fn alcove_in_bounds(grid: &Grid, c: Cell) -> bool {
+    c.x >= 1 && c.x <= grid.width - 3 && c.y >= 2 && c.y <= grid.height - 2
+}
+
+fn alcove_rock_solid(grid: &Grid, c: Cell) -> bool {
+    ALCOVE_ROCK
+        .into_iter()
+        .all(|(dx, dy)| !grid.open(Cell::new(c.x + dx, c.y + dy)))
+}
+
+fn alcove_framed(grid: &Grid, alcove: Cell) -> bool {
+    alcove_in_bounds(grid, alcove)
+        && grid.open(Cell::new(alcove.x, alcove.y - 1))
+        && alcove_rock_solid(grid, alcove)
+}
+
+/// Candidate south-wall alcoves for `room`, best first: natural d=1 (tier 2), d=2 throat (tier 1),
+/// or d=1 leaving 1-5 room-edge cells uncarved (tier 0). Every candidate meets `ALCOVE_ROCK`.
+fn south_alcoves(grid: &Grid, room: &Room, guard: Option<&Guard>) -> Vec<AlcoveCandidate> {
+    let (need, want) = guard.map_or((2, 2), |g| (g.near + 1, g.far.max(g.near + 1)));
+    let mut found = Vec::new();
+    for x in room.origin.x..room.origin.x + room.size.x {
+        let Some(south_y) = (room.origin.y..room.origin.y + room.size.y)
+            .rev()
+            .find(|&y| grid.open(Cell::new(x, y)))
+        else {
+            continue;
+        };
+        if !grid.open(Cell::new(x, south_y - 1)) {
+            continue;
+        }
+        let run_base = (0..)
+            .take_while(|&i| grid.open(Cell::new(x, south_y - i)))
+            .count() as i32;
+        let bias = -(x - room.centre.x).abs();
+        let nw_open = grid.open(Cell::new(x - 1, south_y));
+
+        // Tier 2 (natural d=1) and Tier 0 (d=1 sealing room-edge flank cells).
+        let a1 = Cell::new(x, south_y + 1);
+        if run_base >= need && alcove_in_bounds(grid, a1) && !grid.open(a1) {
+            if alcove_rock_solid(grid, a1) {
+                found.push((
+                    (2i32, nw_open, run_base >= want, run_base, bias),
+                    AlcoveCandidate {
+                        alcove: a1,
+                        dig: Vec::new(),
+                        seal: Vec::new(),
+                    },
+                ));
+            } else if [(-1, 1), (0, 1), (1, 1)]
+                .into_iter()
+                .all(|(dx, dy)| !grid.open(Cell::new(a1.x + dx, a1.y + dy)))
+            {
+                let mut seal = Vec::new();
+                let ok = [(-1, 0), (1, -1), (2, -1), (1, 0), (2, 0)]
+                    .into_iter()
+                    .all(|(dx, dy)| {
+                        let c = Cell::new(a1.x + dx, a1.y + dy);
+                        if !grid.open(c) {
+                            true
+                        } else if room.contains(c) && c != room.centre {
+                            seal.push(c);
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                if ok && !seal.is_empty() {
+                    found.push((
+                        (0i32, nw_open, run_base >= want, run_base, bias),
+                        AlcoveCandidate {
+                            alcove: a1,
+                            dig: Vec::new(),
+                            seal,
+                        },
+                    ));
+                }
+            }
+        }
+
+        // Tier 1: d=2 throat stepped deeper into the south rock mass.
+        let a2 = Cell::new(x, south_y + 2);
+        let neck = Cell::new(x, south_y + 1);
+        let run2 = run_base + 1;
+        if run2 >= need
+            && alcove_in_bounds(grid, a2)
+            && !grid.open(neck)
+            && !grid.open(a2)
+            && alcove_rock_solid(grid, a2)
+        {
+            let nw = Cell::new(x - 1, south_y + 1);
+            let open_nw = x > room.origin.x
+                && nw_open
+                && !grid.open(nw)
+                && !grid.open(Cell::new(x - 2, south_y + 1))
+                && !grid.open(Cell::new(x - 1, south_y + 2));
+            let dig = if open_nw { vec![neck, nw] } else { vec![neck] };
+            found.push((
+                (1i32, open_nw, run2 >= want, run2, bias),
+                AlcoveCandidate {
+                    alcove: a2,
+                    dig,
+                    seal: Vec::new(),
+                },
+            ));
+        }
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.alcove.cmp(&b.1.alcove)));
+    found.into_iter().map(|(_, c)| c).collect()
+}
+
+fn place_and_build(
+    grid: Grid,
+    mut layout: Layout,
+    steps: &[Option<u32>],
+    start: Cell,
+    guard: Option<&Guard>,
+    walled: bool,
+) -> Option<(Area, Layout)> {
+    layout.relic = relic_spot(&grid, &layout, steps, start)?;
     let run = |(dx, dy): (i32, i32)| {
         (1..)
             .take_while(|&i| grid.open(Cell::new(start.x + dx * i, start.y + dy * i)))
             .count() as i32
     };
     let facing = STEPS.into_iter().max_by_key(|&way| run(way)).unwrap();
-    let ahead = guard.map_or(run(facing), |g| run(facing).min(g.far));
+    // A one-tile rock alcove opens only into `start + facing`, so a guard needs one extra tile
+    // of clearance from `start` to keep the room threshold unwatched when `far == near`.
+    let min_ahead = guard.map_or(0, |g| g.near + i32::from(walled));
+    let ahead = guard.map_or(run(facing), |g| run(facing).min(g.far.max(min_ahead)));
     layout.post = Cell::new(start.x + facing.0 * ahead, start.y + facing.1 * ahead);
     if let Some(guard) = guard {
         let watched = |c: Cell| {
             crate::explore::spatial::within(layout.post.center(), c.center(), guard.watch)
                 && !hidden(&grid, layout.post, c)
         };
-        if ahead < guard.near || !grid.reaches(start, layout.relic, watched) {
+        if ahead < min_ahead || !grid.reaches(start, layout.relic, watched) {
             return None;
         }
     }
@@ -752,10 +1042,13 @@ fn finish(mut grid: Grid, mut layout: Layout, guard: Option<&Guard>) -> Option<(
 
 /// The floor of the treasure room nearest its centre that no landing floor
 /// can see.
-fn relic_spot(grid: &Grid, layout: &Layout, steps: &[Option<u32>]) -> Option<Cell> {
-    let lookouts: Vec<Cell> = cells_of(&layout.rooms[layout.landing])
+fn relic_spot(grid: &Grid, layout: &Layout, steps: &[Option<u32>], start: Cell) -> Option<Cell> {
+    let mut lookouts: Vec<Cell> = cells_of(&layout.rooms[layout.landing])
         .filter(|&c| grid.open(c))
         .collect();
+    if !lookouts.contains(&start) {
+        lookouts.push(start);
+    }
     let room = &layout.rooms[layout.treasure];
     let mut spots: Vec<Cell> = cells_of(room)
         .filter(|&c| steps[grid.index(c).unwrap()].is_some())

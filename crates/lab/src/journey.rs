@@ -437,14 +437,16 @@ impl<'a> Journey<'a> {
             Ok(view) => view,
             Err(why) => return Ok(Err(why)),
         };
+        let bag = &self.now.seen.objects.bag;
         for row in &view.items {
+            let too_heavy = bag.weight_g.saturating_add(row.item.weight_g) > bag.max_weight_g;
             for &verb in &row.actions {
                 let deed = Deed::Loot(from, LootAction::Row(row.item.observed_id, verb));
                 // Only what the bag and the body show already: no room, too heavy, no need.
-                let plain = |why: &str| match verb {
-                    LootVerb::Take => false,
-                    LootVerb::TakeEquip => why == LootRefusal::NoSpace.code(),
-                    LootVerb::TakeUse => why == LootRefusal::NoEffect.code(),
+                let plain = |why: &str| {
+                    why == LootRefusal::NoSpace.code()
+                        || (too_heavy && why == LootRefusal::TooHeavy.code())
+                        || (verb == LootVerb::TakeUse && why == LootRefusal::NoEffect.code())
                 };
                 self.try_out(&deed, |answer| {
                     answer.as_ref().err().is_none_or(|e| plain(e))
@@ -819,7 +821,9 @@ impl<'a> Journey<'a> {
         let rows = &self.now.seen.objects.combatants;
         self.tally.count(&events, |id| {
             match &rows.iter().find(|row| row.observed_id == id)?.kind {
-                CombatantKind::Creature(kind) => Some(kind.to_string()),
+                CombatantKind::Creature(kind) | CombatantKind::Animal(kind) => {
+                    Some(kind.to_string())
+                }
                 _ => None,
             }
         });
@@ -892,6 +896,7 @@ mod tests {
             cue,
             weapon: None,
             through: None,
+            outside: None,
         };
         let pairs = (0..=6).flat_map(|a| (0..=6).map(move |b| (a, b)));
         let blows = pairs.filter(|(a, b)| a != b);

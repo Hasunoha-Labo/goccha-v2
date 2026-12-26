@@ -32,7 +32,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for check: Callable in [_any_body_keeps_to_the_rule, _the_slower_the_longer_a_foot_stands, _the_beetle_walks_as_it_did]:
+	for check: Callable in [_any_body_keeps_to_the_rule, _the_slower_the_longer_a_foot_stands, _the_beetle_walks_as_it_did, _a_foot_a_clip_moves_goes_over_the_ground]:
 		var failure: String = check.call()
 		if failure != "":
 			push_error("%s: %s" % [check.get_method(), failure])
@@ -226,3 +226,28 @@ func _the_beetle_walks_as_it_did() -> String:
 	if together < all * TRIPOD:
 		return "only %.2f of the feet in the air are of one tripod" % (float(together) / all)
 	return "fewer than three feet carry it in %d ticks" % wrong if wrong > (rows.size() - 90) / 12 else ""
+
+
+## A foot that a clip has stand elsewhere goes there in an arc half as high as it goes far, or as high as a step.
+func _a_foot_a_clip_moves_goes_over_the_ground() -> String:
+	var chance := RandomNumberGenerator.new()
+	chance.seed = 423
+	for each in BODIES:
+		var body := made(chance)
+		var legs := _legs(body, each)
+		var from: PackedVector3Array = body.feet
+		var to := PackedVector3Array()
+		for foot in from:
+			to.append(foot + Vector3(chance.randf_range(0.0, 0.3) * body.lengths[0], 0.0, 0.0).rotated(Vector3.UP, chance.randf_range(-PI, PI)))
+		legs.hand_over(from)
+		var high := PackedFloat32Array()
+		high.resize(from.size())
+		for step in 64:
+			var now: PackedVector3Array = legs.handed(to, step / 64.0)
+			for i in now.size():
+				high[i] = maxf(high[i], now[i].y)
+		for i in from.size():
+			var asked := minf(0.5 * _level(to[i] - from[i]), 0.95 * ManyLegs.LIFT * body.lengths[i])
+			if high[i] < asked:
+				return "a foot that goes %.3f m is raised %.3f m" % [_level(to[i] - from[i]), high[i]]
+	return ""

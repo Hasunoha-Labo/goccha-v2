@@ -25,9 +25,10 @@ const _: () = assert!(REST_TICKS < time::TICKS_PER_GAME_MINUTE);
 /// What brought the traveller down.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FallCause {
-    /// A blow by one of this kind. A blow lands only on someone who sees who
-    /// deals it, so this tells the traveller nothing new.
+    /// A blow by one of this kind whom the traveller saw.
     Blow(CombatantKind),
+    /// A blow by someone the traveller did not see, so their kind stays hidden.
+    UnseenBlow,
     Hunger,
 }
 

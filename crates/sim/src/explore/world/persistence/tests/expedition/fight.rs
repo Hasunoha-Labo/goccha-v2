@@ -391,13 +391,16 @@ fn descend(w: &mut World) -> Pos {
     }
     assert_eq!(w.observe().player.position, gate);
     w.apply(Command::UseStairs).unwrap();
+    w.met_below();
     w.return_stair().unwrap()
 }
 
 /// Take the stairs under a raised blow. Neither floor replays or lands it.
 #[test]
 fn leaving_by_the_stairs_ends_the_exchange_through_a_file() {
-    let slot = Slot::new();
+    let mut texts = texts();
+    texts.0 = beetle_below(&texts.0);
+    let slot = Slot::of(texts);
     let mut a = start(&slot.texts).at_once();
     let landing = descend(&mut a);
     // Step into its territory, however far off this floor has it, and stand
@@ -487,11 +490,17 @@ fn fighters_must_follow_the_recorded_table() {
         (content.clone(), combat.replace(from, to))
     };
     let enemy = |field: &str, value: i32| (beetle([(field, value)]), combat.clone());
+    let skin_depth: u32 = combat
+        .lines()
+        .find_map(|line| line.strip_prefix("skin\tflesh\t")?.parse().ok())
+        .unwrap();
+    let skin_from = format!("skin\tflesh\t{skin_depth}");
+    let skin_to = format!("skin\tflesh\t{}", skin_depth + 1);
     for (i, (made, fought)) in [
         table("player\t36", "player\t37"),
         table("impact\t6\t10", "impact\t60000\t10"),
         table("combat\t3\t6", "combat\t3\t7"),
-        table("skin\tflesh\t300", "skin\tflesh\t301"),
+        table(&skin_from, &skin_to),
         table("fist\tbone\t40", "fist\tbone\t41"),
         enemy("/hp_points", 28),
         enemy("/attack/power_points", 12),
@@ -841,7 +850,8 @@ fn another_creature_fights_and_resumes_under_its_own_id() {
     let mut player = to_value(&CONTENT.enemies()[0]).unwrap();
     player["id"] = "player".into();
     let refused = CONTENT.with(&[Change::new(Kind::Enemy, Some("player"), "", player)]);
-    assert_eq!(refused.unwrap_err().field, "records[2].id");
+    let last = CONTENT.enemies().len();
+    assert_eq!(refused.unwrap_err().field, format!("records[{last}].id"));
     // Nor is there a game against one that no record defines.
     let (content, rules, combat, vitals, layouts) = texts();
     let nobody = combat.replace("iron_beetle", "marsh_crab");

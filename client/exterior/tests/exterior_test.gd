@@ -14,7 +14,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	var failure: String = await _the_game_starts_without_it()
+	var failure: String = await _a_land_without_a_town_goes_without_it()
 	for check: Callable in [_plans, _looks, _damaged, _refusals, _meshes, _outside, _names]:
 		if failure == "":
 			failure = check.call()
@@ -26,8 +26,10 @@ func _run() -> void:
 	quit()
 
 
-func _the_game_starts_without_it() -> String:
+func _a_land_without_a_town_goes_without_it() -> String:
 	var game: Node3D = load(GAME).instantiate()
+	# The game's own land begins in sight of a town.
+	game.world = GocchaExplore.frontier(7)
 	root.add_child(game)
 	for i in 3:
 		await process_frame
@@ -189,6 +191,9 @@ func _outside() -> String:
 				faces += seen.surface_get_array_index_len(surface) / 6
 				var arrays := seen.surface_get_arrays(surface)
 				for face_: Array in _drawn_faces(arrays, face, exterior.catalog().unit):
+					if drawn.has(face_):
+						stand.free()
+						return "%s: voxel side %s is drawn twice" % [use, face_]
 					drawn[face_] = true
 				for normal: Vector3 in arrays[Mesh.ARRAY_NORMAL]:
 					if normal[face / 2] != (1.0 if face % 2 == 0 else -1.0):

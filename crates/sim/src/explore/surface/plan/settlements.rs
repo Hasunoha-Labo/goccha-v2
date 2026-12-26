@@ -2,18 +2,7 @@ use super::roads::line;
 use super::*;
 
 impl Plan {
-    fn building(&mut self, c: Cell, d: (i32, i32), settlement: Settlement, role: BuildingRole) {
-        self.site(
-            c,
-            SiteRole::Building {
-                settlement,
-                role,
-                frontage: d,
-            },
-            Some(Feature::House),
-        );
-    }
-    pub(super) fn outskirts(&mut self, input: &RegionInput) {
+    pub(super) fn outskirts(&mut self, input: &RegionInput) -> Result<(), RegionError> {
         use BuildingRole::*;
         let r = self.t.radius_m;
         let d = self.axis;
@@ -32,16 +21,11 @@ impl Plan {
         roles.extend(jobs.into_iter().map(Workshop));
         let (min, max) = T::TOWN_BUILDINGS;
         let band = (max - min) / [Resource::Ore, Resource::Timber, Resource::Farmland].len();
-        let count = (min + band * input.resources.len() + self.draw(self.town, band))
-            .min(max)
-            .min(r as usize);
-        roles.resize(count, House);
-        let lots = count.div_ceil(2) as i32;
-        let pitch = T::HOUSE_PITCH.min((r / 2 / lots).max(1));
+        let count = min + band * input.resources.len() + self.draw(self.town, band);
+        roles.resize(count.min(max), House);
         let bank = r * T::BANK_RADIUS_PERCENT / 100;
-        let gate = (lots / 2 * pitch).min((bank - self.t.sight_radius - 2).max(1));
+        let gate = self.town(roles, (bank - self.t.sight_radius - 2).max(1))?;
         self.start = offset(self.town, d, gate, 0);
-        let first = gate - (lots - 1) * pitch;
         let limit = self.t.walking_tiles(self.t.first_crypt_seconds);
         let visible = self.t.walking_tiles(self.t.destination_visible_seconds);
         let range = (bank - gate - 1)
@@ -52,20 +36,8 @@ impl Plan {
         let distance = low + self.draw(self.start, (range - low).max(1) as usize) as i32;
         let crypt = offset(self.start, d, distance, 0);
         let cemetery = offset(self.start, d, distance - 1, 0);
-        for c in line(offset(self.town, d, first, 0), cemetery) {
+        for c in line(self.start, cemetery) {
             self.road(c, Ground::Road);
-        }
-        self.site(self.town, SiteRole::PlazaWell, None);
-        for (i, role) in roles.into_iter().enumerate() {
-            let side = if i % 2 == 0 { 1 } else { -1 };
-            let at = offset(
-                self.start,
-                d,
-                -(i as i32 / 2) * pitch,
-                side * T::STREET_OFFSET,
-            );
-            self.paint(offset(at, d, 0, -side), Ground::Stone, None);
-            self.building(at, (side * d.1, -side * d.0), Settlement::Town, role);
         }
         self.site(cemetery, SiteRole::Cemetery, None);
         self.entrance(crypt, EntranceKind::Crypt);
@@ -85,62 +57,6 @@ impl Plan {
             SiteRole::Rockfall,
             Some(Feature::Fence),
         );
-    }
-
-    pub(super) fn hamlet(&mut self, c: Cell, job: Livelihood, id: u8) -> Result<(), RegionError> {
-        let (min, max) = T::HAMLET_HOUSES;
-        let houses = min + self.draw(c, max - min + 1);
-        self.connect(c, Ground::Road);
-        let preferred = if job == Livelihood::Fishing {
-            self.axis
-        } else {
-            AXES[self.draw(c, AXES.len())]
-        };
-        let mut lots = Vec::new();
-        for d in std::iter::once(preferred).chain(AXES) {
-            let mut candidates = Vec::new();
-            for i in 0..=T::HAMLET_LOTS {
-                for sign in [-1, 1] {
-                    let road = offset(c, d, -i * T::HOUSE_PITCH, 0);
-                    let at = offset(road, d, 0, sign * T::STREET_OFFSET);
-                    let door = offset(road, d, 0, sign);
-                    if self.free(at)
-                        && self.free(door)
-                        && self.inside(road, 1)
-                        && self.tile(road).feature.is_none()
-                        && !self.sites.contains_key(&road)
-                    {
-                        candidates.push((at, door, road));
-                    }
-                }
-            }
-            if candidates.len() > lots.len() {
-                lots = candidates;
-            }
-            if lots.len() > houses {
-                break;
-            }
-        }
-        if lots.len() <= houses {
-            return Err(RegionError::Layout);
-        }
-        lots.truncate(houses + 1);
-        for (i, &(at, door, _)) in lots.iter().enumerate() {
-            self.building(
-                at,
-                (door.x - at.x, door.y - at.y),
-                Settlement::Hamlet(id),
-                if i == 0 {
-                    BuildingRole::Workshop(job)
-                } else {
-                    BuildingRole::House
-                },
-            );
-        }
-        for (_, door, road) in lots {
-            self.connect(road, Ground::Road);
-            self.road(door, Ground::Road);
-        }
         Ok(())
     }
 
@@ -240,7 +156,7 @@ impl Plan {
                         if !self.free(mouth) || !self.on_slope(mouth) {
                             continue;
                         }
-                        self.paint(mine, Ground::Stone, None);
+                        self.paint(mine, Ground::Footway, None);
                         self.entrance(mine, EntranceKind::AbandonedMine);
                         self.site(mouth, SiteRole::MineMouth, None);
                         self.connect(mouth, Ground::Road);
@@ -294,45 +210,29 @@ impl Plan {
                     if best.is_some_and(|(s, _, _, _)| score >= s) {
                         continue;
                     }
-                    let low = Cell::new(c.x.min(neighbour.x), c.y.min(neighbour.y));
-                    let high = Cell::new(c.x.max(neighbour.x) + 1, c.y.max(neighbour.y) + 1);
-                    let level = self.height(c);
+                    let terrace = Plot::of(c, neighbour, self.height(c));
+                    let kept =
+                        |corner: Cell| !self.inside(corner, 0) || self.reaches(&terrace, corner);
                     // A through-river already has a graded bank. Choose
                     // a terrace there without changing the channel.
-                    if self.channel.is_some()
-                        && (low.y..=high.y).any(|y| {
-                            (low.x..=high.x).any(|x| self.height(Cell::new(x, y)) != level)
-                        })
-                    {
+                    let even = |corner| self.height(corner) == terrace.level;
+                    if self.channel.is_some() && !terrace.corners().all(even) {
                         continue;
                     }
-                    if protected.iter().all(|p| {
-                        ((p.y - 1).max(0)..=(p.y + 2).min(self.side)).all(|y| {
-                            ((p.x - 1).max(0)..=(p.x + 2).min(self.side)).all(|x| {
-                                (self.height(Cell::new(x, y)) - level).abs()
-                                    <= grade_limit(low, high, x, y)
-                            })
-                        })
-                    }) {
-                        best = Some((score, c, neighbour, (low, high)));
+                    let houses = &self.plots;
+                    if houses.iter().all(|house| terrace.agrees_with(house, 1))
+                        && (protected.iter())
+                            .all(|&p| Plot::of(p, p, 0).wider(1).corners().all(kept))
+                    {
+                        best = Some((score, c, neighbour, terrace));
                     }
                 }
             }
         }
-        let Some((_, ruins, settlement, (low, high))) = best else {
+        let Some((_, ruins, settlement, terrace)) = best else {
             return Err(RegionError::Layout);
         };
-        let level = self.height(ruins);
-        let reach = i32::from(MAX_HEIGHT_STEPS);
-        for y in (low.y - reach).max(0)..=(high.y + reach).min(self.side) {
-            for x in (low.x - reach).max(0)..=(high.x + reach).min(self.side) {
-                let delta = grade_limit(low, high, x, y);
-                let h = self
-                    .height(Cell::new(x, y))
-                    .clamp(level - delta, level + delta);
-                self.heights[(y * (self.side + 1) + x) as usize] = h as u8;
-            }
-        }
+        self.grade_to(&terrace);
         self.entrance(ruins, EntranceKind::Ruins);
         self.site(settlement, SiteRole::FormerSettlement, None);
         self.connect(settlement, Ground::Dirt);
@@ -405,7 +305,7 @@ impl Plan {
         }
         for approach in line(ford, c).skip(1) {
             if self.free(approach) {
-                self.paint(approach, Ground::Stone, None);
+                self.paint(approach, Ground::Footway, None);
             }
         }
         self.entrance(c, EntranceKind::Watchtower);
@@ -416,9 +316,4 @@ impl Plan {
         }
         Ok(())
     }
-}
-
-fn grade_limit(low: Cell, high: Cell, x: i32, y: i32) -> i32 {
-    let steps = (x - x.clamp(low.x, high.x)).abs() + (y - y.clamp(low.y, high.y)).abs();
-    steps * i32::from(SLOPE_LIMIT_STEPS)
 }

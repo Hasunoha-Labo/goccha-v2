@@ -3,7 +3,7 @@ extends SceneTree
 ## much as it needs, more in a climb, a turn and as it gains speed, and nothing of its wings or its height jumps, also as what it needs changes in the
 ## middle of a bout. The kinds of the list are judged by ``just wildlife check``, not here.
 
-const Rhythm := preload("res://wildlife/tests/rhythm.gd")
+const Rhythm := preload("res://wildlife/rhythm.gd")
 const FRAME := 1.0 / 30.0
 
 var _wrong: Array[String] = []

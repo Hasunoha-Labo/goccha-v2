@@ -103,8 +103,7 @@ func _soles_stay_put(body: Node3D, row: Dictionary) -> String:
 	# One that walks by the rule for many legs has no steps in its clip: all its legs are judged.
 	if row.get("gait", false):
 		var bones: Skeleton3D = body.skeleton
-		limbs = row.planted.map(func(femur: String) -> String:
-			return bones.get_bone_name(bones.get_bone_children(bones.find_bone(femur))[0]))
+		limbs = body._legs._legs.map(func(leg: Dictionary) -> String: return bones.get_bone_name(int(leg.foot)))
 	var cycle: float = float(walk.duration_sec) / float(row.stride_cycles)
 	var pace: float = float(row.move_stride_m) / cycle
 	var state := {}

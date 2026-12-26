@@ -6,6 +6,12 @@ extends Node
 ## The project starts one for the whole run, and it is the only writer of the window's content
 ## scale factor: a factor set elsewhere is replaced at once. Resizing the window, as tests do,
 ## just fits it again.
+##
+## Because this is the project's autoload, every `--script` run (tests and films) passes here
+## before its `_initialize()`. When a script is started without an isolated home (`ISOLATED_HOME`),
+## it is refused here before it can write to the player's settings or saves. Headless test scripts
+## (without `--capture`) also drop the idle low-processor sleep so frame awaits do not sleep away
+## wall time; the game and offscreen captures keep their own pacing.
 
 ## Window pixels per logical unit that small windows keep: 12-unit text stays 9 pixels.
 const MIN_SCALE := 0.75
@@ -14,12 +20,53 @@ const MIN_SCALE := 0.75
 ## (148 + 473 + 60 + 16 high). A window too small for both keeps the room and loses scale.
 const MIN_ROOM := Vector2(560, 700)
 const GROUP := "screen_scale"
+## Set by the runners to the scratch HOME made for a script run.
+const ISOLATED_HOME := "GOCCHA_ISOLATED_HOME"
 
 ## Whether this node sets the scale. A second one beside it does nothing.
 var active := false
+var _refused := false
+
+
+func _init() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null or tree.get_script() == null:
+		return
+	var user_dir := OS.get_user_data_dir()
+	if has_isolated_home(user_dir, OS.get_environment("HOME"), OS.get_environment(ISOLATED_HOME)):
+		if drops_idle_sleep(DisplayServer.get_name(), OS.get_cmdline_user_args()):
+			OS.low_processor_usage_mode_sleep_usec = 1
+		return
+	_refused = true
+	var script_path: String = tree.get_script().resource_path
+	printerr("ERROR: refusing to run %s: user:// (%s) is not isolated (%s); use just smoke or tools/offscreen/run.sh" % [
+		script_path if script_path != "" else "script", user_dir, ISOLATED_HOME
+	])
+	tree.set_script(null)
+	tree.quit(1)
+
+
+## True only for headless test scripts, never for real windows or `--capture` runs.
+static func drops_idle_sleep(display_name: String, user_args: PackedStringArray) -> bool:
+	return display_name == "headless" and not user_args.has("--capture")
+
+
+## True only when `marked` names a real non-root directory that matches `home` and contains `user_dir`.
+static func has_isolated_home(user_dir: String, home: String, marked: String) -> bool:
+	if not marked.begins_with("/"):
+		return false
+	var root_dir := marked.simplify_path().trim_suffix("/")
+	if root_dir == "":
+		return false
+	if home.simplify_path().trim_suffix("/") != root_dir:
+		return false
+	var actual := user_dir.simplify_path().trim_suffix("/")
+	return actual == root_dir or actual.begins_with(root_dir + "/")
 
 
 func _enter_tree() -> void:
+	if _refused:
+		return
 	active = get_tree().get_first_node_in_group(GROUP) == null
 	if not active:
 		return

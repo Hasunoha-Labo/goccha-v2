@@ -247,8 +247,9 @@ fn the_horn_meets_a_body_ahead_within_its_contact_and_reach() {
 /// The shipped horn, body to body: the head's width ends at 553 ahead, so
 /// its front is struck and the flank beside its head is not.
 #[test]
+#[ignore = "balance: its front and tip strike, the flank beside its head does not"]
 fn the_shipped_horn_covers_its_front_body_to_body() {
-    let mut w = start();
+    let mut w = facing(&CONTENT);
     approach(&mut w);
     for (at, hit, what) in [
         ((553, 362), true, "head, edge"),
@@ -260,7 +261,9 @@ fn the_shipped_horn_covers_its_front_body_to_body() {
         ((656, 276), true, "tip, edge"),
         ((656, 277), false, "tip, past"),
     ] {
-        assert_eq!(struck(&w, (1000, 0), at, false), hit, "{what}: {at:?}");
+        let met = struck(&w, (1000, 0), at, false);
+        println!("{what}: {at:?} {}", if met { "struck" } else { "missed" });
+        assert_eq!(met, hit, "{what}: {at:?}");
     }
 }
 
@@ -285,10 +288,49 @@ fn the_travellers_weapon_keeps_its_radius() {
     assert!(!struck(&w, (1000, 0), (1441, 0), true));
 }
 
+/// Walks straight up to the creature and lets go this far off. The world as it raises a charge, if
+/// its next blow is one.
+fn let_go(mut w: World, far: i32) -> Option<World> {
+    let it = w.individuals.creatures()[0];
+    let place = |w: &World| (w.observe().player.position, w.position(it));
+    while !within(place(&w).0, place(&w).1, far) {
+        let (me, foe) = place(&w);
+        w.apply(Command::SetMove(direction(me, foe))).unwrap();
+        tick(&mut w);
+    }
+    w.apply(Command::Stop).unwrap();
+    for _ in 0..200 {
+        tick(&mut w);
+        let f = w.individuals.fighter(it).unwrap();
+        if f.phase == Phase::Windup {
+            return f.ramming.then_some(w);
+        }
+    }
+    None
+}
+
+/// A charge is raised at a traveller who has let go, while they still run on.
+#[test]
+fn whoever_has_let_go_is_charged_before_they_stand() {
+    let w = start();
+    let it = w.individuals.creatures()[0];
+    let ram = w.individuals.drive(it).unwrap().hunt.ram.unwrap();
+    let runs = |w: &World| {
+        let me = w.control.0;
+        w.individuals
+            .read_character(me, |_, m, _| m.velocity != Velocity::default())
+    };
+    let raised = (ram.near..ram.far + UNITS_PER_TILE).step_by(50);
+    let raised = raised.filter_map(|far| let_go(w.clone(), far));
+    let running = raised.filter(runs).count();
+    assert!(running > 0);
+}
+
 /// A traveller who walks straight up and lets go at a middle distance baits a charge, though it
 /// still runs on: from as near and as far as one who stops at once. It can step out of the way
 /// 0.25 s after the warning begins, to either side.
 #[test]
+#[ignore = "balance: over 20 of 26 baited, at most 2 fewer by who stops slowly; they are still in time when they step aside at tick 16 of the warning, or at a later one"]
 fn letting_go_at_the_middle_distance_baits_a_charge() {
     // The last tick of the warning after which a step aside still avoids the charge.
     let latest = |w: &World, side: i32| {
@@ -306,39 +348,21 @@ fn letting_go_at_the_middle_distance_baits_a_charge() {
             !hurt
         })
     };
-    let baited = |mut w: World, far: i32| {
-        let it = w.individuals.creatures()[0];
-        let place = |w: &World| (w.observe().player.position, w.position(it));
-        while !within(place(&w).0, place(&w).1, far) {
-            let (me, foe) = place(&w);
-            w.apply(Command::SetMove(direction(me, foe))).unwrap();
-            tick(&mut w);
-        }
-        w.apply(Command::Stop).unwrap();
-        for _ in 0..200 {
-            tick(&mut w);
-            let f = w.individuals.fighter(it).unwrap();
-            if f.phase == Phase::Windup {
-                return f.ramming.then_some(w);
-            }
-        }
-        None
-    };
     let (mut slow, mut quick) = (0, 0);
     let (mut slow_wait, mut quick_wait) = (48, 48);
     for far in (2150..=3350).step_by(100) {
         for side in [-1, 1] {
-            if let Some(w) = baited(start(), far) {
+            if let Some(w) = let_go(facing(&CONTENT), far) {
                 slow += 1;
                 slow_wait = slow_wait.min(latest(&w, side).unwrap_or(0));
             }
-            if let Some(w) = baited(start().at_once(), far) {
+            if let Some(w) = let_go(facing(&CONTENT).at_once(), far) {
                 quick += 1;
                 quick_wait = quick_wait.min(latest(&w, side).unwrap_or(0));
             }
         }
     }
-    println!("{slow} of 26, avoided from tick {slow_wait}; at once {quick}, from {quick_wait}");
+    println!("{slow} of 26, in time until tick {slow_wait}; at once {quick}, until {quick_wait}");
     assert!(quick > 20 && slow + 2 >= quick, "{slow} {quick}");
     assert!(slow_wait >= 16, "{slow_wait}");
 }

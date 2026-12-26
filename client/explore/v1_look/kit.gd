@@ -72,8 +72,9 @@ static func standing() -> Array[ArrayMesh]:
 
 ## `openings` holds world cells whose ground is open: perceived stair mouths, which draw their own
 ## pit and walls. With each go the triangles of ground it leaves, by places in the cell. `below` is
-## what the ground is painted with below ground, where the walls are not the kit's.
-static func chunk(data: Dictionary, bounds: Rect2i, step_metres := 0.3, openings := {}, below: Material = null) -> Node3D:
+## what the ground is painted with below ground, where the walls are not the kit's. `no_rock` holds
+## world cells where generic rock ridges are suppressed because a known cave outcrop stands there.
+static func chunk(data: Dictionary, bounds: Rect2i, step_metres := 0.3, openings := {}, below: Material = null, no_rock := {}) -> Node3D:
 	var root := Node3D.new()
 	var region := Rect2i() if data.is_empty() else bounds.intersection(Rect2i(data.origin, data.size))
 	root.set_meta("bounds", region)
@@ -90,6 +91,7 @@ static func chunk(data: Dictionary, bounds: Rect2i, step_metres := 0.3, openings
 	var grid := Grid.new(data, step_metres)
 	grid.openings = openings
 	grid.ridges = below == null
+	grid.no_rock = no_rock
 	var batches := {}
 	# Keep only pickable placements, before the renderer takes the instance buffer.
 	# The root cell owns the instance, including on chunk seams. Grass and kerbs are decoration.
@@ -200,6 +202,8 @@ class Grid:
 	var openings := {}
 	## Whether rock stands up as ridges.
 	var ridges := true
+	## World cells where generic rock ridges are suppressed for a known cave outcrop.
+	var no_rock := {}
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
@@ -422,7 +426,7 @@ class Grid:
 		var roll := hash(p + origin) & 0x7fffffff
 		var basis := Basis(Vector3.UP, (roll >> 4) % 4 * PI / 2)
 		var variant := roll % 3
-		if kind == "rock" and ridges:
+		if kind == "rock" and ridges and not no_rock.has(p + origin):
 			batches.get_or_add(ridge(variant), []).append(Transform3D(basis, centre))
 		if natural_names[natural[p.y * size.x + p.x]] == "tree":
 			var species := (roll >> 5) % 4

@@ -18,7 +18,7 @@ func _run() -> void:
 
 
 func _pond(cells: int) -> Dictionary:
-	return {"ground": range(cells).map(func(i: int) -> Array: return [740 + i, 740, "road"])}
+	return {"ground": range(cells).map(func(i: int) -> Array: return [740 - i, 740, "road"])}
 
 
 func _titles() -> Array:

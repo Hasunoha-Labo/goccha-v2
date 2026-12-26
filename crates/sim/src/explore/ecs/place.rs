@@ -6,15 +6,15 @@ use super::{
 use crate::explore::{chest::Inside, trade::StockedBy};
 
 /// A piece is at exactly one of these. A body, a chest, a sack and a cart are always [`Place::Ground`],
-/// and only the trading house and the rescuer are nowhere.
+/// and only a shop, the trading house and the rescuer are nowhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Place {
     Ground(Plane, Pos),
     /// In this one's bag, or worn.
     Carried(PersistentId, Placement),
-    /// For sale at this shopkeeper's or held by the trading house, since this tick.
+    /// For sale at this shop or held by the trading house, since this tick.
     Stocked {
-        keeper: PersistentId,
+        shop: PersistentId,
         since: u64,
     },
     /// In this one, which stands on the ground itself: a chest, a sack or a cart.
@@ -53,7 +53,7 @@ impl Place {
             _ => return Err(Misplaced::Nowhere),
         };
         let carried = carried.map(|&CarriedBy(owner, place)| Self::Carried(owner, place));
-        let stocked = stocked.map(|&StockedBy { keeper, since }| Self::Stocked { keeper, since });
+        let stocked = stocked.map(|&StockedBy { shop, since }| Self::Stocked { shop, since });
         let inside = inside.map(|&Inside(holder)| Self::Inside(holder));
         let mut places = [ground, carried, stocked, inside].into_iter().flatten();
         let place = places.next().ok_or(Misplaced::Nowhere)?;
@@ -78,7 +78,7 @@ impl Place {
         match self {
             Self::Ground(..) => None,
             Self::Carried(owner, _) => Some((owner, Holds::Bag)),
-            Self::Stocked { keeper, .. } => Some((keeper, Holds::Shop)),
+            Self::Stocked { shop, .. } => Some((shop, Holds::Shop)),
             Self::Inside(holder) => Some((holder, Holds::Container)),
         }
     }
@@ -132,6 +132,7 @@ impl Individuals {
     /// The only way a piece changes its place: it leaves the old one, which is returned, for the
     /// new. What its former and new holders know and bear is the caller's to settle.
     pub(super) fn relocate(&mut self, target: PersistentId, to: Place) -> Place {
+        self.changes.alter();
         let entity = self.by_id[&target];
         let from = self.place(target).expect("a piece is in one place");
         match from {
@@ -159,8 +160,8 @@ impl Individuals {
                 let link = CarriedBy(owner, place);
                 self.storage.insert_one(entity, link).unwrap();
             }
-            Place::Stocked { keeper, since } => {
-                let link = StockedBy { keeper, since };
+            Place::Stocked { shop, since } => {
+                let link = StockedBy { shop, since };
                 self.storage.insert_one(entity, link).unwrap();
             }
             Place::Inside(holder) => {

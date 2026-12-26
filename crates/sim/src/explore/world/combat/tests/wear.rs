@@ -194,7 +194,7 @@ fn a_blow_stopped_completely_wears_both() {
         ("/size/height_units", 13),
         ("/kind/armor/broken_size/height_units", 13),
     ];
-    let content = shipped::edited(&CONTENT, Kind::Item, Some("scale_armor"), edits);
+    let content = shipped::edited(&OWN, Kind::Item, Some("scale_armor"), edits);
     let mut w = expedition_of(&content);
     let mail = take(&mut w, "scale_armor");
     w.bag_action(BagAction::Equip(mail)).unwrap();
@@ -252,14 +252,7 @@ fn a_broken_piece_counts_as_the_bare_hand_or_no_armor() {
         set(&mut w, id, 0);
     }
     let broken = shown(&w);
-    // client/combat.tsv, the rows of the player and the fist.
-    let bare = GearStats::Weapon {
-        force: 18,
-        hardness: 40,
-        reach: 1440,
-        windup_ticks: 16,
-        recovery_ticks: 28,
-    };
+    let bare = w.individuals.fighter(w.control.0).unwrap().bare_hands();
     let none = GearStats::Armor {
         thickness: 0,
         hardness: 0,

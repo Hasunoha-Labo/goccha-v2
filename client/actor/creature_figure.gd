@@ -25,14 +25,15 @@ const FallGround := preload("res://actor/fall_ground.gd")
 const FallRun := preload("res://actor/fall_run.gd")
 const FallShape := preload("res://actor/fall_shape.gd")
 
-## #120's windup holds its ground for two thirds, then rushes (ram row: final 16 of 48 ticks).
+## Display convention for a windup that does not rush: hold for two thirds, then finish.
+## A charging windup overrides this from the world's observed `tell.rush_ticks`.
 const RUSH := 2.0 / 3.0
 ## The telegraph pose is reached three quarters of the way through the hold.
 const DRAW_END := RUSH * 0.75
 ## The rush crosses the ground far faster than legs can step, so a legged body leaps it: the
-## feet hold their ground for the first ticks of the rush (2 of 16) while the body drives off
-## them, then tuck and swing through, and come down at the blow, where the body stops.
-const PUSH := 2.1 / 16.0
+## feet hold their ground for the first ticks of the rush while the body drives off them,
+## then tuck and swing through, and come down at the blow, where the body stops [ticks].
+const PUSH_TICKS := 2.1
 ## How far the feet draw up toward the body in flight, beyond the leap's own height [m].
 const TUCK := 0.05
 ## The near side, as the row's `depth` has it, of a hero who stands side-on: the arm held out toward the creature, which the
@@ -55,8 +56,6 @@ const SWAY := 3.5
 ## it however little time the frame itself spans [s].
 const TICK := 1.0 / 64.0
 const STEP_LIFT := 0.05
-## How quickly the stroke of a walk gives way to a turn [s].
-const STROKES := 0.08
 ## Less than this from one frame to the next is no turn [rad].
 const TURNED := 0.0001
 ## When each foot steps from where a walk left it to where a stand or a wind-up has it [s].
@@ -92,6 +91,8 @@ const BEARS := Vector2(0.35, 0.6)
 const STEPS_ROUND := {"idle": 0.7, "hurt": 0.7, "move": 0.4}
 ## A foot that its clip has as high as the first is about to leave the ground, and has left it by the second [m].
 const RAISED := Vector2(0.01, 0.06)
+## How long the ground takes to have the feet of limbs that were folded, all of what moves the body kept from them [s].
+const LANDS := 0.15
 const SHUT := 0.06
 const KNOCKED_OUT := 0.12
 ## How a limp body leaves its spot: aside of the blow [rad], how far [m] and turned [rad]. Those
@@ -138,15 +139,12 @@ var _since_step := 0.0
 var _last_point := Vector3.INF
 var _last_clock := INF
 var _legs: RefCounted
-## How the feet of those legs go with a body that turns, where they stand at rest and how far out.
+## How the feet of a two-legged body with `rounds` go with it as it turns, and how far out they stand.
 var _turning := Steps.new()
-var _rest: Array[Vector3] = []
 var _out := 0.0
-## The ground those feet covered by turning, in this frame and since this walk began [m], and how much
-## of the walk's own stroke is left where most of the way is a turn.
+## The ground those feet covered by turning, in this frame and since this walk began [m].
 var _round := 0.0
 var _rounded := 0.0
-var _stroke := 1.0
 ## How a body with a `gait` walks (many_legs.gd), or null; where its feet and hips are at rest [this node's
 ## frame]; and where its feet were drawn last [world, but for the height, which is over the ground] and what
 ## the stand its last pose ran out of did with them.
@@ -167,6 +165,10 @@ var _turns_in := 1.0
 ## that body stood in the last frame.
 var _goes_round := false
 var _faced := Transform3D.IDENTITY
+## Whether folded limbs (as in a still/open ambush) are still unfolding via _blend_over before gait takes them.
+var _unfolding := false
+## Since when the ground has the feet of a body whose limbs were folded [s].
+var _landed := -INF
 ## Where the clip that takes the feet over stands once it has, or empty where they follow it [this node's frame].
 var _lands := PackedVector3Array()
 var _overturn: RefCounted
@@ -177,8 +179,10 @@ var _own_blow := {}
 ## Where the feet stand in this node's frame when braced to leap and when the blow lands.
 var _braced: Array[Vector3] = []
 var _struck: Array[Vector3] = []
-## Where this node stood when the observed body first moved in its windup, if it has.
+## Where this node stood when the observed body first moved in its windup, if it has, and where its
+## feet stood in that frame when the rush began (empty falls back to `_braced`).
 var _launch: Variant = null
+var _launched_feet: Array[Vector3] = []
 ## Where the feet were, seen from the body, when they left the ground.
 var _release: Array[Vector3] = []
 ## How far the body and each tripod stand from where the world has the body (world space).
@@ -194,6 +198,9 @@ var _entered := 0.0
 var _ends := INF
 var _last_progress := 0.0
 var _last_span := 0.0
+var _last_rush := RUSH
+## How many final ticks of the current windup rush (from `observed.tell.rush_ticks`), 0 when standing.
+var _rush_ticks := 0
 ## How far off, middle to middle, the world lands its blow, and how far to either side of its aim
 ## there, as its last windup told [m].
 var _reach := 0.0
@@ -300,18 +307,9 @@ func _init(creature: String, id: int, row := {}) -> void:
 		_legs = Legs.new(skeleton, _row.planted)
 		_seek(_row.idle, 0.0)
 		_legs.measure_soles()
-		_seek(attack, _markers.telegraph_hold)
-		_braced = _feet()
-		_seek(attack, _markers.contact)
-		_struck = _feet()
-		_seek(_row.idle, 0.0)
-		_rest = _feet()
-		for foot in _rest:
-			_out += _level(foot) / _rest.size()
 	_weight = Weight.new(kind, _row, self, skeleton, _pose, _legs)
 	_steps = _row.get("steps", [])
 	if _row.get("rounds", false):
-		_turning = Steps.new(true)
 		_seek(_row.idle, 0.0)
 		var feet := _soles_now()
 		for foot: Transform3D in feet:
@@ -422,6 +420,9 @@ func present(point: Vector3, observed: Dictionary, progress: float, span: float,
 		_reach = float(observed.tell.reach) / GocchaExplore.UNITS_PER_TILE
 		_line = float(observed.tell.far_half) / GocchaExplore.UNITS_PER_TILE
 		_longest = maxf(_reach - _row.horn - _row.depth - SHY, 0.0) if _row.horn > 0.0 else 0.0
+		_rush_ticks = int(observed.tell.rush_ticks)
+	else:
+		_rush_ticks = 0
 	var swept: Dictionary = observed.get("sweep", {}) if _swing != null else {}
 	if not swept.is_empty():
 		assert(float(swept.half) <= _swing.widest() + 0.001, "%s is drawn to swing no further round than %.2f rad to a side" % [kind, _swing.widest()])
@@ -432,6 +433,8 @@ func present(point: Vector3, observed: Dictionary, progress: float, span: float,
 	if phase == "still" and _row.has("still"):
 		position = point
 		rotation = Vector3(0.0, observed.heading, 0.0)
+		_faced = Transform3D(basis, point)
+		_unfolding = false
 		_model.transform = _stood
 		if _gear != null:
 			_gear.hold()
@@ -447,47 +450,65 @@ func present(point: Vector3, observed: Dictionary, progress: float, span: float,
 		return
 	if _gait == null and _row.get("gait", false):
 		_find_its_feet()
+	# Not before it is in the tree: out of it a player that has shown one moment of a clip shows no other.
+	if _legs != null and _braced.is_empty():
+		_seek(_row.attack, _markers.telegraph_hold)
+		_braced = _feet()
+		_seek(_row.attack, _markers.contact)
+		_struck = _feet()
 	var travelled := 0.0
 	if _last_point.is_finite():
 		travelled = Vector2(point.x - _last_point.x, point.z - _last_point.z).length()
 	var elapsed := clampf(clock - _last_clock, 0.0, 1.0) if is_finite(_last_clock) else 0.0
-	var before := Transform3D(Basis(Vector3.UP, observed.heading), _last_point)
+	var before := Transform3D(Basis(Vector3.UP, rotation.y if not _stage.is_empty() else observed.heading), _last_point)
 	_last_point = point
 	_last_clock = clock
 	position = point
 	var stage := [phase, observed.get("phase_start_tick", 0)]
 	var seconds := progress * span
+	var rush_at := _rush_at(span)
 	_model.transform = _stood
 	if _gear != null:
 		_gear.hold()
 	var since := minf(_since_step + elapsed, STEP_MEMORY)
 	_since_step = 0.0 if travelled > 0.0 else since
-	# What the last phase had come to by now, so one frame a tick or four give the same.
+	var began := clock if not observed.has("phase_start_tick") else clampf(observed.phase_start_tick * TICK, clock - elapsed, clock)
+	var until := maxf(began - (clock - elapsed), 0.0)
+	# What the last phase had come to at `began`, so one frame a tick or four give the same.
 	var reached := progress
 	if stage != _stage:
 		reached = 1.0
 		if _last_span > 0.0 and stage[1] < _ends and not (_is_winding_up() and phase == "strike"):
-			reached = minf(_last_progress + elapsed / _last_span, 1.0)
-	elif phase == "windup" and progress > RUSH and _launch == null and travelled > 0.0 and _legs != null:
+			reached = minf(_last_progress + until / _last_span, 1.0)
+	elif phase == "windup" and progress > rush_at and _launch == null and travelled > 0.0 and _legs != null:
 		_launch = before
-	var began := clock if not observed.has("phase_start_tick") else clampf(observed.phase_start_tick * TICK, clock - elapsed, clock)
+		_launched_feet.clear()
+		if _gait != null:
+			if (_goes_round or _gait.is_handing()) and _trod.size() == _braced.size():
+				var inv := before.affine_inverse()
+				for i in _trod.size():
+					var local := inv * Vector3(_trod[i].x, before.origin.y + _trod[i].y, _trod[i].z)
+					_launched_feet.append(Vector3(local.x, _braced[i].y if _trod[i].y < 0.004 else _trod[i].y, local.z))
+			_goes_round = false
+			_gait.handed(PackedVector3Array(), 1.0)
 	var turned := angle_difference(rotation.y, observed.heading) if not _stage.is_empty() else 0.0
 	if absf(turned) < TURNED:
 		turned = 0.0
 	rotation = Vector3(0, observed.heading, 0)
 	_round = absf(turned) * _out if _gait == null else 0.0
 	_slack = minf(_slack + elapsed, maxf(elapsed, TICK))
-	var shares := _shares((reached - RUSH) / (1.0 - RUSH)) if _is_winding_up() else Vector2.ZERO
-	_aim(target, target if drawn == null else drawn, facing, observed.heading, shares, _last_progress > RUSH)
+	var last_rush_span := (1.0 - _last_rush) * _last_span
+	var shares := _shares((reached - _last_rush) / (1.0 - _last_rush), last_rush_span) if _is_winding_up() else Vector2.ZERO
+	_aim(target, target if drawn == null else drawn, facing, observed.heading, shares, _last_progress > _last_rush)
 	_joins.pass_time(elapsed)
 	if stage != _stage:
 		if not _stage.is_empty():
 			_aloft = 0.0
 			if _launch != null and _stage[0] == "windup":
-				_aloft = _rise((reached - RUSH) / (1.0 - RUSH), (1.0 - RUSH) * _last_span)
+				_aloft = _rise((reached - _last_rush) / (1.0 - _last_rush), last_rush_span)
 			if _stage[0] == "move" and phase != "move":
 				_walk_on(point, travelled, elapsed, since, clock)
-		_join(phase, reached, point if not before.origin.is_finite() else before.origin, span, began, clock)
+		_join(phase, reached, point if not before.origin.is_finite() else before.origin, span, rush_at, began)
 		_walked = _stage[0] == "move" if not _stage.is_empty() else false
 		_stage = stage
 		_ends = observed.get("phase_end_tick", 0) if observed.get("phase_end_tick", 0) > 0 else INF
@@ -495,27 +516,29 @@ func present(point: Vector3, observed: Dictionary, progress: float, span: float,
 		_heeded = _heeds
 	_last_progress = progress
 	_last_span = span
+	_last_rush = rush_at
 	if not swept.is_empty() and swept != _sweep:
 		_own_blow = {}
 	_sweep = swept
-	if phase != "windup" or progress <= RUSH:
+	if phase != "windup" or progress <= rush_at:
 		_launch = null
 		_release = []
+		_launched_feet.clear()
 	if phase == "move":
 		_walk_on(point, travelled, elapsed, since, clock)
 	var into := _joins.into(phase, seconds, clock)
-	_stance = _joined(_poise(phase, progress, seconds, clock), phase, progress, into)
+	_stance = _joined(_poise(phase, progress, seconds, clock, rush_at), phase, progress, into, rush_at, seconds)
 	var feet: Array[Vector3] = []
 	if phase == "fallen":
 		_fall(seconds, hurt.get("push", -global_basis.z))
 		# Killed in mid-leap, it drops to the ground before anything else.
 		_model.position.y += maxf(_aloft - 0.5 * GRAVITY * seconds * seconds, 0.0)
 	else:
-		_seek_phase(phase, progress, clock, _walk)
+		_seek_phase(phase, progress, clock, _walk, rush_at)
 		# The world alone says whether this windup charges: a body that stays put strikes
 		# from its planted feet, as the clip has it.
 		if phase == "windup" and _launch != null:
-			feet = _leap((progress - RUSH) / (1.0 - RUSH), (1.0 - RUSH) * span)
+			feet = _leap((progress - rush_at) / (1.0 - rush_at), (1.0 - rush_at) * span)
 	var gestures := _gestures(phase)
 	_blend_over(phase, into)
 	var asked := PackedVector3Array(_feet()) if _gait != null else PackedVector3Array()
@@ -523,24 +546,28 @@ func present(point: Vector3, observed: Dictionary, progress: float, span: float,
 		_pose.rotate_model_space(_listen.turns(heard, observed.heading, clock, _listens(phase, progress, into)), PackedStringArray())
 	if phase == "recover" and _sweep.has("stop"):
 		_shake(seconds)
-	var sway := _weight.sway(_joins.weight(phase, _drawn_back(phase, progress), into),
-			maxf(Joins.FURTHEST - _level(_stance.body), 0.0))
+	var sway := _weight.sway(_joins.weight(phase, _drawn_back(phase, progress, rush_at), into),
+			maxf(Joins.FURTHEST - _level(_stance.body), 0.0), _held_down(phase, clock))
 	_model.position += sway.origin
 	_model.basis *= sway.basis
-	if _legs != null and _gait == null:
-		if phase == "move":
-			_go_round(turned, elapsed)
+	_stand(feet, phase, into)
+	if _gait != null and phase != "fallen":
+		if phase == "open":
+			_trod = _over_ground(Transform3D(basis, position + _stance.body), PackedVector3Array(_feet()))
+			_faced = Transform3D(basis, position + _stance.body)
+		elif feet.is_empty():
+			_tread(phase, _taken_over(phase, progress, seconds, rush_at), _blow_release(phase, progress, rush_at),
+					into, clock, asked, gestures, elapsed if turned != 0.0 else 0.0)
 		else:
-			_turning.turn(turned, elapsed)
-	_stand(feet)
-	if _gait != null and phase != "fallen" and phase != "open" and feet.is_empty():
-		_tread(phase, _taken_over(phase, progress, seconds), into, clock, asked, gestures, elapsed if turned != 0.0 else 0.0)
-	if _row.get("rounds", false):
-		_step_round(turned, elapsed)
-	_step_up(into, clock)
+			_trod = _over_ground(transform, PackedVector3Array(_feet()))
+			_faced = Transform3D(basis, position + _stance.body)
+	if phase != "fallen":
+		if _row.get("rounds", false):
+			_step_round(turned, elapsed, _blow_release(phase, progress, rush_at))
+		_step_up(into, clock)
 	var given := struck.course(_row.struck, global_basis.inverse()) if struck != null else {}
 	if not given.is_empty():
-		var away := _weight.give_way(given, basis.inverse() * _stance.body)
+		var away := _weight.give_way(given, basis.inverse() * _stance.body, _held_down(phase, clock))
 		_model.position += away.origin
 		_model.basis *= away.basis
 		_shown.lean = given.swung
@@ -548,24 +575,49 @@ func present(point: Vector3, observed: Dictionary, progress: float, span: float,
 		(attach as BoneAttachment3D).on_skeleton_update()
 
 
+## Fraction of the current windup where the rush begins, from the world's observed `tell.rush_ticks`
+## when charging or the default display convention RUSH when standing.
+func _rush_at(span: float) -> float:
+	if _rush_ticks > 0 and span > 0.0:
+		return clampf(1.0 - _rush_ticks * TICK / span, 0.0, 1.0 - TICK / span)
+	return RUSH
+
+
+static func _draw_end(rush_at: float) -> float:
+	return rush_at * 0.75
+
+
+static func _push_of(rush_seconds: float) -> float:
+	return minf(PUSH_TICKS * TICK / maxf(rush_seconds, TICK), 0.5)
+
+
+## How far into delivering a blow a body is: ramps to 1 through the rush of a windup and stays 1 in strike,
+## releasing gait lean and leg-reach carry so the striking part lands where the world aims it.
+static func _blow_release(phase: String, progress: float, rush_at: float) -> float:
+	if phase == "strike":
+		return 1.0
+	return smoothstep(rush_at, 1.0, progress) if phase == "windup" else 0.0
+
+
 ## The clip of any phase but a fall, whose clip is not all there is to it (_fall).
-func _seek_phase(phase: String, progress: float, clock: float, walk: float) -> void:
+func _seek_phase(phase: String, progress: float, clock: float, walk: float, rush_at: float) -> void:
 	var attack: String = _attack()
 	var contact: float = _markers.contact
 	var release: float = _markers.get("emit_stop", contact)
 	var span := _last_span
 	match phase:
 		"windup":
+			var draw_end := _draw_end(rush_at)
 			# One that creeps never stands still at its hold: it goes on drawing until the rush.
-			var drawn := lerpf(smoothstep(0.0, DRAW_END, progress), minf(progress / RUSH, 1.0), _row.get("creeps", 0.0))
+			var drawn := lerpf(smoothstep(0.0, draw_end, progress), minf(progress / maxf(rush_at, 0.001), 1.0), _row.get("creeps", 0.0))
 			if _walked and not _sweep.is_empty():
 				# What it drags behind it as it walks is on its way there already.
 				drawn = lerpf(_row.dragged[_side()], 1.0, drawn)
 			var at: float = _markers.telegraph_hold * drawn
 			if _sweep.is_empty():
-				_seek(attack, lerpf(at, contact, smoothstep(RUSH, 1.0, progress)))
+				_seek(attack, lerpf(at, contact, smoothstep(rush_at, 1.0, progress)))
 			else:
-				_seek(attack, _swing.windup(progress, span, drawn, RUSH, _sweep))
+				_seek(attack, _swing.windup(progress, span, drawn, rush_at, _sweep))
 		"strike":
 			_seek(attack, lerpf(contact, release, progress) if _sweep.is_empty() else _swing.strike(progress * span, _sweep))
 		"recover":
@@ -586,6 +638,8 @@ func _seek_phase(phase: String, progress: float, clock: float, walk: float) -> v
 			_seek(_row.notice, progress * span)
 		"open":
 			_seek(_row.open, progress * span)
+		"still":
+			_seek(_row.still, 0.0)
 		_:
 			_seek(_row.idle, clock * float(_row.idle_speed) + _desync)
 
@@ -652,40 +706,46 @@ func _shake(seconds: float) -> void:
 
 
 ## How far a windup has the body drawn to its hold, 0 for any other phase.
-static func _drawn_back(phase: String, progress: float) -> float:
-	return progress / DRAW_END if phase == "windup" else 0.0
+static func _drawn_back(phase: String, progress: float, rush_at: float) -> float:
+	return progress / maxf(_draw_end(rush_at), 0.001) if phase == "windup" else 0.0
 
 
 ## Begins `phase`, which the world began at the clock `at`: what the last one, `reached` of the way
 ## through, had the body do runs on into it.
-func _join(phase: String, reached: float, from: Vector3, span: float, at: float, clock: float) -> void:
+func _join(phase: String, reached: float, from: Vector3, span: float, rush_at: float, at: float) -> void:
 	var was: String = _stage[0] if not _stage.is_empty() else ""
 	var left := Vector2.ZERO
 	var over := {}
-	if was != "" and was != "still":
+	if was != "" and not (was == "still" and phase == "open"):
 		var seconds := reached * _last_span
-		var into := _joins.into(was, seconds, clock)
-		left = _joins.weight(was, _drawn_back(was, reached), into)
-		_from = _joined(_poise(was, reached, seconds, clock), was, reached, into)
+		var into := _joins.into(was, seconds, at)
+		left = _joins.weight(was, _drawn_back(was, reached, _last_rush), into)
+		_from = _joined(_poise(was, reached, seconds, at, _last_rush), was, reached, into, _last_rush, seconds)
 		# A blow is shown as the world has it, so neither its strike nor its recovery is joined to what
 		# came before. The one exception is meant: a body struck in its recovery goes back into what is
 		# left of it, from a flinch and not from its blow, and would snap to the blow's end. No blow can
 		# land in a recovery, so joining the pose there moves none.
 		var joined := was == "hurt" if phase == "recover" else phase != "strike"
 		if was != "fallen" and joined and (phase != was or phase == "hurt"):
-			over = _run_out(was, reached, seconds, into, clock)
-			over.length = Joins.passing(phase, span * DRAW_END)
+			over = _run_out(was, reached, seconds, into, at, phase == "fallen")
+			over.length = Joins.passing(phase, span * _draw_end(rush_at))
 		if _gait != null and was != "fallen" and phase != "open":
 			_aside_now = _turned_aside(was, into)
-			_change_feet(was, phase, _taken_over(was, reached, seconds), over, at, from, span)
+			_change_feet(was, phase, reached, _taken_over(was, reached, seconds, _last_rush),
+					_blow_release(was, reached, _last_rush), over, at, from, span, rush_at)
 	_over = over
-	# Feet that were still on their way to each other go on from where they are, whatever comes now.
-	var stepping := was != "" and not _left.is_empty() and _joins.into(was, reached * _last_span, clock) * _haste < STEPS_UP[1].y
-	_left.clear()
-	if stepping or (was == "move" and phase in ["windup", "idle", "notice"]):
-		_left.assign(_soles)
-		_left_at = _soled
-		_haste = STEPS_UP[1].y / (span * DRAW_END) if phase == "windup" else 1.0
+	if phase == "fallen":
+		_turning.reset()
+		_left.clear()
+		_unfolding = false
+	else:
+		# Feet that were still on their way to each other go on from where they are, whatever comes now.
+		var stepping := was != "" and not _left.is_empty() and _joins.into(was, reached * _last_span, at) * _haste < STEPS_UP[1].y
+		_left.clear()
+		if stepping or (was == "move" and phase in ["windup", "idle", "notice"]):
+			_left.assign(_soles)
+			_left_at = _soled
+			_haste = STEPS_UP[1].y / maxf(span * _draw_end(rush_at), TICK) if phase == "windup" else 1.0
 	_ran = _swift.duplicate()
 	_joins.begin(phase, was, left, at, from)
 	if phase == "move":
@@ -698,7 +758,7 @@ func _join(phase: String, reached: float, from: Vector3, span: float, at: float,
 
 
 ## The pose a phase had come to, and how fast each part was moving in it.
-func _run_out(was: String, reached: float, seconds: float, into: float, clock: float) -> Dictionary:
+func _run_out(was: String, reached: float, seconds: float, into: float, clock: float, to_fallen: bool) -> Dictionary:
 	var prior := _pose_of(was, reached, seconds, into, clock, TICK)
 	var pose := _pose_of(was, reached, seconds, into, clock, 0.0)
 	var spin := PackedVector3Array()
@@ -709,13 +769,29 @@ func _run_out(was: String, reached: float, seconds: float, into: float, clock: f
 		drift.append((pose.pos[i] - prior.pos[i]) / TICK)
 		swell.append((pose.scale[i] - prior.scale[i]) / TICK)
 	pose.spin = spin
+	# When a two-legged body dies while turning or stepping, bake its displayed foot IK into the handover pose.
+	if to_fallen and _gait == null:
+		var applied := false
+		if _row.get("rounds", false) and _turning.is_askew():
+			_apply_round()
+			applied = true
+		if not _steps.is_empty() and not _left.is_empty() and into * _haste < STEPS_UP[1].y:
+			_apply_step_up(was, into, clock)
+			applied = true
+		if applied:
+			var bent: Dictionary = _pose.capture_displayed_pose()
+			if _weight._carrier >= 0:
+				pose.pos[_weight._carrier] = bent.pos[_weight._carrier]
+			for bone: int in _weight.limbs:
+				pose.rot[bone] = bent.rot[bone]
+				pose.spin[bone] = Vector3.ZERO
 	# Written to by every frame that runs out of this pose. A leg may turn over: its foot is put where it
 	# stands after that, whichever way round the leg came.
 	pose.toward = {}
 	for i in skeleton.get_bone_count():
 		if not i in _weight.limbs:
 			pose.toward[i] = null
-	return {"pose": pose, "drift": drift, "swell": swell}
+	return {"pose": pose, "drift": drift, "swell": swell, "sunk": _weight.rest_sunk()}
 
 
 ## The pose a phase had `ago` seconds before it came to `reached`.
@@ -727,7 +803,7 @@ func _pose_of(was: String, reached: float, seconds: float, into: float, clock: f
 	pace *= _cycle()
 	if not meta.is_grounded(_row.move):
 		pace = maxf(pace, _row.idle_speed)
-	_seek_phase(was, progress, clock - ago, _walk - ago * pace)
+	_seek_phase(was, progress, clock - ago, _walk - ago * pace, _last_rush)
 	_gestured = _gestures(was)
 	_blend_over(was, into - ago)
 	return _pose.capture_displayed_pose()
@@ -750,15 +826,24 @@ func _blend_over(phase: String, into: float) -> void:
 		sizes[i] = (sizes[i] + _over.swell[i] * ran).max(Vector3.ONE * 0.001)
 	from.pos = places
 	from.scale = sizes
+	var clip_sunk := 0.0 if phase == "fallen" else _weight.rest_sunk()
 	_pose.blend_from(from, share, "", 0.0, 0.0, false, ran)
-	_weight.keep_up()
+	_weight.keep_up(lerpf(float(_over.sunk), clip_sunk, share))
+
+
+## How far into free flight an overturned body is: 0 while its feet still stand on the ground
+## before TOSS, reaching 1 right as it leaves the ground so ground IK never runs on a rolling body.
+static func _overturn_airborne(seconds: float) -> float:
+	return smoothstep(Overturn.TOSS, Overturn.TOSS + 0.05, seconds)
 
 
 ## The stance with what the body is behind as it sets off, or runs on as it stops.
-func _joined(stance: Dictionary, phase: String, progress: float, into: float) -> Dictionary:
+func _joined(stance: Dictionary, phase: String, progress: float, into: float, rush_at: float, seconds := 0.0) -> Dictionary:
 	var by := _behind(stance.body)
-	return {"body": stance.body + by + _joins.glide(_drawn_back(phase, progress), into),
-		"feet": [stance.feet[0] + by, stance.feet[1] + by], "lifts": stance.lifts}
+	var glide := _joins.glide(_drawn_back(phase, progress, rush_at), into)
+	var airborne := _overturn_airborne(seconds) if phase == "fallen" and _overturn != null else 0.0
+	return {"body": stance.body + by + glide,
+		"feet": [stance.feet[0] + by + glide * airborne, stance.feet[1] + by + glide * airborne], "lifts": stance.lifts}
 
 
 ## How far the body is behind as it sets off, on top of what it is still `off` its place from before:
@@ -801,8 +886,6 @@ func _walk_on(point: Vector3, travelled: float, elapsed: float, since: float, cl
 	# so its stride matches the ground it is seen to cover.
 	_from.body = _from.body.limit_length(maxf(_from.body.length() - 0.5 * travelled, 0.0))
 	_rounded += _round
-	if travelled + _round > 0.0:
-		_stroke = lerpf(travelled / (travelled + _round), _stroke, exp(-since / STROKES))
 	var now: Vector3 = point + _from.body + _behind(_from.body)
 	if not _drawn.is_finite():
 		_drawn = now
@@ -864,19 +947,31 @@ func _feet() -> Array[Vector3]:
 ## flight is a thrown body's arc over the time it has, so it lands when the blow does.
 func _leap(rush: float, seconds: float) -> Array[Vector3]:
 	var feet: Array[Vector3] = []
-	if rush <= PUSH:
+	var push := _push_of(seconds)
+	var start := _launched_feet if not _launched_feet.is_empty() else _braced
+	if rush <= push:
 		var behind := transform.affine_inverse() * (_launch as Transform3D)
-		for foot in _braced:
+		var hips := _in_node(_legs.hips())
+		var lengths: PackedFloat32Array = _legs.lengths()
+		for i in start.size():
+			var foot := start[i]
 			var held := behind * foot
-			# The ground under the body is the ground the feet push on.
-			feet.append(Vector3(held.x, foot.y, held.z))
+			# The ground under the body is the ground the feet push on; one stretched to full
+			# extension by a turn into the rush leaves the ground instead of dragging.
+			var at := Vector3(held.x, foot.y, held.z)
+			var reach := lengths[i] * HELD.y
+			var off := at - hips[i]
+			if off.length() > reach:
+				at = hips[i] + off.normalized() * reach
+				at.y = maxf(at.y, foot.y + 0.03)
+			feet.append(at)
 		_release = feet
 		_shown.leap = "push"
 	else:
-		var flight := (rush - PUSH) / (1.0 - PUSH)
+		var flight := (rush - push) / (1.0 - push)
 		var rise := _rise(rush, seconds)
 		_model.position.y = rise
-		var from := _release if not _release.is_empty() else _braced
+		var from := _release if not _release.is_empty() else start
 		for i in from.size():
 			var foot := from[i].lerp(_struck[i], smoothstep(0.0, 1.0, flight))
 			feet.append(foot + Vector3.UP * (rise + TUCK * sin(PI * sqrt(flight))))
@@ -887,8 +982,9 @@ func _leap(rush: float, seconds: float) -> Array[Vector3]:
 
 ## How high the leap has the body, `rush` of the way through a rush of `seconds`.
 static func _rise(rush: float, seconds: float) -> float:
-	var flight := clampf((rush - PUSH) / (1.0 - PUSH), 0.0, 1.0)
-	var airborne := (1.0 - PUSH) * seconds
+	var push := _push_of(seconds)
+	var flight := clampf((rush - push) / (1.0 - push), 0.0, 1.0)
+	var airborne := (1.0 - push) * seconds
 	return 0.5 * GRAVITY * airborne * airborne * flight * (1.0 - flight)
 
 
@@ -950,24 +1046,25 @@ func _is_winding_up() -> bool:
 
 
 ## The shares of a lunge the body and the foot that lands last have made, `rush` of the way
-## through the rush. A leaping body takes its feet along, and a flying one has none to wait for.
-func _shares(rush: float) -> Vector2:
+## through a rush of `seconds`. A leaping body takes its feet along, and a flying one has none to wait for.
+func _shares(rush: float, seconds: float) -> Vector2:
 	if _launch != null:
-		return Vector2.ONE * smoothstep(PUSH, 1.0, rush)
+		return Vector2.ONE * smoothstep(_push_of(seconds), 1.0, rush)
 	var body := smoothstep(0.0, 1.0, rush)
 	return Vector2(body, body if _legs == null and _steps.is_empty() else smoothstep(0.0, 1.0, 2.0 * rush - 1.0))
 
 
 ## The stance a phase calls for, given the one it began with.
-func _poise(phase: String, progress: float, seconds: float, clock: float) -> Dictionary:
+func _poise(phase: String, progress: float, seconds: float, clock: float, rush_at: float) -> Dictionary:
 	match phase:
 		"windup":
-			if progress <= RUSH:
-				return _pace(Vector3.ZERO, progress / DRAW_END)
-			var rush := (progress - RUSH) / (1.0 - RUSH)
+			if progress <= rush_at:
+				return _pace(Vector3.ZERO, progress / maxf(_draw_end(rush_at), 0.001))
+			var rush := (progress - rush_at) / (1.0 - rush_at)
+			var rush_seconds := (1.0 - rush_at) * _last_span
 			if _launch != null:
-				return _square(_ahead * _shares(rush).x)
-			return _lunge(rush)
+				return _square(_ahead * _shares(rush, rush_seconds).x)
+			return _lunge(rush, rush_seconds)
 		"recover":
 			# Thrown back off the blow: the body draws its lunge in at once and slows as it comes
 			# home, so the horn leaves whoever it struck as they stand up rather than resting on them
@@ -984,9 +1081,12 @@ func _poise(phase: String, progress: float, seconds: float, clock: float) -> Dic
 			if _overturn != null:
 				# The feet stay where they stood until the blow has the body off the ground.
 				var home := smoothstep(0.0, 1.0, (seconds - Overturn.TOSS) / RETURN)
+				var airborne := _overturn_airborne(seconds)
 				var down := 1.0 - clampf(seconds / Overturn.SQUASH, 0.0, 1.0)
-				return {"body": _from.body.lerp(Vector3.ZERO, home),
-					"feet": [_from.feet[0].lerp(Vector3.ZERO, home), _from.feet[1].lerp(Vector3.ZERO, home)],
+				var body: Vector3 = _from.body.lerp(Vector3.ZERO, home)
+				return {"body": body,
+					"feet": [body + (_from.feet[0] - _from.body) * (1.0 - airborne),
+						body + (_from.feet[1] - _from.body) * (1.0 - airborne)],
 					"lifts": [_from.lifts[0] * down, _from.lifts[1] * down]}
 			return _pace(Vector3.ZERO, seconds / RETURN)
 	return _pace(Vector3.ZERO, (clock - _entered) / RETURN)
@@ -1014,7 +1114,7 @@ func _pace(to: Vector3, q: float, recoiling := false) -> Dictionary:
 ## Lunges at the target with three feet always down: the first tripod steps, then the second.
 ## The first always goes half the longest lunge, from where its legs let the body end
 ## anywhere from its own place to the full length, however the target moves meanwhile.
-func _lunge(q: float) -> Dictionary:
+func _lunge(q: float, rush_seconds: float) -> Dictionary:
 	if _longest <= 0.0 and (_sweep.is_empty() or _longest == 0.0):
 		return _square(Vector3.ZERO)
 	var first := Vector3(sin(rotation.y), 0.0, cos(rotation.y)) * 0.5 * _longest
@@ -1023,66 +1123,81 @@ func _lunge(q: float) -> Dictionary:
 	# Both are lifted clear, even to step in place: where the second lands follows the target. A swing
 	# follows nobody, and for next to no step it lifts none.
 	var lift := STEP_LIFT if _sweep.is_empty() else minf(STEP_LIFT, 3.0 * absf(_longest))
+	var share := _shares(q, rush_seconds)
 	return {
-		"body": _ahead * _shares(q).x,
-		"feet": [first * smoothstep(0.0, 1.0, lead), _ahead * _shares(q).y],
+		"body": _ahead * share.x,
+		"feet": [first * smoothstep(0.0, 1.0, lead), _ahead * share.y],
 		"lifts": [lift * sin(PI * lead), lift * sin(PI * follow)],
 	}
 
 
 ## Puts the body and its feet where the stance has them. `feet` are the feet a leap asks
 ## for; otherwise they are the clip's own.
-func _stand(feet: Array[Vector3]) -> void:
-	var into := basis.inverse()
-	var body: Vector3 = into * _stance.body
+func _stand(feet: Array[Vector3], phase: String, into: float) -> void:
+	var into_basis := basis.inverse()
+	var body: Vector3 = into_basis * _stance.body
 	_shown.lunge = body.length()
 	var split: bool = _stance.feet[0] != _stance.body or _stance.feet[1] != _stance.body or _stance.lifts != [0.0, 0.0]
-	var askew: bool = _legs != null and (_turning.is_askew() or _stage[0] == "move" and _stroke < 1.0)
-	if (not split and not askew and feet.is_empty()) or (_legs == null and _steps.is_empty()):
+	if (not split and feet.is_empty()) or (_legs == null and _steps.is_empty()):
 		_model.position += body
 		return
 	if _legs == null:
 		_model.position += body
 		var by: Array[Vector3] = []
 		for step: int in _steps:
-			by.append(into * _stance.feet[step] - body + Vector3.UP * float(_stance.lifts[step]))
+			by.append(into_basis * _stance.feet[step] - body + Vector3.UP * float(_stance.lifts[step]))
 		_weight.step(by)
 		return
+	var foot_share := 1.0
+	if feet.is_empty() and _over.get("feet_placed", false):
+		# _over.pose already carries the outgoing world feet (including _from.feet), so only apply the
+		# stance foot offset in proportion to the new clip's share to avoid double-adding it on handover.
+		foot_share = Joins.taken(phase, _over.length, maxf(into, 0.0))
 	if feet.is_empty():
 		feet = _feet()
-		if _stage[0] == "move":
-			for i in feet.size():
-				var stroke := _rest[i].lerp(feet[i], _stroke)
-				feet[i] = Vector3(stroke.x, feet[i].y, stroke.z)
 	_model.position += body
 	var to_skeleton := RigPose.transform_under(skeleton, self).affine_inverse()
 	var targets: Array[Vector3] = []
 	for i in feet.size():
 		# Legs are listed front to back, left then right; every second foot takes turns, as in v1's walk.
 		var tripod := (i / (feet.size() / 2) + i % (feet.size() / 2)) % 2
-		var stand: Vector3 = into * _stance.feet[tripod]
-		var stood := (feet[i] + stand).rotated(Vector3.UP, _turning.skew[tripod])
-		targets.append(to_skeleton * (stood + Vector3.UP * (float(_stance.lifts[tripod]) + _turning.lifts[tripod])))
+		var stand: Vector3 = body + (into_basis * _stance.feet[tripod] - body) * foot_share
+		targets.append(to_skeleton * (feet[i] + stand + Vector3.UP * float(_stance.lifts[tripod]) * foot_share))
+	var was_any: bool = _legs.any_way
+	if not _stage.is_empty() and _stage[0] == "fallen":
+		_legs.any_way = false
 	_legs.place(targets)
+	_legs.any_way = was_any
+
+
+static var _gait_rest := {}
 
 
 ## Has a body with a `gait` stand on its own feet from now on. Not before it is in the tree, as no clip poses
 ## it until then.
 func _find_its_feet() -> void:
-	_seek(_row.idle, 0.0)
-	_homes = PackedVector3Array(_feet())
-	_hips = _in_node(_legs.hips())
 	_legs.any_way = true
-	var knees := _in_node(_legs.knees())
-	var measures := [_legs.lengths(), _legs.half_widths()]
-	_pivot = _bone_place(bone_index[_row.weight.carrier]).origin
-	for i in 8:
-		_seek(_row.move, _window(_row.move).y * i / 8.0)
-		# It steps so that its legs do as high up as it goes.
+	var key := [_row.glb, _row.idle, _row.move, _row.get("size", 1.0), _row.planted]
+	var c: Dictionary = _gait_rest.get(key, {})
+	if c.is_empty():
+		_seek(_row.idle, 0.0)
+		var homes := PackedVector3Array(_feet())
 		var hips := _in_node(_legs.hips())
-		for leg in hips.size():
-			_hips[leg].y = maxf(_hips[leg].y, hips[leg].y)
-	_gait = ManyLegs.new(_hips, knees, _homes, measures[0], measures[1], _id)
+		var knees := _in_node(_legs.knees())
+		var measures := [_legs.lengths(), _legs.half_widths()]
+		var pivot := _bone_place(bone_index[_row.weight.carrier]).origin
+		for i in 8:
+			_seek(_row.move, _window(_row.move).y * i / 8.0)
+			# It steps so that its legs do as high up as it goes.
+			var high := _in_node(_legs.hips())
+			for leg in high.size():
+				hips[leg].y = maxf(hips[leg].y, high[leg].y)
+		c = {"homes": homes, "hips": hips, "knees": knees, "lengths": measures[0], "widths": measures[1], "pivot": pivot}
+		_gait_rest[key] = c
+	_homes = c.homes
+	_hips = c.hips
+	_pivot = c.pivot
+	_gait = ManyLegs.new(_hips, c.knees, _homes, c.lengths, c.widths, _id)
 
 
 ## How far the feet that stand on the ground, `at` these places of the world, are turned about the body from
@@ -1126,9 +1241,9 @@ func _gestures(phase: String) -> PackedVector3Array:
 
 
 ## How far a clip has taken the feet over, 0 where it never does.
-static func _taken_over(phase: String, progress: float, seconds: float) -> float:
+static func _taken_over(phase: String, progress: float, seconds: float, rush_at: float) -> float:
 	if phase == "windup":
-		return progress / DRAW_END
+		return progress / maxf(_draw_end(rush_at), 0.001)
 	return seconds / float(TAKES[phase]) if TAKES.has(phase) else 0.0
 
 
@@ -1148,27 +1263,94 @@ func _clip_stands(feet: Array, faces: Basis, at: Vector3, stance: Dictionary) ->
 	return out
 
 
+## Whether any foot in `at` (world-over-ground) is still folded tighter than the gait's legal envelope
+## at `here` (e.g. a disguised body cut short during its opening).
+func _are_folded(at: PackedVector3Array, here: Transform3D) -> bool:
+	var local := Transform3D(here.basis, Vector3(here.origin.x, 0.0, here.origin.z)).affine_inverse() * at
+	var hips := _in_node(_legs.hips())
+	var lengths: PackedFloat32Array = _legs.lengths()
+	var folds: PackedFloat32Array = _legs.folds()
+	for i in local.size():
+		var out := local[i] - hips[i]
+		if _level(out) < Legs.CLEAR * FOLDED or out.length() < folds[i] + lengths[i] * UNFOLDED or local[i].y > hips[i].y:
+			return true
+	return false
+
+
+## How far the ground has the feet while a blow or its own weight moves the body: folded limbs go along with it, and
+## the ground takes them over bit by bit once they are out.
+func _held_down(phase: String, clock: float) -> float:
+	return 0.0 if _unfolding or phase == "open" else smoothstep(0.0, LANDS, clock - _landed)
+
+
+## Hands over feet from gait to clip via ManyLegs.handed, keeping limbs already raised clear of the ground
+## on the clip's own path instead of pulling them through a ground-stepping arc.
+func _handed_feet(goal_asked: PackedVector3Array, asked: PackedVector3Array, faces: Basis, at: Vector3,
+		stance: Dictionary, through: float) -> PackedVector3Array:
+	var handed := _gait.handed(_clip_stands(goal_asked, faces, at, stance), through)
+	if handed.is_empty():
+		return PackedVector3Array()
+	var clip_now := _clip_stands(asked, faces, at, stance)
+	for i in handed.size():
+		var air := smoothstep(RAISED.x, RAISED.y, minf(_gait.left_height(i), clip_now[i].y))
+		if air > 0.0:
+			handed[i] = handed[i].lerp(clip_now[i], air)
+	return handed
+
+
 ## Passes the feet on from `was`, whose clip had taken them over by `through`, to `phase`, as they were drawn
 ## when it ended at the clock `at` with the world having the body at `from`. The legs of the pose taken `over`
 ## are bent for them. The new one lasts for `span`.
-func _change_feet(was: String, phase: String, through: float, over: Dictionary, at: float, from: Vector3, span: float) -> void:
+func _change_feet(was: String, phase: String, reached: float, through: float, was_release: float, over: Dictionary,
+		at: float, from: Vector3, span: float, rush_at: float) -> void:
 	var here := Transform3D(basis, from + _from.body)
-	if not over.is_empty():
-		if was in OWN_FEET:
-			_trod = _gait.feet(at, _turned(_gestured))
-		else:
-			# The world may have turned it since: they stand as it faced then.
-			var shows := PackedVector3Array(_feet())
-			var goal := _clip_stands(shows if through >= 1.0 else _goes_to(shows), _faced.basis, from, _from)
-			var handed := _going_round(at, goal, through) if _goes_round else _gait.handed(goal, through)
-			_trod = _clip_stands(shows, _faced.basis, from, _from) if handed.is_empty() else handed
-		_set_feet(_trod, here)
+	var was_here := Transform3D(_faced.basis, from + _from.body)
+	var gait_owned := (was in OWN_FEET or _goes_round or _gait.is_handing()) and not _unfolding and was != "still" and was != "open"
+	if was == "still" or was == "open" or _unfolding:
+		_landed = at
+		if over.is_empty():
+			_seek_phase(was, reached, at, _walk, _last_rush)
+		_trod = _over_ground(was_here, PackedVector3Array(_feet()))
+	elif was in OWN_FEET:
+		_trod = _gait.feet(at, _turned(_gestured))
+	else:
+		if over.is_empty():
+			_seek_phase(was, reached, at, _walk, _last_rush)
+		# The world may have turned it since: they stand as it faced then.
+		var shows := PackedVector3Array(_feet())
+		var goal := shows if through >= 1.0 or was_release >= 1.0 else _goes_to(shows)
+		var handed := _going_round(at, _clip_stands(goal, _faced.basis, from, _from), through, was_release) if _goes_round \
+				else _handed_feet(goal, shows, _faced.basis, from, _from, through)
+		_trod = _clip_stands(shows, _faced.basis, from, _from) if handed.is_empty() else handed
+	if not over.is_empty() and gait_owned:
+		var rel := maxf(was_release, smoothstep(0.65, 1.0, through) if not was in OWN_FEET and not _goes_round else 0.0)
+		var stretch := lerpf(Legs.STRETCH, 0.995, rel)
+		if phase == "fallen":
+			var was_by := (_gait.lean(at, 1.0 - was_release) if (was in OWN_FEET or _goes_round)
+					else _gait.lean_out(_trod, through, 1.0 - was_release))
+			var was_legs_by := _within_its_legs(Transform3D(_faced.basis, from)) * (1.0 - rel)
+			_weight.carry(basis.inverse() * was_by)
+			_weight.carry(was_legs_by)
+		_set_feet(_trod, here, stretch)
 		var bent: Dictionary = _pose.capture_displayed_pose()
+		if phase == "fallen" and _weight._carrier >= 0:
+			over.pose.pos[_weight._carrier] = bent.pos[_weight._carrier]
+			over.sunk = _weight.rest_sunk()
 		for bone: int in _legs.bones():
 			over.pose.rot[bone] = bent.rot[bone]
 			over.pose.spin[bone] = Vector3.ZERO
+		over.feet_placed = true
 	if phase == "fallen" or phase == was:
+		if phase == "fallen":
+			_goes_round = false
+			_unfolding = false
 		return
+	if not over.is_empty() and (was == "still" or ((was == "open" or _unfolding) and _are_folded(_trod, here))):
+		_unfolding = true
+		_goes_round = false
+		_gait.handed(PackedVector3Array(), 1.0)
+		return
+	_unfolding = false
 	_aside_from = _aside_now
 	if phase in OWN_FEET:
 		if not was in OWN_FEET:
@@ -1179,13 +1361,14 @@ func _change_feet(was: String, phase: String, through: float, over: Dictionary, 
 	elif phase in ["windup", "notice"] or was in OWN_FEET or _goes_round or _gait.is_handing():
 		if was in OWN_FEET:
 			_gait.lean(at)
-		_gait.hand_over(_trod)
+		var hand_span := span * _draw_end(rush_at) if phase == "windup" else float(TAKES.get(phase, 0.0))
+		_gait.hand_over(_trod, at if was in OWN_FEET or _goes_round else -1.0, hand_span)
 		# They go to where the clip stands by then, whatever its own feet do on the way.
 		_lands.clear()
 		if phase == "notice":
 			_seek(_row.notice, TAKES.notice)
 		else:
-			_seek_phase(phase, DRAW_END if phase == "windup" else minf(float(TAKES[phase]) / maxf(span, TICK), 1.0), at, 0.0)
+			_seek_phase(phase, _draw_end(rush_at) if phase == "windup" else minf(float(TAKES[phase]) / maxf(span, TICK), 1.0), at, 0.0, rush_at)
 		_lands = PackedVector3Array(_feet())
 	_goes_round = false
 	var out := 0.0
@@ -1195,12 +1378,12 @@ func _change_feet(was: String, phase: String, through: float, over: Dictionary, 
 
 
 ## Puts each foot where it is told in the world, the body standing at `here`.
-func _set_feet(at: PackedVector3Array, here: Transform3D) -> void:
+func _set_feet(at: PackedVector3Array, here: Transform3D, stretch := Legs.STRETCH) -> void:
 	var into := (Transform3D(here.basis, Vector3(here.origin.x, 0.0, here.origin.z)) * RigPose.transform_under(skeleton, self)).affine_inverse()
 	var targets: Array[Vector3] = []
 	for foot in at:
 		targets.append(into * foot)
-	_legs.place(targets)
+	_legs.place(targets, stretch)
 
 
 ## How far aside of where it faces the body has its feet, `into` seconds after `phase` began [rad].
@@ -1229,9 +1412,21 @@ func _goes_to(asked: PackedVector3Array) -> PackedVector3Array:
 
 ## Has a body with a `gait` go on its own feet, `asked` being where the clip shown has them. The world has turned it
 ## in the last `turning` seconds, 0 where it has not.
-func _tread(phase: String, through: float, into: float, clock: float, asked: PackedVector3Array, gestures: PackedVector3Array,
-		turning: float) -> void:
+func _tread(phase: String, through: float, blow_release: float, into: float, clock: float, asked: PackedVector3Array,
+		gestures: PackedVector3Array, turning: float) -> void:
 	var stands := Transform3D(basis, position + _stance.body)
+	if _unfolding:
+		_trod = _over_ground(stands, asked)
+		_faced = stands
+		if not _over.is_empty() and Joins.taken(phase, _over.length, maxf(into, 0.0)) < 1.0:
+			return
+		_unfolding = false
+		_landed = clock
+		if phase in OWN_FEET:
+			_aside_from = _feet_aside(_trod)
+			_gait.take(_trod, clock)
+		else:
+			return
 	var by := Vector3.ZERO
 	_aside_now = _turned_aside(phase, into)
 	if phase in OWN_FEET:
@@ -1240,7 +1435,7 @@ func _tread(phase: String, through: float, into: float, clock: float, asked: Pac
 		_trod = _gait.feet(clock, _turned(gestures))
 		by = _gait.lean(clock)
 	else:
-		var goal := asked if through >= 1.0 else _goes_to(asked)
+		var goal := asked if through >= 1.0 or blow_release >= 1.0 else _goes_to(asked)
 		# Its clip may have the body lean far off where it stands at rest, and its hips with it.
 		var hips := _in_node(_legs.hips())
 		if turning > 0.0 and not _goes_round:
@@ -1250,36 +1445,42 @@ func _tread(phase: String, through: float, into: float, clock: float, asked: Pac
 			_gait.walk(clock - turning, _over_ground(_faced, goal), _over_ground(_faced, hips), _faced.basis.get_euler().y)
 		if _goes_round:
 			_gait.walk(clock, _clip_stands(goal, basis, position, _stance), _over_ground(transform, hips), rotation.y)
-			_trod = _going_round(clock, _clip_stands(goal, basis, position, _stance), through)
-			by = _gait.lean(clock)
+			_trod = _going_round(clock, _clip_stands(goal, basis, position, _stance), through, blow_release)
+			by = _gait.lean(clock, 1.0 - blow_release)
 		else:
-			_trod = _gait.handed(_clip_stands(goal, basis, position, _stance), through)
+			_trod = _handed_feet(goal, asked, basis, position, _stance, through)
 			if _trod.is_empty():
 				# It has them there by now (_stand).
 				_trod = _clip_stands(asked, basis, position, _stance)
 				_faced = stands
 				return
-			by = _gait.lean_out(_trod, through)
+			by = _gait.lean_out(_trod, through, 1.0 - blow_release)
 	_faced = stands
+	var legs_by := _within_its_legs()
+	var release := maxf(blow_release, smoothstep(0.65, 1.0, through) if not phase in OWN_FEET and not _goes_round else 0.0)
+	legs_by *= 1.0 - release
+	var stretch := lerpf(Legs.STRETCH, 0.995, release)
 	_weight.carry(basis.inverse() * by)
-	_weight.carry(_within_its_legs())
-	_set_feet(_trod, transform)
+	_weight.carry(legs_by)
+	_set_feet(_trod, transform, stretch)
 
 
 ## Where the feet are that step round with a body while a clip that has them `through` by so much has them at `goal`:
 ## one that this lifts is where it has it.
-func _going_round(clock: float, goal: PackedVector3Array, through: float) -> PackedVector3Array:
+func _going_round(clock: float, goal: PackedVector3Array, through: float, blow_release: float) -> PackedVector3Array:
 	var out := _gait.feet(clock)
+	var lift := maxf(smoothstep(0.0, 0.5, through), blow_release)
 	for i in out.size():
-		var up := goal[i].y * smoothstep(0.0, 0.5, through)
-		out[i] = Vector3(out[i].x, maxf(out[i].y, up), out[i].z).lerp(Vector3(goal[i].x, maxf(out[i].y, up), goal[i].z), smoothstep(RAISED.x, RAISED.y, up))
+		var up := goal[i].y * lift
+		var top := lerpf(maxf(out[i].y, up), goal[i].y, blow_release)
+		out[i] = Vector3(out[i].x, maxf(out[i].y, up), out[i].z).lerp(Vector3(goal[i].x, top, goal[i].z), smoothstep(RAISED.x, RAISED.y, up))
 	return out
 
 
 ## How far the body has to give for each leg to reach where its foot is, stretched or folded [this node's
 ## frame]: the feet do not give, whatever its weight does.
-func _within_its_legs() -> Vector3:
-	var feet := Transform3D(basis, Vector3(position.x, 0.0, position.z)).affine_inverse() * _trod
+func _within_its_legs(here := Transform3D(basis, position)) -> Vector3:
+	var feet := Transform3D(here.basis, Vector3(here.origin.x, 0.0, here.origin.z)).affine_inverse() * _trod
 	var hips := _in_node(_legs.hips())
 	var lengths: PackedFloat32Array = _legs.lengths()
 	var folds: PackedFloat32Array = _legs.folds()
@@ -1316,21 +1517,15 @@ func _within_its_legs() -> Vector3:
 	return by
 
 
-## Has the feet of a walking body stay behind as it turns, but for the tripod its walk has in the air.
-func _go_round(turned: float, elapsed: float) -> void:
-	var high: Array[float] = [INF, INF]
-	var feet := _feet()
-	for i in feet.size():
-		var tripod := (i / 3 + i % 3) % 2
-		high[tripod] = minf(high[tripod], feet[i].y - _rest[i].y)
-	_turning.turn(turned, elapsed, high)
-
-
-## The same of a body on two legs, whose feet are a step each.
-func _step_round(turned: float, elapsed: float) -> void:
-	_turning.turn(turned, elapsed, _weight.heights())
+## Has the feet of a body on two legs stay behind as it turns, each foot for itself.
+func _step_round(turned: float, elapsed: float, release: float) -> void:
+	_turning.turn(turned, elapsed, _weight.heights(), release)
 	if not _turning.is_askew():
 		return
+	_apply_round()
+
+
+func _apply_round() -> void:
 	var feet: Array[Transform3D] = []
 	for foot: Transform3D in _soles_now():
 		feet.append(_askew(foot, feet.size()))
@@ -1351,13 +1546,7 @@ func _step_up(into: float, clock: float) -> void:
 	var now: Array[Transform3D] = []
 	now.assign(_soles_now().map(func(foot: Transform3D) -> Transform3D: return here * foot))
 	if not _left.is_empty() and into * _haste < STEPS_UP[1].y:
-		if _stage[0] == "windup":
-			# The clip steps on its own from a stand: with those steps on top of these both feet would be up.
-			now.assign(_drawn_to(_attack()).map(func(foot: Transform3D) -> Transform3D: return here * _model.transform * foot))
-			if _turning.is_askew():
-				for i in now.size():
-					now[i] = here * _askew(here.affine_inverse() * now[i], i)
-		_weight.step_to(_stepped(now, into * _haste, clock - into - _left_at))
+		_apply_step_up(_stage[0], into, clock, now)
 	# The world moves a body once a tick, so how fast it goes shows over a tick and no less.
 	var since := clock - _soled
 	if _soles.size() == now.size() and since < TICK - 0.0001:
@@ -1368,6 +1557,20 @@ func _step_up(into: float, clock: float) -> void:
 			_swift.append((now[i].origin - _soles[i].origin) / since)
 	_soles = now
 	_soled = clock
+
+
+func _apply_step_up(phase: String, into: float, clock: float, now_in: Array[Transform3D] = []) -> void:
+	var here := Transform3D(basis, position)
+	var now: Array[Transform3D] = now_in
+	if now.is_empty():
+		now.assign(_soles_now().map(func(foot: Transform3D) -> Transform3D: return here * foot))
+	if phase == "windup":
+		# The clip steps on its own from a stand: with those steps on top of these both feet would be up.
+		now.assign(_drawn_to(_attack()).map(func(foot: Transform3D) -> Transform3D: return here * _model.transform * foot))
+		if _turning.is_askew():
+			for i in now.size():
+				now[i] = here * _askew(here.affine_inverse() * now[i], i)
+	_weight.step_to(_stepped(now, into * _haste, clock - into - _left_at))
 
 
 ## The feet of `weight` as they are posed, in the frame of this node.
@@ -1397,9 +1600,10 @@ func _stepped(now: Array[Transform3D], into: float, since: float) -> Array[Trans
 		var turn := STEPS_UP[0 if goes else 1]
 		var way := clampf((into - turn.x) / (turn.y - turn.x), 0.0, 1.0)
 		var from := _left[i]
-		# It goes on as it went for a moment.
+		# It goes on as it went for a moment, without coasting downward below ground height.
 		if goes:
 			from.origin += (_ran[i] if _ran.size() == now.size() else Vector3.ZERO) * (since + RigPose.coast(into, turn.y) / _haste)
+			from.origin.y = maxf(from.origin.y, minf(_left[i].origin.y, now[i].origin.y))
 		var lift := minf(STEP_LIFT, 0.4 * _level(now[i].origin - from.origin)) * sin(PI * way)
 		# As he sets off again the walk has the first foot up by now, so the second is dragged along.
 		if not goes and _stage[0] == "move":
@@ -1490,7 +1694,7 @@ func _lie(point: Vector3, heading: float, clock: float, hurt: Dictionary) -> voi
 		var share := smoothstep(0.0, PASSES, seconds)
 		run.put(skeleton, pose, _held, share)
 		if _gear != null and _gear.held() != null:
-			_gear.hang(run.held_at(pose, _held, share))
+			_gear.hang(run.held_clear(skeleton, pose, _held, share))
 		_shown = {"clip": "", "at": seconds, "fall": true}
 	else:
 		_stand_at(point, heading)

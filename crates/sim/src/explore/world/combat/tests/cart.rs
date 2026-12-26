@@ -541,7 +541,7 @@ fn only_who_is_as_wide_as_a_cart_pulls_one() {
     for walk in (1..=BODY_RADIUS_UNITS).rev().step_by(41) {
         let field = "/body/walk_radius_units";
         let change = Change::new(Kind::Enemy, Some("iron_beetle"), field, walk);
-        let mut w = arena_of(&CONTENT.with(&[change]).unwrap(), |_| GRASS);
+        let mut w = arena_of(&OWN.with(&[change]).unwrap(), |_| GRASS);
         let beetle = w.individuals.creatures()[0];
         let at = Cell::new(20, 16).center();
         place(&mut w, beetle, at, EAST);

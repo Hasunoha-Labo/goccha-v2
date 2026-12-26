@@ -7,7 +7,7 @@ const CryptByStart := preload("res://explore/tests/crypt_by_start.gd")
 const Furniture := preload("res://furniture/furniture.gd")
 const Pointer := preload("res://explore/world_pointer.gd")
 ## Round the chamber to where one looks at the ledge from its front.
-const TO_THE_LEDGE: Array[Vector2] = [Vector2(19.5, 19.5), Vector2(19.5, 11.5), Vector2(15.9, 10.5)]
+const TO_THE_LEDGE: Array[Vector2] = [Vector2(19.5, 14.5)]
 const GOODS := ["silver_ring", "spear", "whetstone"]
 const NEAR := 0.0001
 

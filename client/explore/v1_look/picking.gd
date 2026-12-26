@@ -6,6 +6,7 @@ const Shaft := preload("res://explore/v1_look/shaft.gd")
 const CaveMouth := preload("res://explore/v1_look/cave_mouth.gd")
 const Buildings := preload("res://explore/v1_look/buildings.gd")
 const Blocks := preload("res://explore/v1_look/blocks.gd")
+const Features := preload("res://explore/v1_look/features.gd")
 const OwnLook := preload("res://explore/see_through/own_look.gd")
 
 
@@ -103,9 +104,7 @@ static func feature(entry: Dictionary, variant: int, step: float) -> Array[AABB]
 				boxes.append(AABB(Vector3(0, y, 15), Vector3(32, 4, 3)))
 				boxes.append(AABB(Vector3(15, y, 0), Vector3(3, 4, 32)))
 		"stones":
-			var shift := variant % 3 - 1
-			boxes.append(AABB(Vector3(7 + shift, 0, 5), Vector3(10, 4, 6)))
-			boxes.append(AABB(Vector3(15 - shift, 0, 18), Vector3(10, 4, 7)))
+			boxes.append_array(Features.slab_boxes(variant))
 		"landmark":
 			boxes.append(AABB(Vector3(2, 0, 2), Vector3(28, 230, 28)))
 			boxes.append(AABB(Vector3(10, 233, 10), Vector3(12, 23, 12)))

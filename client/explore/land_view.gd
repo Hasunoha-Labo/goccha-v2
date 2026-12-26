@@ -12,6 +12,8 @@ const StairView := preload("res://explore/stair_view.gd")
 const FlightView := preload("res://explore/flight_view.gd")
 const Landmarks := preload("res://explore/v1_look/landmarks.gd")
 const CaveMouth := preload("res://explore/v1_look/cave_mouth.gd")
+const CaveLook := preload("res://explore/cave/cave_look.gd")
+const CaveStair := preload("res://explore/cave/cave_stair.gd")
 const SeeThrough := preload("res://explore/see_through/see_through.gd")
 const Things := preload("res://explore/see_through/things.gd")
 const OwnLook := preload("res://explore/see_through/own_look.gd")
@@ -54,10 +56,12 @@ class Fade:
 ## deferred instance updates.
 static var _covers := {}
 static var _filters := {}
-static var _look := {"memory": Color(0.14, 0.15, 0.21)}
+static var _look := {"memory": Color(0.105, 0.112, 0.158)}
 
 ## Draws the ground; set before the first observation.
 var terrain: Node3D
+## Draws the buildings, which the pointer meets as it meets all else that stands.
+var houses: Node3D
 var step_metres := 0.3
 var _pending: Dictionary[Vector2i, Fade] = {}
 var _started := false
@@ -85,6 +89,8 @@ var _way_cells: Dictionary[Vector2i, Way] = {}
 ## Entrances and shafts still dissolving in or out, by what is now told of their cell. The ground there stays
 ## open meanwhile, under a lid that gives way as the entrance comes, so no hole shows through the land.
 var _turning: Dictionary[Vector2i, Dictionary] = {}
+## Surrounding outcrop rock cells mapped to their known cave mouth cell, for picking and see-through.
+var _mouth_cells: Dictionary[Vector2i, Vector2i] = {}
 
 
 ## Unlike land deltas, entities are a complete observation. A place keeps the role it was last
@@ -254,8 +260,11 @@ func thin(cells: Dictionary, delta: float) -> void:
 ## What stands in `cell` as it is drawn, or null for nothing, and for what is still on its way into
 ## the picture or out of it.
 func standing(cell: Vector2i) -> Things.Standing:
-	if not _entries.has(cell):
+	var owner: Vector2i = _mouth_cells.get(cell, cell)
+	if not _entries.has(owner):
 		return null
+	if owner != cell:
+		return standing(owner)
 	var fade := _pending.get(cell) as Fade
 	if fade != null and (fade.previous != null or fade.reveal_age < REVEAL):
 		return null
@@ -364,9 +373,44 @@ func on_ground(point: Vector3, reported: Vector3) -> Vector3:
 	var height: float = terrain.height(point)
 	if height == INF:
 		return reported
-	var stair: Array = _stairs.get(Vector2i(floori(point.x), floori(point.z)), [])
-	point.y = StairView.stand_height(stair[0], stair[1], point) if stair else height
+	var cell := Vector2i(floori(point.x), floori(point.z))
+	var stair: Array = _stairs.get(cell, [])
+	if not stair.is_empty():
+		point.y = _stair_height(cell, stair, point)
+	else:
+		point.y = height
 	return point
+
+
+## Exact per-foot surface info at world point `point`: {y, stair, tread_z, grade}.
+## Used by the protagonist gait to plant each foot squarely on its own tread or slope.
+func foot_info(point: Vector3) -> Dictionary:
+	var height: float = terrain.height(point)
+	if height == INF:
+		return {"y": point.y, "stair": false, "tread_z": NAN, "grade": 0.0}
+	var cell := Vector2i(floori(point.x), floori(point.z))
+	var stair: Array = _stairs.get(cell, [])
+	if stair.is_empty():
+		return {"y": height, "stair": false, "tread_z": NAN, "grade": 0.0}
+	match stair[0]:
+		"cave_mouth":
+			var entry: Dictionary = _entries.get(cell, {})
+			return CaveMouth.foot_info(cell, point, variant(cell), entry.get("corners", Vector4i.ZERO), step_metres)
+		"cave_up":
+			return CaveStair.foot_info(stair[1], point)
+		_:
+			return {"y": StairView.stand_height(stair[0], stair[1], point), "stair": true, "tread_z": NAN, "grade": 0.0}
+
+
+func _stair_height(cell: Vector2i, stair: Array, point: Vector3) -> float:
+	match stair[0]:
+		"cave_mouth":
+			var entry: Dictionary = _entries.get(cell, {})
+			return CaveMouth.foot_info(cell, point, variant(cell), entry.get("corners", Vector4i.ZERO), step_metres).y
+		"cave_up":
+			return CaveStair.stand_height(stair[1], point)
+		_:
+			return StairView.stand_height(stair[0], stair[1], point)
 
 
 ## A perceived entrance is a stair mouth: its ground is open and feet go down its flight, which a
@@ -384,6 +428,8 @@ func _mouth(cell: Vector2i, entry: Dictionary, mesh: ArrayMesh, at_once: bool) -
 	# One on its way out keeps what it left of the ground.
 	if open:
 		terrain.open_ground(cell, true, _left(cell, entry))
+		if _breaks_ground(entry):
+			_set_outcrop_cells(cell, true)
 	else:
 		_leave_stairs(cell)
 
@@ -394,10 +440,26 @@ func _settle_mouth(cell: Vector2i, entry: Dictionary) -> void:
 	if _is_entrance(entry):
 		var c: Vector4i = entry.corners
 		var base := mini(mini(c.x, c.y), mini(c.z, c.w)) * step_metres + Landmarks.LIFT
-		_stairs[cell] = ["down", Vector3(cell.x + 0.5, base, cell.y + 0.5)]
+		var kind := "cave_mouth" if _breaks_ground(entry) else "down"
+		_stairs[cell] = [kind, Vector3(cell.x + 0.5, base, cell.y + 0.5)]
 	else:
 		_leave_stairs(cell)
+	_set_outcrop_cells(cell, _breaks_ground(entry))
 	terrain.open_ground(cell, _is_mouth(entry) or (_way_cells.has(cell) and _way_cells[cell].opens(cell)), _left(cell, entry))
+
+
+func _set_outcrop_cells(cell: Vector2i, active: bool) -> void:
+	var cells: Array[Vector2i] = []
+	for off: Vector2i in CaveMouth.OUTCROP_CELLS:
+		var rock_cell := cell + off
+		if active:
+			_mouth_cells[rock_cell] = cell
+			cells.append(rock_cell)
+		elif _mouth_cells.get(rock_cell) == cell:
+			_mouth_cells.erase(rock_cell)
+			cells.append(rock_cell)
+	if not cells.is_empty():
+		terrain.suppress_rock(cells, active)
 
 
 func _leave_stairs(cell: Vector2i) -> void:
@@ -426,16 +488,32 @@ static func _left(cell: Vector2i, entry: Dictionary) -> PackedVector2Array:
 ## Draws each way off a floor below once the world reports it, at the world's point for it.
 func _refresh_ways(port: RefCounted) -> void:
 	var told := {}
+	var place: String = port.stairs.get("place", "")
 	for row: Dictionary in port.stairs.ways:
 		told[row.at] = true
 		if not _ways.has(row.at):
-			_add_way(row, port.point(row.at, 0))
+			_add_way(row, port.point(row.at, 0), place)
 	for at: Vector2i in _ways.keys():
 		if not told.has(at):
 			_drop_way(at)
 
 
-func _add_way(row: Dictionary, point: Vector3) -> void:
+## Updates daylight falling into cave entry steps from the outside look (`Daylight.look(minute, false)`).
+func refresh_cave_daylight(outside: Dictionary) -> void:
+	for way: Way in _ways.values():
+		var stair: Array = _stairs.get(way.cell, [])
+		if not stair.is_empty() and stair[0] == "cave_up":
+			var vis: float = terrain.cave.field.lit(way.cell) if terrain != null and terrain.cave != null else 1.0
+			CaveStair.update_light(way.node, outside, vis)
+
+
+## Whether `cell` holds a layered-rock cave stair (outside mouth or inside entry steps).
+func is_cave_stair(cell: Vector2i) -> bool:
+	var stair: Array = _stairs.get(cell, [])
+	return not stair.is_empty() and stair[0] in ["cave_mouth", "cave_up"]
+
+
+func _add_way(row: Dictionary, point: Vector3, place := "") -> void:
 	var way := Way.new()
 	way.row = row
 	way.cell = Vector2i(floori(point.x), floori(point.z))
@@ -446,12 +524,27 @@ func _add_way(row: Dictionary, point: Vector3) -> void:
 		way.mesh = FlightView.flight(row)
 	elif row.leads == "out":
 		way.mesh = FlightView.ladder(_wall_behind(way.cell))
+	elif place != "" and row.get("outside", false) and CaveLook.walls(place).stone == CaveLook.LAID:
+		var wall_mask := 0
+		if terrain != null and terrain.cave != null:
+			var field: RefCounted = terrain.cave.field
+			if field.is_wall(way.cell + Vector2i(-1, 0)):
+				wall_mask |= CaveStair.WALL_WEST
+			if field.is_wall(way.cell + Vector2i(1, 0)):
+				wall_mask |= CaveStair.WALL_EAST
+			if field.is_wall(way.cell + Vector2i(0, 1)):
+				wall_mask |= CaveStair.WALL_SOUTH
+		way.mesh = CaveStair.mesh(wall_mask)
+		way.stand = CaveStair.TREADS_BOX
+		_stairs[way.cell] = ["cave_up", point]
+		way.node = CaveStair.create(point, wall_mask)
 	else:
 		way.place.basis = Basis(Vector3.UP, StairView.YAW.up)
 		way.mesh = StairView.source("up")
 		way.stand = StairView.TREADS_UP
 		_stairs[way.cell] = ["up", point]
-	way.node = StairView.create(point) if _stairs.has(way.cell) else _drawn(way)
+	if way.node == null:
+		way.node = StairView.create(point) if _stairs.has(way.cell) else _drawn(way)
 	# Internal, so it is not counted among the cells that hold something.
 	add_child(way.node, false, Node.INTERNAL_MODE_BACK)
 	_ways[row.at] = way
@@ -542,12 +635,25 @@ func pointed_in(cell: Vector2i, from: Vector3, along: Vector3, limit: float) -> 
 	var site := _sites.get(cell) as SiteMarker
 	var distance := _picking.distance(site.mesh, site.global_transform, from, along) if site else INF
 	var flight := _flight_distance(cell, from, along)
+	var perceived := INF
+	var owner: Vector2i = _mouth_cells.get(cell, cell)
+	if _entries.has(owner):
+		var node: MeshInstance3D = _nodes[owner]
+		perceived = _picking.distance(_met.get(owner, node.mesh), node.global_transform, from, along)
+	var house: Dictionary = houses.pointed_in(cell, from, along, limit) if houses != null else {}
+	var house_along: float = house.get("along", INF)
 	var nearest := minf(minf(natural, flight), limit)
-	if _entries.has(cell):
-		var node: MeshInstance3D = _nodes[cell]
-		var perceived := _picking.distance(_met.get(cell, node.mesh), node.global_transform, from, along)
-		if perceived < minf(distance, nearest):
-			return _pointed(cell, _perceived_in(cell))
+	if house_along < minf(minf(perceived, distance), nearest):
+		var hit_cell: Vector2i = house.cell
+		if not has_seen(hit_cell):
+			for box: AABB in house.boxes:
+				var taken := Vector2i(floori(box.position.x), floori(box.position.z))
+				if has_seen(taken):
+					hit_cell = taken
+					break
+		return {"boxes": house.boxes, "cell": hit_cell}
+	if perceived < minf(distance, nearest):
+		return _pointed(owner, _perceived_in(owner))
 	if distance < nearest:
 		return _pointed(cell, site.approach())
 	if flight < minf(natural, limit):
@@ -566,7 +672,11 @@ func things_in(cell: Vector2i) -> Array[Array]:
 	var things: Array[Array] = []
 	if _sites.has(cell):
 		things.append(_sites[cell].approach())
-	for parts: Array[AABB] in [terrain.standing_in(cell), _perceived_in(cell), _flight_in(cell)]:
+	var of_houses: Array[AABB] = []
+	if houses != null:
+		of_houses = houses.standing_in(cell)
+	var owner: Vector2i = _mouth_cells.get(cell, cell)
+	for parts: Array[AABB] in [terrain.standing_in(cell), _perceived_in(owner), _flight_in(cell), of_houses]:
 		if not parts.is_empty():
 			things.append(parts)
 	return things
@@ -618,9 +728,11 @@ func _shape(cell: Vector2i, entry: Dictionary) -> Array:
 	return [entry.feature, entry.corners, variant(cell), ground]
 
 
-## The mesh of what stands in a cell, or null for bare land and for trees, which the terrain
-## draws.
+## The mesh of what stands in a cell, or null for bare land, for trees, which the terrain draws, and
+## for cells covered by a building told through house_view.gd (which draws it as one thing).
 func _mesh(cell: Vector2i, entry: Dictionary) -> ArrayMesh:
+	if entry.get("feature") == "house" and houses != null and houses.covers(cell):
+		return null
 	var key := _shape(cell, entry)
 	if not _meshes.has(key):
 		_meshes[key] = Kit.feature_mesh(entry, variant(cell), step_metres)

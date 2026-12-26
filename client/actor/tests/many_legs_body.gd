@@ -1,7 +1,6 @@
 extends RefCounted
-## A body on many legs for the tests of its walk (many_legs_*_test.gd): every kind whose row has a `gait`, and
-## the iron beetle by the same rule. Shown as the combat view shows it, one step of the world a tick, and read
-## off the drawn surface.
+## A body on many legs for the tests of its walk (many_legs_*_test.gd): every kind whose row has a `gait`.
+## Shown as the combat view shows it, one step of the world a tick, and read off the drawn surface.
 
 const Creature := preload("res://actor/creature_figure.gd")
 const Bodies := preload("res://actor/creature_bodies.gd")
@@ -19,6 +18,8 @@ var figure: Node3D
 var kind: String
 ## Tibias front to back, the left ones and then the right ones.
 var ends := PackedStringArray()
+## Foot bones whose soles meet the ground (the tibia's articulated tip when present, else the tibia).
+var _feet := PackedStringArray()
 ## By bone, the corners it carries, once each, in its own frame, and for a tibia those of its sole.
 var corners := {}
 var _soles := {}
@@ -27,24 +28,15 @@ static var _known := {}
 
 
 static func kinds() -> Array[String]:
-	var out: Array[String] = ["iron_beetle"]
+	var out: Array[String] = []
 	for each: String in Bodies.ROWS:
 		if Bodies.ROWS[each].get("gait", false):
 			out.append(each)
 	return out
 
 
-## The beetle's weight sways it over the feet of its clip twice as far as legs that hold their ground let it.
 static func row(of: String) -> Dictionary:
-	var out: Dictionary = Bodies.row(of)
-	if out.get("gait", false):
-		return out
-	var weight: Dictionary = out.weight.duplicate(true)
-	weight.shift *= 0.5
-	weight.sink *= 0.5
-	for bone: String in weight.lean:
-		weight.lean[bone] *= 0.5
-	return out.merged({"gait": true, "weight": weight}, true)
+	return Bodies.row(of)
 
 
 func _init(under: Node, of: String, id := 0) -> void:
@@ -52,8 +44,9 @@ func _init(under: Node, of: String, id := 0) -> void:
 	figure = Creature.new(kind, id, row(kind))
 	under.add_child(figure)
 	var bones: Skeleton3D = figure.skeleton
-	for femur: String in figure._row.planted:
-		ends.append(bones.get_bone_name(bones.get_bone_children(bones.find_bone(femur))[0]))
+	for leg: Dictionary in figure._legs._legs:
+		ends.append(bones.get_bone_name(int(leg.tibia)))
+		_feet.append(bones.get_bone_name(int(leg.foot)))
 	if not _known.has(kind):
 		_known[kind] = _corners()
 	corners = _known[kind][0]
@@ -87,7 +80,7 @@ func _corners() -> Array[Dictionary]:
 					(all.get_or_add(bone, {}) as Dictionary)[(inv * wp).snappedf(0.00001)] = wp.y
 	for bone: String in all:
 		out[0][bone] = PackedVector3Array(all[bone].keys())
-		if bone in ends:
+		if bone in _feet:
 			out[1][bone] = PackedVector3Array(all[bone].keys().filter(func(at: Vector3) -> bool: return all[bone][at] <= lows[bone] + 0.015))
 	return out
 
@@ -114,7 +107,7 @@ func place(bone: String) -> Transform3D:
 ## Of each foot, the middle of its sole with the height of its lowest corner over `ground`.
 func soles(ground := 0.0) -> PackedVector3Array:
 	var out := PackedVector3Array()
-	for bone in ends:
+	for bone in _feet:
 		var at := place(bone)
 		var middle := Vector3.ZERO
 		var low := INF

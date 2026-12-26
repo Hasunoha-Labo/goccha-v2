@@ -22,18 +22,22 @@ const LOOKS: Array[Dictionary] = [
 	{"hand": "", "body": "scale_armor"},
 	{"hand": "sword", "body": "scale_armor"},
 	{"hand": "spear", "body": "scale_armor"},
+	{"hand": "great_sword", "body": ""},
+	{"hand": "halberd", "body": ""},
+	{"hand": "great_sword", "body": "scale_armor"},
+	{"hand": "halberd", "body": "scale_armor"},
 ]
 const FASTEST := 3.0
 ## One voxel of the body [m].
 const LEEWAY := 0.03125
 ## How fast one goes low, of its walk: CROUCHED_PERMILLE of the rules.
 const LOW_PACE := 0.2
-const BLOW_CASES := 32
-const HURT_CASES := 36
-const FALL_CASES := 16
-const PICK_CASES := 16
-const REACH_CASES := 12
-const TURN_CASES := 16
+const BLOW_CASES := 52
+const HURT_CASES := 60
+const FALL_CASES := 28
+const PICK_CASES := 28
+const REACH_CASES := 20
+const TURN_CASES := 28
 const ONE_WAY_CASES := 84
 
 

@@ -3,8 +3,8 @@ extends RefCounted
 ## with a crossfade where it stops. Both go the same way at the same time.
 
 const Wildlife := preload("res://wildlife/wildlife.gd")
-const Turns := preload("res://wildlife/tests/turns.gd")
-const Rhythm := preload("res://wildlife/tests/rhythm.gd")
+const Turns := preload("res://wildlife/turns.gd")
+const Rhythm := preload("res://wildlife/rhythm.gd")
 const FPS := 30
 const FADE := 0.25
 const PLAYED := 8.0
@@ -234,6 +234,7 @@ func film(film_: Object, wanted: Array[String], views: Array) -> void:
 				else:
 					film_._look(eye if _flies(id) else film_._spot, film_.PLAY)
 				frame += 1
+				film_.view.terrain.run_wind(1.0 / FPS)
 				await RenderingServer.frame_post_draw
 				film_._save(film_.root.get_texture().get_image(), "%s/frame_%04d.png" % [id, frame])
 			for one in bodies:

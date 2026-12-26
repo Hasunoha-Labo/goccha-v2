@@ -6,8 +6,8 @@
 //!        keep_permille  loops  corridor  blob  vaults  hall_rooms
 //!        floor  alt_floor  alt_permille  dug
 //!
-//! Lines starting with `#` are comments. Where a creature stands is not laid
-//! down here: `Guard` follows from the enemy posted in `client/combat.tsv`.
+//! Lines starting with `#` are comments. Who lives there is not laid down
+//! here: `den` finds them a room on the finished floor.
 //!
 //! A grid cell holds at most one room, inset by one wall tile. The layout
 //! keeps `keep_permille` of the cells while they stay connected, joins them
@@ -209,8 +209,11 @@ impl Styles {
         self.revision
     }
 
-    pub(crate) fn rows(&self) -> &[Style] {
-        &self.rows
+    pub(crate) fn all_kinds(&self) -> impl Iterator<Item = (EntranceKind, &Style)> {
+        KINDS
+            .iter()
+            .zip(&self.rows)
+            .map(|(&(kind, _), style)| (kind, style))
     }
 
     pub(crate) fn style(&self, kind: EntranceKind) -> &Style {

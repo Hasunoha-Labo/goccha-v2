@@ -27,7 +27,10 @@ signal throw_marker(marker: StringName)
 ## The throw finished (true) or was cut short by moving after cancel_open (false).
 signal throw_ended(completed: bool)
 
+const AttackBeat := preload("res://actor/attack_beat.gd")
+const AttackPose := preload("res://actor/attack_pose.gd")
 const CombatGear := preload("res://actor/combat_gear.gd")
+const RestHold := preload("res://actor/rest_hold.gd")
 const WornLook := preload("res://actor/worn_look.gd")
 const Rig := preload("res://actor/rig.gd")
 const MotionMeta := preload("res://actor/motion_meta.gd")
@@ -53,6 +56,7 @@ const BODY_META := "res://assets/v1/actors/actor_player_wanderer_motion_meta.jso
 const BODY_CLIPS := "res://assets/v2/actors/actor_player_wanderer_v2_clips.json"
 
 ## v1's player_wanderer row (src/view/voxel_anim_specs.gd) for what this figure plays.
+## Two-handed weapons use the same locomotion clips with RestHold posing the arms from properties.
 const ROLES := {&"idle": "Idle_Ready", &"move": "Run_Forward", &"throw": "Attack_Throw"}
 ## The same while it keeps low. Of these clips only the names and the times are used: the pose is
 ## crouch.gd's.
@@ -77,6 +81,9 @@ const PICK_CHEST_TURN := -8.0
 const PICK_LOOK_MAX := 12.0
 ## From the wrist to the middle of the palm [m].
 const PICK_PALM := 0.054
+## How often two arms close up on what both hold, and the gap they leave be [m].
+const HAFT_PASSES := 4
+const HAFT_CLOSE := 0.001
 ## The breast, from the chest joint in the rig's own axes (+X the right arm's side, +Z ahead).
 const PICK_BREAST := Vector3(-0.025, 0.035, 0.07)
 ## The size of the thing as it is carried to the breast, where it is put away.
@@ -90,8 +97,9 @@ const REACH_LEAN := 22.0
 ## before the body: the wrist turns up this far and the arm goes out to its side [degrees].
 const REACH_STAND := 60.0
 const REACH_ASIDE := 20.0
-const DRAW_END := 0.61
-const SWING_START := 0.74
+const BLOW := ["windup", "strike", "recover"]
+## One hurt out of its own blow has let go of it after this part of its pain.
+const LETS_GO := 0.6
 const DRIVE_BONE := "chest"
 const DRIVE_PITCH_DEG := 11.0
 const BANK_BONES := {"chest": 0.8, "head": 0.4}
@@ -106,7 +114,7 @@ const BLEND_OTHER := 0.15
 const BLEND_CREEP := 0.2
 ## One that keeps low comes up into its blow and goes down again after it: over which part of each
 ## phase, from low to up.
-const RISES := {"windup": Vector2(0.0, 0.55), "strike": Vector2(-1.0, 0.0), "recover": Vector2(1.0, 0.4)}
+const RISES := {"windup": Vector2(0.0, AttackBeat.RISES), "strike": Vector2(-1.0, 0.0), "recover": Vector2(1.0, 0.4)}
 const PUSHOFF_DRIVE_SECONDS := 0.15
 const MOVE_HOLD_SECONDS := 0.05
 const MOVE_DIST_EPSILON := 0.0005
@@ -125,6 +133,8 @@ const GAZE_RESPONSE := 26.0
 ## How much of the turn still to come each part is ahead of the body, at most of so many radians.
 const AHEAD := {"chest": 0.3, "head": 0.45}
 const AHEAD_MOST := 1.1
+## A chest that holds a thing in both hands is turned by that already: so much of its part, and the neck the rest.
+const AHEAD_IN_BOTH := 0.7
 const AHEAD_RESPONSE := 24.0
 ## How much of the blows it takes each part gives way to (struck_sway.gd). What hangs from the
 ## chest gives some of its lean back, so that the cloak falls behind the body instead of swinging
@@ -141,6 +151,10 @@ const LEGS := [["leg_l", "shin_l", "foot_l"], ["leg_r", "shin_r", "foot_r"]]
 const ARMS := [["arm_l_up", "arm_l_lo", "hand_l"], ["arm_r_up", "arm_r_lo", "hand_r"]]
 ## How near to the ground a blow may bring a knee: its shin lies flat on it then [m].
 const KNEE_CLEAR := 0.045
+## The same in a blow of its own, whose turned hips lay the shin on its edge [m].
+const KNEE_CLEAR_BLOW := 0.055
+## The same for where a leg begins, which is thicker there [m].
+const HIP_CLEAR_BLOW := 0.092
 ## Radians the weapon arm opens outwards, the wrist keeping the weapon's angle: it carries the
 ## blade clear of the whipping head and the spear's butt clear of the floor.
 const STRUCK_FLARE := 0.55
@@ -160,9 +174,6 @@ const ARM_PASSES := 4
 const FALL_PASSES := 0.25
 ## How far short of a weapon's end it strikes with [m].
 const WEAPON_INSET := 0.12
-## A foot that has gone this far when a blow is through steps out with it. The other stays where it
-## stands [m].
-const STEPS_OUT := 0.03
 
 ## Drives itself from _process. Turn off to call advance() yourself.
 @export var auto_advance := true
@@ -183,30 +194,61 @@ const STEPS_OUT := 0.03
 var lean := Vector3.ZERO
 ## Whether it keeps low, standing or going.
 var crouched := false
-## How far down it is, from upright to its low stand.
-var _low := 0.0
-## How far down the pose actually shown last was, 0 upright to 1 low.
+## Whether armour never worn before is on it with the next frame, or some frames later (rig.gd).
+var waits: bool:
+	get:
+		return _rig.waits
+	set(value):
+		_rig.waits = value
+## How far down it is, from upright to its low stand, with trailing settle and direction.
+var _posture := Crouch.Change.new()
+## How far down the pose actually shown last was (and its trailing lag), 0 upright to 1 low.
 var _shown_low := 0.0
+var _shown_trail := 0.0
 var _blend_start_low := 0.0
+var _blend_start_trail := 0.0
+var _shown_hold := Crouch.Hold.new()
+var _blend_start_hold := Crouch.Hold.new()
 ## The blows it still gives way to, or null.
 var struck: StruckSway
+## How far the left hand has come to a haft held in both, 0 to 1.
+var _on_haft := 0.0
+## The steps that what both hands hold gives way to.
+var _steps := RestHold.Steps.new()
 ## How far the world still turns this body [rad], or null for one that is handed where it goes and
 ## turns there by itself.
 var off: Variant = null
 ## What of `off` the head and the chest look ahead by.
 var _ahead := 0.0
+## Optional per-foot ground query: func(world_point: Vector3) -> Dictionary {y, stair, tread_z, grade}.
+var foot_ground: Callable:
+	set(value):
+		foot_ground = value
+		if _gait != null:
+			_gait.foot_ground = value
 
 ## The motion meta and the clips, which every figure on this body reads and none changes.
 static var _moves := {}
 
 var _gear: CombatGear
 var _look: Dictionary = WornLook.EMPTY.duplicate()
+## What was worn as the blow began that goes on now (_shown_look).
+var _blow_look: Dictionary = _look
 var _in_combat := false
+var _blow: AttackPose
+## {phase, tick} of the blow shown last, and the pose it was left in; empty out of one.
+var _blow_shown := {}
+var _blow_left := {}
+## How its weapon lay in the hand then, and how far down it the left one was.
+var _lies_left := Quaternion.IDENTITY
+var _apart_left := 0.0
+## The pose shown without its lean and what it gives way: both come over the next pose again.
+var _upright := {}
+## The last move, until the body has come to rest from it.
+var _last_move := ""
 var _rig: Rig
 var _meta: RefCounted
 var _gait: Gait
-## Stateless foot-stepping helper used by _rise_into so it never disturbs _gait's live state.
-var _riser: Gait
 var _blink: BlinkClock
 var _face := FaceMotion.new()
 var _desync := 0.0
@@ -247,6 +289,13 @@ var _layer_time := 0.0
 var _blink_closure := 0.0
 var _shown_blink := 0.0
 var _throw_pending := false
+## Smoothly eases standing on treads in after gait or step-in ends, so that they never snap.
+var _stand_ground_blend := 1.0
+## The ground height the camera goes by and the smoothed speed over it: that of the body, but over
+## treads, whose risers it takes at a rate bounded by the speed until it has caught up behind them.
+var _cam_ground_y := NAN
+var _cam_late := false
+var _cam_speed := 0.0
 ## What the hand is picking up: {clip, rate, apply, node, floor, grab, offset, ended, wait,
 ## started}, or reaching for: {clip, rate, apply, grip, ended, wait, started}; empty when
 ## nothing. Its clip is the one-shot under way only once it has started.
@@ -260,9 +309,7 @@ var _oneshot: Dictionary = {}
 var _held: Fall.Pose
 ## Its feet in a blow and until they stand again after one, or null.
 var _stance: Gait.Stance
-## Per attack clip, which foot steps out with it, or -1, and how far: {leads, by}.
-var _footing := {}
-## How far the low pelvis still has to settle from a walk into a stand or blow.
+## How far the low pelvis still has to settle from a walk into a stand or a blow taken.
 var _hips_carry := Vector3.ZERO
 ## Where the feet are as it stands ready, upright and low.
 var _ready: Array[Transform3D] = []
@@ -291,13 +338,13 @@ func _init(id := 0) -> void:
 	_gear.show(_look)
 	var move: String = ROLES[&"move"]
 	_gait = Gait.new(_rig, move, _meta.stride_cycles(move))
-	_riser = Gait.new(_rig, move, _meta.stride_cycles(move))
+	_gait.foot_ground = foot_ground
 	_blink = BlinkClock.new(actor_id)
 	_desync = fposmod(float(actor_id) * 0.6180339887, 1.0)
 	if id > 0:
-		_idle_phase = _desync * _rig.action_length(ROLES[&"idle"])
-	_begin_transition(ROLES[&"idle"], false)
-	_evaluate_pose(ROLES[&"idle"], _idle_phase, true, 0.0)
+		_idle_phase = _desync * _rig.action_length(clip_for(&"idle"))
+	_begin_transition(clip_for(&"idle"), false)
+	_evaluate_pose(clip_for(&"idle"), _idle_phase, true, 0.0)
 	_apply_layers()
 	_rig.sync_attachments()
 
@@ -318,6 +365,51 @@ func place(at: Vector3, heading: float, intent: bool = false, seconds := NAN) ->
 	_seconds = seconds
 
 
+## Moves the figure across a floor transition while keeping its walk stride, gait phase and
+## posture continuous (shifted into the new floor's coordinates by `world_shift` when given).
+func continue_on_floor(at: Vector3, heading: float, world_shift := Vector3.INF) -> void:
+	var shift := world_shift if world_shift.is_finite() else (at - position)
+	position = at
+	_last_position += shift
+	_heading = heading
+	_shown_yaw = heading
+	_aside = 0.0
+	_rig.rotation = Vector3(0.0, heading, 0.0)
+	_rig_xf = RigPose.transform_under(_rig, null)
+	_gait.shift_world(shift)
+	if is_finite(_cam_ground_y):
+		_cam_ground_y += shift.y
+
+
+## Continuous world-space ground height for camera tracking across treads.
+func smooth_ground_y() -> float:
+	return _cam_ground_y if is_finite(_cam_ground_y) else position.y
+
+
+func _step_cam_ground(delta: float, horiz_distance: float) -> void:
+	if is_nan(_cam_ground_y):
+		_cam_ground_y = position.y
+		return
+	if delta <= 0.0:
+		return
+	var horiz_speed := horiz_distance / delta
+	if horiz_speed > _cam_speed:
+		_cam_speed = horiz_speed
+	else:
+		_cam_speed = lerpf(_cam_speed, horiz_speed, 1.0 - exp(-delta * 8.0))
+	var on_tread := _gait.has_tread([position])
+	var err := position.y - _cam_ground_y
+	var cap := maxf(_cam_speed * 1.15, 0.24) * delta
+	if on_tread:
+		_cam_late = true
+		_cam_ground_y += clampf(err * (1.0 - exp(-delta * 10.0)), -cap, cap)
+	elif not _cam_late or absf(err) <= maxf(horiz_speed * 0.65 * delta, 0.002):
+		_cam_late = false
+		_cam_ground_y = position.y
+	else:
+		_cam_ground_y += clampf(err * (1.0 - exp(-delta * 12.0)), -cap, cap)
+
+
 ## Moves the figure without walking there (spawn, warp, zone change).
 func teleport(at: Vector3, heading: float) -> void:
 	place(at, heading)
@@ -328,11 +420,16 @@ func teleport(at: Vector3, heading: float) -> void:
 	# The last stance and any step into idle are anchored in the old world.
 	_gait.cancel_transfer()
 	_gait.deactivate()
+	_steps.clear()
 	_move_hold = 0.0
 	_shown_yaw = heading
 	_aside = 0.0
 	_ahead = 0.0
 	_hips_carry = Vector3.ZERO
+	_stand_ground_blend = 1.0
+	_cam_ground_y = at.y
+	_cam_late = false
+	_cam_speed = 0.0
 	_rig.rotation = Vector3(0.0, heading, 0.0)
 	_rig_xf = RigPose.transform_under(_rig, null)
 
@@ -426,6 +523,7 @@ func throw_timeline() -> Dictionary:
 	return {"clip": clip, "duration": window / speed, "markers": markers}
 
 
+## With what is in hand now.
 func clip_for(role: StringName) -> String:
 	return LOW[role] if crouched and LOW.has(role) else ROLES[role]
 
@@ -468,6 +566,30 @@ func wear(look: Dictionary) -> void:
 	_look = look.duplicate()
 
 
+## What it shows of that. The world fixes a blow as it is raised, whatever is taken in hand after: so
+## that thing stays in the hand to the end of the blow, and only that it breaks is seen at once.
+func _shown_look() -> Dictionary:
+	if not _keeps_its_thing():
+		return _look
+	var out := _look.duplicate()
+	for key: String in ["hand", "hand" + WornLook.MATERIAL, "hand" + WornLook.BROKEN]:
+		out.erase(key)
+		if _blow_look.has(key):
+			out[key] = _blow_look[key]
+	return out
+
+
+func _keeps_its_thing() -> bool:
+	return not _blow_shown.is_empty() and _look.get("hand", "") != _blow_look.get("hand", "")
+
+
+## What the blow that lands was raised with, "" for the fist, where the world has `told` in the hand by now.
+func dealt_with(told: String) -> String:
+	if not _keeps_its_thing():
+		return told
+	return "" if _blow_look.has("hand" + WornLook.BROKEN) else str(_blow_look.get("hand", ""))
+
+
 ## The look shown now; a key without a model reads as empty.
 func worn() -> Dictionary:
 	return _gear.look.duplicate()
@@ -492,17 +614,19 @@ func observe() -> Dictionary:
 	}
 
 
-## Advances the one posture clock toward `crouched` and shares it with the gait.
+## Advances the posture clock toward `crouched` and shares it with the gait.
 func _step_low(delta: float) -> void:
-	_low = move_toward(_low, float(crouched), delta / Crouch.GOES_DOWN)
-	_gait.crouch = _low
+	_posture.step(crouched, delta)
+	_gait.crouch = _posture.low
 
 
-## Snaps the posture state on a reset (spawn, load, observer change).
+## Snaps the posture clock on a reset (spawn, load, observer change).
 func _reset_low() -> void:
-	_low = float(crouched)
-	_shown_low = _low
-	_gait.crouch = _low
+	_posture.reset(crouched)
+	_shown_low = _posture.low
+	_shown_trail = _posture.trail
+	_shown_hold = Crouch.Hold.uniform(_posture.low)
+	_gait.crouch = _posture.low
 
 
 ## Advances the figure by `real_delta` seconds of wall time.
@@ -519,9 +643,11 @@ func advance(real_delta: float) -> void:
 	var delta := real_delta * time_scale
 	if delta <= 0.0:
 		return
+	_gear.lies = _gear.lies.slerp(Quaternion.IDENTITY, minf(delta / BLEND_TO_IDLE, 1.0))
 	_hips_carry = Vector3.ZERO
 	_gait.landed.clear()
 	var distance := moved.length()
+	_step_cam_ground(delta, distance)
 	var prev_yaw := _shown_yaw
 	if _pick.is_empty() and (distance > MOVE_DIST_EPSILON or _intent):
 		_face_hold = null
@@ -557,22 +683,38 @@ func advance(real_delta: float) -> void:
 	var crossed: Array[Dictionary] = []
 	var acting := _step_action(delta, moving_now, steps_round, crossed)
 	var posed := acting or _step_locomotion(delta, distance)
+	if _blend_dur <= 0.0:
+		_last_move = ""
 	if posed:
 		_apply_layers()
 		_apply_gait()
 		if acting or not _plays(_action, &"idle"):
 			_stance = null
 		elif _stance != null:
-			_step_round({}, 0.0)
+			_step_round({}, 0.0, _posture.low)
 			if _blend_dur <= 0.0 and (off == null or absf(float(off)) < 0.01) and _stance.feet.all(func(f: Gait.Stance.Foot) -> bool: return f.takes == 0.0 and f.there):
 				_stance = null
-		# Over the gait, which has the chest swing with free hands.
-		_lean_over()
+		if acting or _gait.active or _gait.is_stepping() or _stance != null:
+			_stand_ground_blend = 0.0
+		elif _gait.has_tread(_stands_on()):
+			_stand_ground_blend = move_toward(_stand_ground_blend, 1.0, delta / 0.10)
+			_ground_standing_feet(_stand_ground_blend)
+		var holds := not acting and _gear.is_in_both_hands()
+		_on_haft = move_toward(_on_haft, float(holds), delta / BLEND_TO_IDLE)
 		if not acting:
-			_rig.fit_free_arms(true, _gear.weapon() == null)
-		elif _pick.get("started", false):
+			var strides := _gait.active and _gait.step > 0.0 and Gait.supports(_rig, _action) and _gait.stopped <= 0.0
+			_steps.advance(delta, strides, _gait.swings(), TAU * (_move_phase + _gait.phase_offset) / _gait.period, PI * _gait.cadence)
+			RestHold.apply(_rig, _gear, smoothstep(0.0, 1.0, _on_haft) if holds else 1.0, _steps, _shown_hold)
+		# Over the gait and the resting hold, which set the chest and the head.
+		_look_ahead()
+		if not acting:
+			_rig.fit_free_arms(not _gear.is_in_both_hands(), _gear.weapon() == null)
+		_lean_over()
+		if acting and _pick.get("started", false):
 			_pick.apply.call()
-		_give_way()
+		_give_way(_posture.low)
+		if holds and struck != null:
+			_hold_haft(smoothstep(0.0, 1.0, _on_haft))
 		if struck != null and struck.is_in_pain():
 			_rig.set_expression("pain")
 		_rig.sync_attachments()
@@ -584,6 +726,70 @@ func advance(real_delta: float) -> void:
 		var completed: bool = _oneshot.ended
 		_oneshot = {}
 		throw_ended.emit(completed)
+
+
+## Where the body and each foot as drawn stand in the world.
+func _stands_on() -> Array[Vector3]:
+	var out: Array[Vector3] = [position]
+	for leg: Gait.Leg in _gait.legs:
+		out.append(_rig_xf * _rig.skeleton.get_bone_global_pose(leg.foot).origin)
+	return out
+
+
+## When standing still on treads, keeps each foot on the drawn surface under it
+## and drops the pelvis only as far as needed so neither foot floats or sinks.
+func _ground_standing_feet(weight := 1.0) -> void:
+	if _gait.is_stepping() or _stance != null or weight <= 0.0:
+		return
+	var sk := _rig.skeleton
+	var feet: Array[Transform3D] = []
+	var offsets := PackedFloat32Array()
+	var max_delta := 0.0
+	for leg: Gait.Leg in _gait.legs:
+		var foot_pose := sk.get_bone_global_pose(leg.foot)
+		var world_foot := _rig_xf * foot_pose.origin
+		var info: Dictionary = foot_ground.call(world_foot)
+		var dy := float(info.y) - position.y
+		# Ignore sheer drops or vertical walls/rails beyond one riser: a standing body never sinks
+		# into the step beneath its supporting foot or climbs a vertical curb.
+		if absf(dy) > 0.13:
+			dy = 0.0
+		# Lift a foot over an upper tread right away so it never sits inside solid rock; ease
+		# downward pelvis/foot settling in over 0.10 s so ending step-in never snaps the hips.
+		dy = clampf(dy, -0.115, 0.105) * (1.0 if dy > 0.0 else weight)
+		max_delta = maxf(max_delta, absf(dy))
+		offsets.append(dy)
+		feet.append(foot_pose)
+	if max_delta < 0.004:
+		return
+	var min_off := clampf(minf(offsets[0], offsets[1]), -0.075 * weight, 0.0)
+	var pelvis := sk.get_bone_parent(_gait.legs[0].thigh)
+	var body := sk.get_bone_global_pose(pelvis)
+	body.origin.y += min_off
+	sk.set_bone_global_pose(pelvis, body)
+	for i in _gait.legs.size():
+		var leg: Gait.Leg = _gait.legs[i]
+		leg.target = feet[i]
+		leg.target.origin.y = feet[i].origin.y + offsets[i]
+	var drop := 0.0
+	for i in _gait.legs.size():
+		var leg: Gait.Leg = _gait.legs[i]
+		var hip := sk.get_bone_global_pose(leg.thigh).origin
+		var gap := hip - leg.target.origin
+		var planar := Vector2(gap.x, gap.z).length()
+		var max_span := _gait.reach * 0.92
+		if planar > max_span:
+			leg.target.origin += Vector3(gap.x, 0.0, gap.z) * (1.0 - max_span / planar)
+			planar = max_span
+		drop = maxf(drop, gap.y - sqrt(_gait.reach * _gait.reach * 0.99 - planar * planar))
+	drop = clampf(drop, 0.0, 0.04)
+	if drop > 0.0:
+		body.origin.y -= drop
+		sk.set_bone_global_pose(pelvis, body)
+	for leg: Gait.Leg in _gait.legs:
+		leg.solve(sk, Vector3.BACK.lerp(Crouch.knee_way(leg.ankle_rest), _posture.low))
+	if _posture.low > 0.0:
+		Crouch.spare(_rig, _gait.legs, Crouch.spare_shares(_gait.legs.size(), _posture.low))
 
 
 func _step_action(delta: float, moving_now: bool, steps_round: bool, crossed: Array[Dictionary]) -> bool:
@@ -731,27 +937,62 @@ func _apply_reach() -> void:
 		_pick_gap = palm.distance_to(grip)
 
 
+## Over all else: the left hand is on the haft, wherever armour has the shoulders and a blow the
+## arms. Each arm goes half of what is between them, and again where one was too short for its half.
+## A blow does not bring what they hold into the ground: both go up as far.
+func _hold_haft(weight: float) -> void:
+	var sk := _rig.skeleton
+	var idx := _rig.bone_index
+	var at := _gear.other_hand()
+	for attempt in HAFT_PASSES:
+		var apart := sk.get_bone_global_pose(idx.hand_r) * at - sk.get_bone_global_pose(idx.hand_l).origin
+		if apart.length() < HAFT_CLOSE:
+			break
+		_shift_hand(ARMS[0], apart * 0.5, weight)
+		_shift_hand(ARMS[1], apart * -0.5, weight)
+	if struck != null:
+		var up := RigPose.transform_under(sk, _rig).basis.orthonormalized().inverse() * Vector3.UP
+		var low := minf(_lowest(["hand_r"], _hulls(), up).dot(up), 0.0)
+		if low < 0.0:
+			for arm: Array in ARMS:
+				_shift_hand(arm, up * -low, weight)
+
+
+## Moves a hand without turning it, and leaves the elbow on the side it is on.
+func _shift_hand(arm: Array, by: Vector3, weight: float) -> void:
+	var sk := _rig.skeleton
+	var upper: int = _rig.bone_index[arm[0]]
+	var lower: int = _rig.bone_index[arm[1]]
+	var hand: int = _rig.bone_index[arm[2]]
+	var was := sk.get_bone_global_pose(hand)
+	var elbow := sk.get_bone_global_pose(lower).origin - sk.get_bone_global_pose(upper).origin
+	_pick_reach(sk, upper, lower, hand, was.origin + by, weight, 1.0, 0.0, elbow)
+	was.origin = sk.get_bone_global_pose(hand).origin
+	sk.set_bone_global_pose(hand, was)
+
+
 ## Two-bone reach of an arm to `target` (skeleton space), as far as `weight` says; `side` is 1
-## for the right arm and -1 for the left. Returns where the palm ended, in skeleton space.
-static func _pick_reach(sk: Skeleton3D, upper: int, lower: int, hand: int, target: Vector3, weight: float, side := 1.0) -> Vector3:
+## for the right arm and -1 for the left, and its elbow goes that way, or `bent` if that is given.
+## What reaches is `palm` beyond the wrist. Returns where it ended, in skeleton space.
+static func _pick_reach(sk: Skeleton3D, upper: int, lower: int, hand: int, target: Vector3, weight: float, side := 1.0, palm := PICK_PALM, bent := Vector3.ZERO) -> Vector3:
 	var shoulder := sk.get_bone_global_pose(upper).origin
 	var elbow := sk.get_bone_global_pose(lower).origin
 	var wrist := sk.get_bone_global_pose(hand).origin
 	var first := shoulder.distance_to(elbow)
-	var second := maxf(elbow.distance_to(wrist) + PICK_PALM, 0.001)
+	var second := maxf(elbow.distance_to(wrist) + palm, 0.001)
 	var to := target - shoulder
 	var span := clampf(to.length(), absf(first - second) + 0.002, first + second - 0.002)
 	var aim := to.normalized()
 	var bend := acos(clampf((first * first + span * span - second * second) / (2.0 * first * span), -1.0, 1.0))
 	# The elbow goes out to the arm's own side, down and back.
-	var pole := Vector3(0.65 * side, -0.5, -0.6).slide(aim).normalized()
+	var pole := (Vector3(0.65 * side, -0.5, -0.6) if bent == Vector3.ZERO else bent).slide(aim).normalized()
 	_pick_aim(sk, upper, elbow - shoulder, aim * cos(bend) + pole * sin(bend), weight)
 	elbow = sk.get_bone_global_pose(lower).origin
 	wrist = sk.get_bone_global_pose(hand).origin
 	_pick_aim(sk, lower, wrist - elbow, shoulder + aim * span - elbow, weight)
 	elbow = sk.get_bone_global_pose(lower).origin
 	wrist = sk.get_bone_global_pose(hand).origin
-	return wrist + (wrist - elbow).normalized() * PICK_PALM
+	return wrist + (wrist - elbow).normalized() * palm
 
 
 static func _pick_aim(sk: Skeleton3D, bone: int, source: Vector3, target: Vector3, weight: float) -> void:
@@ -762,7 +1003,7 @@ static func _pick_aim(sk: Skeleton3D, bone: int, source: Vector3, target: Vector
 
 
 func _step_locomotion(delta: float, distance: float) -> bool:
-	var idle_clip := LOW[&"idle"] if _low >= 0.5 else ROLES[&"idle"]
+	var idle_clip := LOW[&"idle"] if _posture.low >= 0.5 else ROLES[&"idle"]
 	var move_clip := clip_for(&"move")
 	if _move_hold <= 0.0:
 		if not _plays(_action, &"idle"):
@@ -851,7 +1092,7 @@ func _begin_transition(next_action: String, force_retrigger: bool) -> void:
 ## Whether it gets down, gets up or stays down as it leaves off `prior`, or was still about that: its
 ## feet then step from the one stand to the other.
 func _goes_low(prior: String) -> bool:
-	return crouched or _low > 0.0 or prior in LOW.values() or (_blend_low and _blend_dur > 0.0)
+	return crouched or _posture.low > 0.0 or prior in LOW.values() or (_blend_low and _blend_dur > 0.0)
 
 
 func _start_blend(duration: float, ease_out: bool) -> void:
@@ -859,6 +1100,8 @@ func _start_blend(duration: float, ease_out: bool) -> void:
 	_capture_velocity(snapshot)
 	_blend_from = snapshot
 	_blend_start_low = _shown_low
+	_blend_start_trail = _shown_trail
+	_blend_start_hold = _shown_hold
 	_blend_elapsed = 0.0
 	_blend_dur = duration
 	_blend_ease_out = ease_out
@@ -914,7 +1157,7 @@ func _evaluate_pose(clip: String, phase: float, looping: bool, delta: float) -> 
 	_action = clip
 	var relax := looping and _oneshot.is_empty()
 	if _plays(clip, &"idle"):
-		_phase = _rise_into(ROLES[&"idle"], phase, 1.0 - _low, phase, looping, relax)
+		_phase = _rise_into(ROLES[&"idle"], phase, _posture.low, phase, looping, relax, true)
 	else:
 		_phase = _seek(clip, phase, looping)
 		if relax:
@@ -930,8 +1173,16 @@ func _evaluate_pose(clip: String, phase: float, looping: bool, delta: float) -> 
 			blend_from, alpha, DRIVE_BONE, push, DRIVE_PITCH_DEG, _meta.is_grounded(clip) and not _blend_low, coasted
 		)
 	_gait.apply_transfer(_rig, clip, _rig_xf, delta)
-	var target_low := _low if _plays(clip, &"idle") else (1.0 if clip in LOW.values() else 0.0)
+	var target_low := _posture.low if _plays(clip, &"idle") else (1.0 if clip in LOW.values() else 0.0)
+	var target_trail := _posture.trail if _plays(clip, &"idle") else target_low
+	var target_hold := (
+		Crouch.Hold.from_sample(Crouch.sample(_posture, _gear.heft().heft()))
+		if _plays(clip, &"idle")
+		else Crouch.Hold.uniform(target_low)
+	)
 	_shown_low = lerpf(_blend_start_low, target_low, alpha) if not blend_from.is_empty() else target_low
+	_shown_trail = lerpf(_blend_start_trail, target_trail, alpha) if not blend_from.is_empty() else target_trail
+	_shown_hold = _blend_start_hold.blend(target_hold, alpha) if not blend_from.is_empty() else target_hold
 	_posed_hips = _rig.skeleton.get_bone_pose(_rig.bone_index.pelvis)
 	return true
 
@@ -954,7 +1205,7 @@ func _apply_gait() -> void:
 		return
 	if Gait.supports(_rig, _action):
 		_gait.swing_blend = smoothstep(0.0, _blend_dur, _blend_elapsed) if _blend_dur > 0.0 else 1.0
-		_gait.apply(_rig, _phase, _action, _gear.weapon() != null)
+		_gait.apply(_rig, _phase, _action, _gear.weapon() != null, not _gear.is_in_both_hands())
 	elif _blend_dur > 0.0 and _plays(_action, &"idle"):
 		_gait.clear_floor(_rig)
 	else:
@@ -977,7 +1228,7 @@ func _step_living(delta: float) -> void:
 
 ## The face it goes about with: one that keeps low is in earnest unless it feels something else.
 func _mien() -> String:
-	return "earnest" if _low >= 0.5 and expression == "neutral" else expression
+	return "earnest" if _posture.low >= 0.5 and expression == "neutral" else expression
 
 
 func _throw_clip() -> String:
@@ -990,11 +1241,6 @@ func _apply_layers() -> void:
 	_face.blink = 0.0 if not Rig.clip_blinks(_throw_clip()) else _blink_closure
 	_shown_blink = _face.blink
 	_rig.set_expression(_mien(), false, _face)
-	if absf(_ahead) > 0.001:
-		var turns := {}
-		for bone: String in AHEAD:
-			turns[bone] = Quaternion(Vector3.UP, _ahead * AHEAD[bone])
-		_rig.pose.rotate_model_space(turns, PackedStringArray())
 	if _bank == 0.0:
 		return
 	var rotations := {}
@@ -1008,8 +1254,26 @@ func _apply_layers() -> void:
 	_rig.pose.rotate_model_space(rotations, PackedStringArray())
 
 
+## Has the chest and the head, and with the chest what the hands hold, turn ahead of the body.
+func _look_ahead() -> void:
+	if absf(_ahead) <= 0.001:
+		return
+	var turns := {}
+	var looks := _looks()
+	for bone: String in looks:
+		turns[bone] = Quaternion(Vector3.UP, looks[bone])
+	_rig.pose.rotate_model_space(turns, PackedStringArray())
+
+
+## How far each part is turned ahead of the one below it [rad].
+func _looks() -> Dictionary:
+	var chest: float = AHEAD.chest * (AHEAD_IN_BOTH if _gear.is_in_both_hands() else 1.0)
+	return {"chest": _ahead * chest, "head": _ahead * (AHEAD.chest + AHEAD.head - chest)}
+
+
 ## Has the upper body posed so far lean with its change of speed.
 func _lean_over() -> void:
+	_upright = _rig.pose.capture_displayed_pose()
 	if lean == Vector3.ZERO:
 		return
 	var way := _rig.global_basis.orthonormalized().inverse() * lean
@@ -1020,7 +1284,7 @@ func _lean_over() -> void:
 
 
 ## Has the body posed so far give way to the blows it took, over the feet as they stand.
-func _give_way(down := _low) -> void:
+func _give_way(down: float) -> void:
 	if struck == null:
 		return
 	var into := _rig.global_basis.orthonormalized().inverse()
@@ -1031,6 +1295,7 @@ func _give_way(down := _low) -> void:
 	var course := struck.course(STRUCK, into)
 	if course.is_empty():
 		_rig.pose.rotate_model_space(turns, PackedStringArray())
+		_lay_hem()
 		return
 	var bones := _rig.bone_index
 	var sk := _rig.skeleton
@@ -1042,13 +1307,24 @@ func _give_way(down := _low) -> void:
 		legs.append(PackedInt32Array(leg.map(func(bone: String) -> int: return bones[bone])))
 		feet.append(sk.get_bone_global_pose(legs[-1][2]))
 	var knees := LegReach.knees(sk, legs, up)
+	var most := LegReach.BOWS
+	var clear := KNEE_CLEAR
+	if _action == _gear.attack_clip():
+		# What a lunge has the body down already it does not come down once more: a leg stretched out would
+		# be laid into the ground.
+		most -= 2.0 * maxf((sk.get_bone_global_rest(bones.pelvis).origin - sk.get_bone_global_pose(bones.pelvis).origin).dot(up), 0.0)
+		clear = KNEE_CLEAR_BLOW
 	var level := lerpf(1.0, STRUCK_LOW.shift, down)
 	_move_pelvis(to_skeleton * ((course.shift as Vector3) * Vector3(level, lerpf(1.0, STRUCK_LOW.sink, down), level)))
+	var both := _gear.is_in_both_hands()
 	for bone: String in course.turns:
+		# Two arms that hold one thing go with the chest as they are.
+		if both and bone in ["arm_l_up", "arm_r_up"]:
+			continue
 		var turned := StruckSway.turned(course.turns[bone] * lerpf(1.0, STRUCK_LOW.turns, down))
 		turns[bone] = (turns.get(bone, Quaternion.IDENTITY) as Quaternion) * turned
 	_rig.pose.rotate_model_space(turns, PackedStringArray())
-	var flare := Quaternion(Vector3.BACK, STRUCK_FLARE * float(course.swung))
+	var flare := Quaternion(Vector3.BACK, 0.0 if both else STRUCK_FLARE * float(course.swung))
 	_rig.pose.rotate_model_space({"arm_r_up": flare, "hand_r": flare.inverse()}, PackedStringArray())
 	var highs: Array[float] = []
 	for i in feet.size():
@@ -1056,13 +1332,21 @@ func _give_way(down := _low) -> void:
 		var high := (feet[i].origin - sk.get_bone_global_rest(legs[i][2]).origin).dot(up)
 		feet[i] = LegReach.kept(feet[i], sk.get_bone_global_pose(legs[i][2]), high)
 		highs.append(high)
+	if _action == _gear.attack_clip():
+		for leg in legs:
+			most = minf(most, sk.get_bone_global_pose(leg[0]).origin.dot(up) - HIP_CLEAR_BLOW)
+		_move_pelvis(-up * minf(most, 0.0))
 	var stood: Array[Transform3D] = feet.duplicate()
-	_move_pelvis(-up * LegReach.stretch(sk, legs, feet, up))
+	_move_pelvis(-up * LegReach.stretch(sk, legs, feet, up, maxf(most, LegReach.LEAST)))
 	if _stance != null:
 		for i in feet.size():
 			feet[i].origin += up * maxf(Gait.dragged(feet[i].origin.distance_to(stood[i].origin)) - maxf(highs[i], 0.0), 0.0)
 			_stance.take(i, _rig_xf * feet[i])
-	LegReach.stand(_rig.pose, sk, legs, feet, to_skeleton * Vector3.BACK, up, knees, KNEE_CLEAR, _move_pelvis, LegReach.KNEE)
+	var ahead := to_skeleton * Vector3.BACK
+	if _action == _gear.attack_clip():
+		# In a blow the knees go with the hips (attack_pose.gd).
+		ahead = (sk.get_bone_global_pose(bones.pelvis).basis * sk.get_bone_global_rest(bones.pelvis).basis.inverse() * ahead).slide(up).normalized()
+	LegReach.stand(_rig.pose, sk, legs, feet, ahead, up, knees, clear, _move_pelvis, LegReach.KNEE)
 	_raise_arms(to_skeleton)
 	_lay_hem()
 
@@ -1072,16 +1356,7 @@ func _give_way(down := _low) -> void:
 func _raise_arms(to_skeleton: Basis) -> void:
 	var sk := _rig.skeleton
 	var up := to_skeleton * Vector3.UP
-	var hulls := {}
-	for part in FallShape.measure(sk).parts:
-		hulls[part.name] = part.hull
-	var held := _gear.held()
-	if held != null:
-		var hand := sk.get_bone_name(held.bone)
-		var all: PackedVector3Array = hulls[hand].duplicate()
-		for corner in 8:
-			all.append(held.place * held.box.get_endpoint(corner))
-		hulls[hand] = all
+	var hulls := _hulls()
 	for arm: Array in ARMS:
 		for attempt in ARM_PASSES:
 			var low := _lowest(PackedStringArray(arm), hulls, up)
@@ -1091,6 +1366,21 @@ func _raise_arms(to_skeleton: Basis) -> void:
 			var high := reach.dot(up)
 			var turn := asin(clampf((high - low.dot(up)) / reach.length(), -1.0, 1.0)) - asin(clampf(high / reach.length(), -1.0, 1.0))
 			_rig.pose.rotate_model_space({arm[0]: Quaternion((to_skeleton.inverse() * reach.cross(up)).normalized(), turn)}, PackedStringArray())
+
+
+## The corners of what each bone carries, of what is in the hand too.
+func _hulls() -> Dictionary:
+	var out := {}
+	for part in FallShape.measure(_rig.skeleton).parts:
+		out[part.name] = part.hull
+	var held := _gear.held()
+	if held != null:
+		var hand := _rig.skeleton.get_bone_name(held.bone)
+		var all: PackedVector3Array = out[hand].duplicate()
+		for corner in 8:
+			all.append(held.place * held.box.get_endpoint(corner))
+		out[hand] = all
+	return out
 
 
 ## The lowest corner of what `bones` carry.
@@ -1109,16 +1399,21 @@ func _lowest(bones: PackedStringArray, hulls: Dictionary, up: Vector3) -> Vector
 func _lay_hem() -> void:
 	var fold := _rig.skeleton.get_bone_global_pose(_rig.bone_index.cape_1)
 	fold = RigPose.transform_under(_rig.skeleton, _rig) * fold
+	# It folds about its own width, which goes round with the chest.
+	var wide := Vector3(fold.basis.x.x, 0.0, fold.basis.x.z).normalized()
+	var out := wide.cross(Vector3.UP)
 	var turn := 0.0
 	var room := fold.origin.y
-	for corner in HEM:
-		for side: float in [-1.0, 1.0]:
-			var hem := fold.basis * (corner * Vector3(side, 1.0, 1.0))
-			var hangs := Vector2(-hem.y, -hem.z)
-			if hangs.x > room:
-				turn = maxf(turn, acos(clampf(room / hangs.length(), -1.0, 1.0)) - hangs.angle())
+	# Folding one corner out may bring another down.
+	for attempt in HEM.size():
+		for corner in HEM:
+			for side: float in [-1.0, 1.0]:
+				var hem := fold.basis * (corner * Vector3(side, 1.0, 1.0))
+				var hangs := Vector2(-hem.y, -hem.dot(out)).rotated(turn)
+				if hangs.x > room:
+					turn += acos(clampf(room / hangs.length(), -1.0, 1.0)) - hangs.angle()
 	if turn > 0.0:
-		_rig.pose.rotate_model_space({"cape_1": Quaternion(Vector3.RIGHT, turn)}, PackedStringArray())
+		_rig.pose.rotate_model_space({"cape_1": Quaternion(wide, turn)}, PackedStringArray())
 
 
 func _move_pelvis(by: Vector3) -> void:
@@ -1144,12 +1439,18 @@ static func _lean_rotation(lean: Vector2) -> Quaternion:
 func present_combat(state: Dictionary, progress: float, reset: bool, fall := {}, real_delta := 0.0) -> bool:
 	var phase: String = state.get("phase", "idle")
 	var delta := 0.0 if paused else maxf(real_delta, 0.0) * time_scale
+	if delta > 0.0:
+		var combat_moved := position - _last_position
+		combat_moved.y = 0.0
+		_step_cam_ground(delta, combat_moved.length())
 	if phase == "fallen" and not fall.is_empty():
 		if reset:
 			_reset_low()
 		else:
 			_step_low(delta)
 		_shown_low = 0.0
+		_shown_trail = 0.0
+		_shown_hold = Crouch.Hold.uniform(0.0)
 		if fall.has("run"):
 			_in_combat = true
 			_action = ""
@@ -1157,25 +1458,24 @@ func present_combat(state: Dictionary, progress: float, reset: bool, fall := {},
 			var share := smoothstep(0.0, FALL_PASSES, fall.seconds)
 			fall.run.put(_rig.skeleton, pose, _held, share)
 			if _gear.weapon() != null:
-				_gear.hang(fall.run.held_at(pose, _held, share))
+				_gear.hang(fall.run.held_clear(_rig.skeleton, pose, _held, share) * Transform3D(_lies_left.slerp(Quaternion.IDENTITY, share)))
 			_rig.set_expression("ko")
 			_rig.sync_attachments()
 		return true
 	var acting := phase in ["windup", "strike", "recover", "hurt", "fallen"]
-	_gear.show(_look)
+	if reset or not _goes_on(state, phase):
+		_blow_look = _look
+	_gear.show(_shown_look())
 	var clip := _gear.attack_clip()
 	if not acting and not _in_combat and not reset:
-		return false
-	if not acting and not reset and _action != "" and not _plays(_action, &"idle") and _action != "Death_Collapse":
-		_in_combat = false
 		return false
 	if reset:
 		_reset_low()
 	elif acting:
-		# Start from the posture actually drawn when combat cuts short a blend or a blow.
+		# Start from the posture and lag actually drawn when combat cuts short a blend or a blow.
 		if not _in_combat or (phase == "hurt" and _action != "" and not _plays(_action, &"idle")):
-			_low = _shown_low
-			_gait.crouch = _low
+			_posture.sync(_shown_low, _shown_trail)
+			_gait.crouch = _posture.low
 		_step_low(delta)
 	var was_in_combat := _in_combat
 	var prev_hips_rel := _rig_xf.basis * _rig.skeleton.get_bone_global_pose(_rig.bone_index.pelvis).origin
@@ -1193,7 +1493,10 @@ func present_combat(state: Dictionary, progress: float, reset: bool, fall := {},
 		_rig_xf.basis = Basis(Vector3.UP, -_aside) * _rig_xf.basis
 		stands = Gait.Stance.new(_gait.legs, _standing_feet(), _rig_xf, seconds)
 	# One whom the world turns is shown as far round as where it stands is.
-	teleport(position, state.get("heading", _heading) if off == null else _heading)
+	var facing: float = state.get("heading", _heading) if off == null else _heading
+	if _follow_blow(state, phase, reset, facing) and not acting:
+		return false
+	teleport(position, facing)
 	_seconds = seconds
 	_stance = stands
 	_hips_carry = Vector3.ZERO if reset or not acting or phase == "fallen" else hips_carry * exp(-delta / Gait.PACE_TIME)
@@ -1205,23 +1508,12 @@ func present_combat(state: Dictionary, progress: float, reset: bool, fall := {},
 	_blend_dur = 0.0
 	_phase_rate = 0.0
 	var at := 0.0
+	# How far a body in pain has let go of the blow it was in.
+	var let_go := 0.0 if phase in BLOW else 1.0
 	var face := "focused"
 	match phase:
 		"windup", "strike", "recover":
-			var duration := _rig.action_length(clip, false)
-			var markers := {}
-			for event: Dictionary in _meta.events(clip, duration):
-				markers[event.name] = event.t
-			var contact: float = markers.contact
-			var release: float = markers.get("emit_stop", contact)
-			match phase:
-				"windup":
-					at = markers.telegraph_hold * smoothstep(0, DRAW_END, progress)
-					at = lerpf(at, contact, smoothstep(SWING_START, 1, progress))
-				"strike":
-					at = lerpf(contact, release, progress)
-				"recover":
-					at = lerpf(release, duration, progress)
+			at = _blow_seconds(clip, phase, progress)
 		"fallen":
 			clip = "Death_Collapse"
 			face = "ko"
@@ -1230,25 +1522,148 @@ func present_combat(state: Dictionary, progress: float, reset: bool, fall := {},
 			clip = ROLES[&"idle"]
 			face = "pain" if phase == "hurt" else _mien()
 	var down := _combat_low(phase, progress)
+	var uses_clock := not phase in BLOW and phase != "fallen"
 	_shown_low = down
+	_shown_trail = _posture.trail if uses_clock else down
+	_shown_hold = (
+		Crouch.Hold.from_sample(Crouch.sample(_posture, _gear.heft().heft()))
+		if uses_clock
+		else Crouch.Hold.uniform(down)
+	)
 	_action = LOW[&"idle"] if clip == ROLES[&"idle"] and down >= 0.5 else clip
-	_phase = _rise_into(clip, at, 1.0 - down, 0.0 if reset else _idle_phase)
-	if not was_in_combat and not reset and acting and phase != "fallen" and down > 0.0:
-		var prev_hips := _rig_xf.basis.inverse() * prev_hips_rel
-		_hips_carry = prev_hips - _rig.skeleton.get_bone_global_pose(_rig.bone_index.pelvis).origin
-	if down > 0.0 and _hips_carry.length_squared() > 0.000001:
-		_move_pelvis(_hips_carry * down)
+	if phase in BLOW:
+		_phase = at
+		_stand_ready(down)
+		_blow.low = _posture.low
+		_blow.show(phase, progress)
+		_apart_left = _gear.apart
+		_lay_hem()
+		_rig.pose.take_as_shown()
+	else:
+		_phase = _rise_into(clip, at, down, 0.0 if reset else _idle_phase, false, false, uses_clock)
+		if not was_in_combat and not reset and phase == "hurt" and down > 0.0:
+			var prev_hips := _rig_xf.basis.inverse() * prev_hips_rel
+			_hips_carry = prev_hips - _rig.skeleton.get_bone_global_pose(_rig.bone_index.pelvis).origin
+		if down > 0.0 and _hips_carry.length_squared() > 0.000001:
+			_move_pelvis(_hips_carry * down)
+		_gear.lies = _lies_left.slerp(Quaternion.IDENTITY, let_go)
+		if phase != "fallen":
+			RestHold.apply(_rig, _gear, 1.0, null, _shown_hold)
+		if phase == "hurt" and not _blow_left.is_empty():
+			let_go = smoothstep(0.0, LETS_GO, progress)
+			_rig.pose.blend_from(_blow_left, let_go)
+			_gear.apart = lerpf(_apart_left, _gear.apart, let_go)
+			_gear.lies = _lies_left.slerp(_gear.lies, let_go)
 	if _stance == null and acting and off != null and not is_nan(seconds) and phase != "fallen":
 		_stance = Gait.Stance.new(_gait.legs, _drawn_feet(), _rig_xf, seconds)
 	if _stance != null:
 		_step_round(state, progress, down)
+		if phase in BLOW:
+			_lay_hem()
 	_lean_over()
 	_give_way(down)
+	_on_haft = float(phase != "fallen" and _gear.is_in_both_hands())
+	if _on_haft > 0.0 and (struck != null or (phase == "hurt" and not _blow_left.is_empty())):
+		_hold_haft(1.0)
 	if struck != null and struck.is_in_pain() and phase != "fallen":
 		face = "pain"
 	_rig.set_expression(face)
 	_rig.sync_attachments()
 	return acting
+
+
+## Keeps to the blow the world tells of, before the body is turned to it: takes up a new one from the
+## pose shown, and remembers that of one it leaves. The body will be shown `facing` there. Whether it leaves
+## one now.
+func _follow_blow(state: Dictionary, phase: String, reset: bool, facing: float) -> bool:
+	if reset:
+		_blow_shown = {}
+		_last_move = ""
+	var was := _blow_shown
+	if not phase in BLOW:
+		if not was.is_empty():
+			_blow_left = _rig.pose.capture_displayed_pose()
+			_lies_left = _gear.lies
+		elif phase != "hurt":
+			_blow_left = {}
+		_blow_shown = {}
+		return not was.is_empty()
+	var goes_on := _goes_on(state, phase)
+	_blow_shown = _told(state, phase)
+	if goes_on:
+		return false
+	var next := AttackPose.new(_rig, _gear)
+	var found: AttackBeat.Stance = null
+	# One whom the world turns stands where that has it, however it shows, and still has the rest to go.
+	var stood := _shown_yaw if off == null else _shown_yaw - _aside
+	if phase == "windup" and not reset and _action != "":
+		found = _upright_stance(next, was.is_empty(), angle_difference(facing, stood))
+	var turns := angle_difference(stood, facing) + (float(off) if off != null else 0.0)
+	next.low = _posture.low
+	next.begin(_next_move(turns), found, _stand_ready)
+	_blow = next
+	_last_move = next.move
+	return false
+
+
+## Whether the world tells of the blow that is shown already.
+func _goes_on(state: Dictionary, phase: String) -> bool:
+	return phase in BLOW and not _blow_shown.is_empty() and (phase != "windup" or _blow_shown == _told(state, phase))
+
+
+static func _told(state: Dictionary, phase: String) -> Dictionary:
+	return {"phase": phase, "tick": state.get("phase_start_tick", -1)}
+
+
+## The stance a new blow is found in.
+func _upright_stance(blow: AttackPose, walks: bool, turned: float) -> AttackBeat.Stance:
+	if _upright.is_empty():
+		return blow.taken(turned)
+	var shown: Dictionary = _rig.pose.snapshot()
+	if _only_kneels():
+		_stand_ready()
+		_rise_into(ROLES[&"idle"], _idle_phase, _posture.low, _idle_phase, true, true, true)
+		RestHold.apply(_rig, _gear, 1.0, null, Crouch.Hold.uniform(_posture.low))
+		_rig.fit_free_arms(not _gear.is_in_both_hands(), _gear.weapon() == null)
+	else:
+		_rig.pose.restore({"shown": _upright, "pre_layer": {}})
+	if not walks:
+		_gear.apart = _apart_left
+	var out := blow.taken(turned)
+	out.sets = 1.0 if _gear.is_in_both_hands() else float(not walks)
+	_rig.pose.restore(shown)
+	return out
+
+
+func _next_move(turns: float) -> String:
+	var among := AttackBeat.moves(_gear.parts, _gear.is_in_both_hands())
+	if _last_move in among:
+		return AttackBeat.next(_last_move, among)
+	return AttackBeat.first(_gear.parts, _gear.heft(), _gear.is_in_both_hands(), turns)
+
+
+## The body as it stands ready with what is in its hands, so far `down` to its low stand.
+func _stand_ready(down := 0.0) -> void:
+	_gear.apart = _gear.default_apart()
+	_gear.lies = Quaternion.IDENTITY
+	_rise_into(ROLES[&"idle"], 0.0, down)
+	RestHold.apply(_rig, _gear, 1.0, null, Crouch.Hold.uniform(down))
+	RestHold.hang_shoulders(_rig, down)
+
+
+## Where v1's clip of this blow would be [s]: what tells its sounds and its reader how far it is.
+func _blow_seconds(clip: String, phase: String, progress: float) -> float:
+	var duration := _rig.action_length(clip, false)
+	var marks := {}
+	for event: Dictionary in _meta.events(clip, duration):
+		marks[event.name] = event.t
+	var release: float = marks.get("emit_stop", marks.contact)
+	match phase:
+		"windup":
+			return marks.contact * progress
+		"strike":
+			return lerpf(marks.contact, release, progress)
+	return lerpf(release, duration, progress)
 
 
 ## How low the body is during a combat phase: a blow lifts whatever crouch is under way, and a
@@ -1257,8 +1672,8 @@ func _combat_low(phase: String, progress: float) -> float:
 	if phase == "fallen":
 		return 0.0
 	if phase in RISES:
-		return _low * (1.0 - _risen(phase, progress))
-	return _low
+		return _posture.low * (1.0 - _risen(phase, progress))
+	return _posture.low
 
 
 ## How far it is up from its low stand for a blow of its own.
@@ -1267,30 +1682,29 @@ func _risen(phase: String, progress: float) -> float:
 	return clampf(inverse_lerp(span.x, span.y, progress), 0.0, 1.0)
 
 
-## Poses the body as it is at `at` seconds of `clip`, or as far short of it as it is `risen` from its
-## low stand to that. One foot steps after the other, without disturbing `_gait`.
+## Poses the body at `at` seconds of `clip`, or between its upright and low stands: over the live
+## posture clock when `live`, or at static depth `down` otherwise, without disturbing `_gait`.
 func _rise_into(
-	clip: String, at: float, risen: float, low_phase := 0.0, looping := false, relax := false
+	clip: String, at: float, down: float, low_phase := 0.0, looping := false, relax := false, live := false
 ) -> float:
-	if risen >= 1.0:
-		var shown := _seek(clip, at, looping)
+	var shown := 0.0
+	if (live and _posture.settled_upright()) or (not live and down <= 0.0):
+		shown = _seek(clip, at, looping)
 		if relax:
 			_rig.relax_arms(clip, true, _gear.weapon() == null)
-		return shown
-	if risen <= 0.0 and clip == ROLES[&"idle"]:
-		return _seek(LOW[&"idle"], low_phase, true)
-	_seek(LOW[&"idle"], low_phase, true)
-	_riser.crouch = 0.0
-	_riser.stand_at(_rig, _rig_xf)
-	_riser.begin_transfer(_rig, clip, true, true, 1.0)
-	var low: Dictionary = _rig.pose.capture_displayed_pose()
-	var shown := _seek(clip, at, looping)
-	if relax:
-		_rig.relax_arms(clip, true, _gear.weapon() == null)
-	_riser.aim_steps(_rig, clip)
-	_rig.pose.blend_from(low, smoothstep(0.0, 1.0, risen), "", 0.0, 0.0, false)
-	_riser.apply_transfer(_rig, clip, _rig_xf, risen * Gait.STEP_TIME, true)
-	_riser.cancel_transfer()
+	elif ((live and _posture.settled_low()) or (not live and down >= 1.0)) and clip == ROLES[&"idle"]:
+		shown = _seek(LOW[&"idle"], low_phase, true)
+	else:
+		_seek(LOW[&"idle"], low_phase, true)
+		var low_pose := Crouch.snapshot_pose(_rig)
+		shown = _seek(clip, at, looping)
+		if relax:
+			_rig.relax_arms(clip, true, _gear.weapon() == null)
+		var up_pose := Crouch.snapshot_pose(_rig)
+		var s := Crouch.sample(_posture, _gear.heft().heft(), NAN if live else down)
+		Crouch.between(_rig, _gait.legs, up_pose, low_pose, s, _gait.reach)
+	if clip == ROLES[&"idle"]:
+		Crouch.keep_weapon_clear(_rig, _gear)
 	return shown
 
 
@@ -1303,18 +1717,23 @@ func _blow_due(state: Dictionary, progress: float) -> float:
 
 ## As they are drawn, or in a kneel and as it gets up from one as they would be had it stood on.
 func _standing_feet() -> Array[Transform3D]:
-	var from: String = _blend_from.get("clip", "") if _plays(_action, &"idle") else _action
-	if from not in [PICK_CLIP, REACH_CLIP]:
+	if not _only_kneels():
 		return _drawn_feet()
 	var out: Array[Transform3D] = []
 	var stand := _feet_at(ROLES[&"idle"], _idle_phase)
-	if _low > 0.0:
+	if _posture.low > 0.0:
 		var low := _ready_feet(1.0)
 		for i in stand.size():
-			stand[i] = stand[i].interpolate_with(low[i], _low)
+			stand[i] = stand[i].interpolate_with(low[i], _posture.low)
 	for foot in stand:
 		out.append(_rig_xf * foot)
 	return out
+
+
+## Whether it is shown in a kneel, a reach or getting up from one, which the world knows nothing of.
+func _only_kneels() -> bool:
+	var from: String = _blend_from.get("clip", "") if _plays(_action, &"idle") else _action
+	return from in [PICK_CLIP, REACH_CLIP]
 
 
 func _drawn_feet() -> Array[Transform3D]:
@@ -1341,18 +1760,17 @@ func _ready_feet(down: float) -> Array[Transform3D]:
 
 ## Has the body as posed stand on its feet, which step round to where they stand once it points where
 ## it turns, and out with a blow. Nothing but the legs changes, unless they do not reach.
-func _step_round(state: Dictionary, progress: float, down := _low) -> void:
+func _step_round(state: Dictionary, progress: float, down: float) -> void:
 	var sk := _rig.skeleton
 	var rest := _ready_feet(down)
 	var phase: String = state.get("phase", "idle")
 	var leads := -1
 	var out: Variant = null
-	if phase in ["windup", "strike", "recover"]:
-		var footing := _footing_of(_action)
-		leads = footing.leads
+	if phase in BLOW:
+		leads = _blow.front()
 		# It goes back when the pose does, and not out again after that.
-		if leads >= 0 and (phase != "recover" or _stance.out and progress < footing.back):
-			out = footing.by * _ready[leads]
+		if phase != "recover" or _stance.out and progress < _blow.back():
+			out = _ready[leads].translated(_blow.lunge())
 	_stance.out = out != null
 	_stance.step(_seconds, _rig_xf, off if off != null else 0.0, rest, leads, out,
 			_blow_due(state, progress) if phase == "windup" else 0.0)
@@ -1362,42 +1780,27 @@ func _step_round(state: Dictionary, progress: float, down := _low) -> void:
 		var leg: Gait.Leg = _gait.legs[i]
 		legs.append(PackedInt32Array([leg.thigh, leg.shin, leg.foot]))
 		feet.append(_rig_xf.affine_inverse() * _stance.feet[i].at)
+	if phase in BLOW:
+		_blow.rise()
 	_move_pelvis(Vector3.DOWN * _gait.short(sk, feet))
 	for i in feet.size():
 		_stance.take(i, _rig_xf * feet[i])
+	if phase in BLOW:
+		_blow.stand_on(feet)
+		if down > 0.0:
+			# The legs it is found on had the room they need.
+			var shares: Array[float] = []
+			shares.resize(_gait.legs.size())
+			shares.fill(down * (_blow.found_left(progress) if phase == "windup" else 1.0))
+			Crouch.spare(_rig, _gait.legs, shares)
+		return
+	for i in feet.size():
 		# The knee goes half as far round as the foot below it, and outwards as the body goes low.
 		var round := _gait.legs[i].ankle_rest.basis.x.signed_angle_to(feet[i].basis.x, Vector3.UP)
 		var knee := Vector3.BACK.lerp(Crouch.knee_way(_gait.legs[i].ankle_rest), down)
 		LegReach.bend(_rig.pose, sk, legs[i], feet[i], knee.rotated(Vector3.UP, round * 0.5))
 	if down > 0.0:
-		Crouch.spare(_rig, _gait.legs, down)
-
-
-## {leads, by, back}: which foot has stepped out when the blow of `clip` is through, or -1, what brings
-## it there from where it stands ready, and at what part of the way back it is halfway home.
-func _footing_of(clip: String) -> Dictionary:
-	if _footing.has(clip):
-		return _footing[clip]
-	var length := _rig.action_length(clip, false)
-	var through := 0.0
-	for event: Dictionary in _meta.events(clip, length):
-		if event.name in ["contact", "emit_stop"]:
-			through = maxf(through, event.t)
-	var first := _feet_at(clip, 0.0)
-	var last := _feet_at(clip, through)
-	var far := [0, 1].map(func(i: int) -> float: return first[i].origin.distance_to(last[i].origin))
-	var leads := 0 if far[0] >= far[1] else 1
-	var footing := {"leads": -1}
-	if far[leads] > STEPS_OUT:
-		var parts := 24
-		var back := 0
-		while back < parts and _feet_at(clip, lerpf(through, length, float(back) / parts))[leads].origin.distance_to(first[leads].origin) > far[leads] * 0.5:
-			back += 1
-		var by := Transform3D(last[leads].basis * first[leads].basis.inverse(), Vector3.ZERO)
-		by.origin = _ready[leads].origin + last[leads].origin - first[leads].origin - by.basis * _ready[leads].origin
-		footing = {"leads": leads, "by": by, "back": float(back) / parts}
-	_footing[clip] = footing
-	return footing
+		Crouch.spare(_rig, _gait.legs, Crouch.spare_shares(_gait.legs.size(), down))
 
 
 ## Where `clip` has the feet at `at`, in the body's own frame. The pose shown is left as it was.
@@ -1415,26 +1818,40 @@ func _feet_at(clip: String, at: float) -> Array[Transform3D]:
 ## hand shows by now, or with what the hand shows where that is empty. The pose shown is left as
 ## it was.
 func own_blow(struck_with := "") -> Dictionary:
-	_gear.show(_look)
-	var look := _look.duplicate()
+	_gear.show(_shown_look())
+	var look := _shown_look().duplicate()
 	if struck_with != "":
 		look.hand = struck_with
 		look.erase("hand" + WornLook.BROKEN)
-	var key := "%s %s" % [look.get("hand", ""), look.has("hand" + WornLook.BROKEN)]
+	var move := "" if _blow_shown.is_empty() else _blow.move
+	var key := "%s %s %s" % [look.get("hand", ""), look.has("hand" + WornLook.BROKEN), move]
 	if not _own_blows.has(key):
+		var kept_lies := _gear.lies
+		var kept_apart := _gear.apart
 		_gear.show(look)
-		var clip := _gear.attack_clip()
 		var kept: Dictionary = _rig.pose.snapshot()
-		var contact := 0.0
-		for event: Dictionary in _meta.events(clip, _rig.action_length(clip, false)):
-			if event.name == "contact":
-				contact = event.t
-		_own_blows[key] = Blow.measure(func(at: float) -> void:
-				_rig.seek_action(clip, at, false)
+		var clip := _gear.attack_clip()
+		var contact := _blow_seconds(clip, "windup", 1.0)
+		if not move in AttackBeat.moves(_gear.parts, _gear.is_in_both_hands()):
+			move = AttackBeat.first(_gear.parts, _gear.heft(), _gear.is_in_both_hands())
+		var blow := AttackPose.new(_rig, _gear)
+		blow.begin(move, null, _stand_ready)
+		var lands: Dictionary = Blow.measure(func(at: float) -> void:
+				_stand_ready()
+				blow.show("windup", at / contact)
 				_rig.sync_attachments(),
 			_striking_end, contact)
+		# It goes the way it looks and drives a body as hard as v1's clip does: a keener look is no harder blow.
+		_gear.lies = Quaternion.IDENTITY
+		lands.speed = Blow.measure(func(at: float) -> void:
+				_rig.seek_action(clip, at, false)
+				_rig.sync_attachments(),
+			_striking_end, contact).speed
+		_own_blows[key] = lands
 		_rig.pose.restore(kept)
-		_gear.show(_look)
+		_gear.show(_shown_look())
+		_gear.apart = kept_apart
+		_gear.lies = kept_lies
 		_rig.sync_attachments()
 	return _own_blows[key]
 
@@ -1453,10 +1870,15 @@ func _striking_end() -> Vector3:
 ## it was doing, so that a blow alike has it lie alike; what it was doing passes into the fall
 ## as it is shown. `heading` is the way the world has it face.
 func fall_by(blow: Blow, ground: FallGround, heading: float) -> FallRun:
+	# It lies there with what it has by now, whatever its last blow was dealt with.
+	_blow_look = _look
+	_gear.show(_look)
 	var pose: Dictionary = _rig.pose.capture_displayed_pose()
 	var stood := RigPose.transform_under(_rig.skeleton, self)
 	teleport(position, heading)
 	_rig.seek_action(ROLES[&"idle"], 0.0)
+	_lies_left = _gear.lies
+	_gear.lies = Quaternion.IDENTITY
 	var fall := Fall.new(_rig.skeleton, RigPose.transform_under(_rig.skeleton, self), blow, ground,
 			Vector3(0.0, Fall.ROOM, 0.0), 0, _gear.held())
 	_held = fall.shown(pose, stood)

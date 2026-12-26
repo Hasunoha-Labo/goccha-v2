@@ -15,6 +15,34 @@
       "worth_money": 120
     },
     {
+      "item": "dagger",
+      "worth_money": 180
+    },
+    {
+      "item": "hatchet",
+      "worth_money": 290
+    },
+    {
+      "item": "mace",
+      "worth_money": 510
+    },
+    {
+      "item": "war_hammer",
+      "worth_money": 520
+    },
+    {
+      "item": "battle_axe",
+      "worth_money": 200
+    },
+    {
+      "item": "great_sword",
+      "worth_money": 270
+    },
+    {
+      "item": "halberd",
+      "worth_money": 200
+    },
+    {
       "item": "scale_armor",
       "worth_money": 480
     },
@@ -41,6 +69,10 @@
     {
       "item": "travel_ration",
       "worth_money": 10
+    },
+    {
+      "item": "raw_meat",
+      "worth_money": 5
     },
     {
       "item": "chitin_scrap",

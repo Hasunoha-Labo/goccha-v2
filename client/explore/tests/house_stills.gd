@@ -49,10 +49,10 @@ func _still(title: String, view: Array) -> void:
 	RenderingServer.render_loop_enabled = false
 	var world: Town = load("res://explore/tests/town_world.gd").new(Town.meadow(Vector2i(48, 48)), Vector2(CORNER) + view[2])
 	world.clock.hour = view[3]
-	world.build(Town.kinds(view[0])[view[1]], CORNER)
+	world.build(Town.houses(view[0])[view[1]], CORNER)
 	var way: Array[Vector2] = [Vector2(-5.0, -4.0), Vector2(5.0, -4.0), Vector2(14.0, -3.0), Vector2(14.0, 11.0), Vector2(-4.0, 11.0)]
 	if title.begins_with("memory"):
-		world.build(Town.kinds("house")[2], CORNER + Vector2i(1, -11))
+		world.build(Town.houses("house")[2], CORNER + Vector2i(1, -11))
 		for cell: Vector2i in [Vector2i(9, -3), Vector2i(11, -1), Vector2i(-5, 4), Vector2i(-6, 7)]:
 			world.stand(CORNER + cell, "tree" if cell.x % 2 else "rock")
 	var drive := Driver.new(self, world)
@@ -79,10 +79,10 @@ func _town(title: String) -> void:
 	var hero := Vector2(38.0, 26.5)
 	var world: Town = load("res://explore/tests/town_world.gd").new(Town.meadow(Vector2i(80, 60)), hero)
 	world.clock.hour = NOON
-	world.sight = 100.0 if title == "town_in_sight" else 1.0
-	var houses := Town.kinds("house")
+	world.house_sight = 100.0 if title == "town_in_sight" else 1.0
+	var houses := Town.houses("house")
 	for kind: String in ["general_store", "tavern_inn", "town_hall", "chapel", "smithy", "storehouse"]:
-		houses.append_array(Town.kinds(kind).slice(0, 2) + Town.kinds(kind).slice(0, 1 if kind in ["smithy", "storehouse"] else 0))
+		houses.append_array(Town.houses(kind).slice(0, 2) + Town.houses(kind).slice(0, 1 if kind in ["smithy", "storehouse"] else 0))
 	houses = houses.slice(0, 30)
 	for i in houses.size():
 		world.build(houses[i], Vector2i(10 + i % 6 * 11, 3 + i / 6 * 11))

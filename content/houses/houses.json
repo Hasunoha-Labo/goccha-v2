@@ -4,6 +4,7 @@
   "records": [
     {
       "kind": "house",
+      "visitors_per_day": 1,
       "exteriors": [
         "house"
       ],
@@ -32,6 +33,7 @@
     },
     {
       "kind": "general_store",
+      "visitors_per_day": 30,
       "exteriors": [
         "shop"
       ],
@@ -48,6 +50,7 @@
     },
     {
       "kind": "tavern_inn",
+      "visitors_per_day": 40,
       "exteriors": [
         "inn",
         "tavern"
@@ -70,6 +73,7 @@
     },
     {
       "kind": "town_hall",
+      "visitors_per_day": 20,
       "exteriors": [
         "guildhall"
       ],
@@ -91,6 +95,7 @@
     },
     {
       "kind": "chapel",
+      "visitors_per_day": 15,
       "exteriors": [
         "chapel"
       ],
@@ -113,6 +118,7 @@
     },
     {
       "kind": "smithy",
+      "visitors_per_day": 8,
       "exteriors": [
         "smithy"
       ],
@@ -129,6 +135,7 @@
     },
     {
       "kind": "storehouse",
+      "visitors_per_day": 3,
       "exteriors": [
         "storehouse"
       ],

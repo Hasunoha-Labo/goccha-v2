@@ -51,8 +51,18 @@ pub(in crate::explore) enum Spoil {
     Stray,
     /// The caravan's house, given the body's place.
     Settled,
+    /// The shop, given the same.
+    ShopSettled,
     /// The rescuer, given the same.
     RescuerSettled,
+    /// A duty pointing at nobody.
+    DutyDangling,
+    /// A duty pointing at something that is not a shop.
+    DutyNotShop,
+    /// Two people holding the duty of the same shop.
+    DutyTwice,
+    /// A creature holding a shop's duty.
+    DutyOnCreature,
 }
 
 impl Individuals {
@@ -127,9 +137,15 @@ impl Individuals {
                 }
             },
             Spoil::AlsoStocked => {
-                let keeper = self.residents().first().copied().unwrap_or(body);
+                let shop = self
+                    .storage
+                    .query::<(&PersistentId, &Shop)>()
+                    .iter()
+                    .map(|(&id, _)| id)
+                    .next()
+                    .unwrap_or(body);
                 self.storage
-                    .insert_one(entity, StockedBy { keeper, since: 0 })
+                    .insert_one(entity, StockedBy { shop, since: 0 })
                     .unwrap();
             }
             Spoil::NoKeeper => {
@@ -138,7 +154,7 @@ impl Individuals {
                     .insert_one(
                         entity,
                         StockedBy {
-                            keeper: body,
+                            shop: body,
                             since: 0,
                         },
                     )
@@ -224,13 +240,67 @@ impl Individuals {
                 let position = Pos { x: 0, y: 0 };
                 self.storage.spawn((position,));
             }
-            Spoil::Settled | Spoil::RescuerSettled => {
+            Spoil::Settled | Spoil::ShopSettled | Spoil::RescuerSettled => {
                 let nowhere = match spoil {
                     Spoil::Settled => self.trading_house().unwrap().0,
+                    Spoil::ShopSettled => self
+                        .storage
+                        .query::<(&PersistentId, &Shop)>()
+                        .iter()
+                        .map(|(&id, _)| id)
+                        .next()
+                        .unwrap(),
                     _ => self.rescuer().unwrap(),
                 };
                 let place = (self.read_character(body, |at, _, _| at), self.plane(body));
                 self.storage.insert(self.by_id[&nowhere], place).unwrap();
+            }
+            Spoil::DutyDangling => {
+                let nobody = self.ids.allocate();
+                let keeper = self.residents()[0];
+                self.storage
+                    .insert_one(self.by_id[&keeper], KeepsShop(nobody))
+                    .unwrap();
+            }
+            Spoil::DutyNotShop => {
+                let keeper = self.residents()[0];
+                let target = self.trading_house().map(|(house, _)| house).unwrap_or(body);
+                self.storage
+                    .insert_one(self.by_id[&keeper], KeepsShop(target))
+                    .unwrap();
+            }
+            Spoil::DutyTwice => {
+                let shop = self
+                    .storage
+                    .query::<(&PersistentId, &Shop)>()
+                    .iter()
+                    .map(|(&id, _)| id)
+                    .next()
+                    .unwrap();
+                let other = self
+                    .ordered_ids()
+                    .find(|&id| {
+                        self.kept_shop(id).is_none()
+                            && self.fighter(id).is_some_and(|f| !f.is_creature())
+                    })
+                    .unwrap();
+                self.storage
+                    .insert_one(self.by_id[&other], KeepsShop(shop))
+                    .unwrap();
+            }
+            Spoil::DutyOnCreature => {
+                let shop = self
+                    .storage
+                    .query::<(&PersistentId, &Shop)>()
+                    .iter()
+                    .map(|(&id, _)| id)
+                    .next()
+                    .unwrap();
+                let keeper = self.residents()[0];
+                self.relieve_shop(keeper);
+                self.storage
+                    .insert_one(self.by_id[&body], KeepsShop(shop))
+                    .unwrap();
             }
         }
     }

@@ -11,8 +11,8 @@ type Numbers = [i32; 4];
 /// The horn before this change.
 pub(super) const BEFORE: Numbers = [461, 584, 614, 276];
 
-fn shipped() -> Numbers {
-    let horn = CONTENT.enemies()[0].attack.contact;
+fn own_horn() -> Numbers {
+    let horn = OWN.enemies()[0].attack.contact;
     [
         horn.near_units,
         horn.near_half_width_units,
@@ -33,7 +33,7 @@ pub(super) fn with_horn([near, near_half, far, far_half]: Numbers) -> World {
         let field = format!("/attack/contact/{field}");
         Change::new(Kind::Enemy, Some("iron_beetle"), &field, value)
     });
-    let content = CONTENT.with(&changes).unwrap();
+    let content = OWN.with(&changes).unwrap();
     let w = region().with_encounter(RULES, &content).unwrap();
     w.with_foe_ahead()
 }
@@ -169,7 +169,7 @@ fn walk(w: &World, keys: &[(Key, u64)]) -> End {
 /// is not.
 #[test]
 fn body_to_body_its_front_is_struck_and_its_flank_is_not() {
-    for (horn, front_only) in [(shipped(), true), (BEFORE, false)] {
+    for (horn, front_only) in [(own_horn(), true), (BEFORE, false)] {
         let w = raised(horn);
         let mut kinds = [0; 2];
         for side in [866, -866] {
@@ -203,7 +203,7 @@ fn body_to_body_its_front_is_struck_and_its_flank_is_not() {
 /// the cases the new table no longer strikes lie on the flank.
 #[test]
 fn a_charge_into_a_sidestep_follows_its_table() {
-    for horn in [shipped(), BEFORE] {
+    for horn in [own_horn(), BEFORE] {
         let w = charged(horn);
         for held in 4..=14 {
             let end = play(&w, 10, (0, 1000), 18, held);
@@ -218,7 +218,7 @@ fn a_charge_into_a_sidestep_follows_its_table() {
     }
     for held in 4..=14 {
         let (now, before) = (
-            play(&charged(shipped()), 10, (0, 1000), 18, held),
+            play(&charged(own_horn()), 10, (0, 1000), 18, held),
             play(&charged(BEFORE), 10, (0, 1000), 18, held),
         );
         assert_eq!(
@@ -238,7 +238,7 @@ fn a_charge_into_a_sidestep_follows_its_table() {
 #[test]
 fn a_sidestep_then_a_step_in_follows_its_tell() {
     let aside = Key::Turn((0, 1000));
-    for horn in [shipped(), BEFORE] {
+    for horn in [own_horn(), BEFORE] {
         let mut ends = [0; 2];
         for (name, w) in [("windup", raised(horn)), ("charge", charged(horn))] {
             for held in (2..=14).step_by(2) {
@@ -267,7 +267,7 @@ fn a_tell_shows_only_while_a_creature_winds_up() {
     let mut w = start();
     assert!(w.combatants().iter().all(|v| v.tell.is_none()));
     approach(&mut w);
-    let numbers = shipped();
+    let numbers = own_horn();
     let view = w.combatants();
     assert_eq!(view[0].tell, None, "the traveller");
     assert_eq!(
@@ -278,6 +278,7 @@ fn a_tell_shows_only_while_a_creature_winds_up() {
             far: numbers[2],
             far_half: numbers[3],
             reach: 980,
+            rush_ticks: 0,
         })
     );
     let mut ended = false;

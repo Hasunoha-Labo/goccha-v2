@@ -12,6 +12,7 @@ const Cases := preload("res://explore/tests/case_runner.gd")
 const RecoilTrack := preload("res://actor/tests/recoil_track.gd")
 const PosedBody := preload("res://actor/tests/posed_body.gd")
 const SkinContract := preload("res://actor/skin_contract.gd")
+const Bodies := preload("res://actor/creature_bodies.gd")
 const DT := 1.0 / 60.0
 const UNIT := float(GocchaExplore.UNITS_PER_TILE)
 ## The bones the blow may move as it lands: the cloak gives way at once.
@@ -287,8 +288,9 @@ func _take_blow(plan: Array) -> String:
 			return failure
 	var port: RefCounted = view.port
 	for row: Dictionary in port.objects.combatants:
-		if row.observed_id != 0:
+		if row.observed_id != 0 and Bodies.has(row.kind):
 			_foe = row.observed_id
+			break
 	var tick: float = 1.0 / port.ticks_per_second()
 	for i in 3000:
 		# A gatepost hides it for a moment on the way to it.
@@ -367,7 +369,7 @@ func _row(id: int) -> Dictionary:
 
 ## Level, from the drawn opponent to the drawn hero.
 func _away() -> Vector3:
-	var out: Vector3 = view.player.position - view.combat.creatures.values()[0].position
+	var out: Vector3 = view.player.position - view.combat.creatures[_foe].position
 	out.y = 0.0
 	return out.normalized()
 

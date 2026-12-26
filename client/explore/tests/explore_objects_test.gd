@@ -148,7 +148,7 @@ func _empty_folio(folio: Inventory, prompt: Label, bag: Dictionary, open: bool) 
 		return "expected exactly one open bag, the folio"
 	if not folio.bag.ok() or not folio.bag.rows.is_empty() or not folio._hit_nodes.is_empty():
 		return "expected an empty, readable folio: %s" % [folio.bag.errors]
-	if folio._backdrop.rows != maxi(1, bag.max_slots / 8) or folio._footer.text != "":
+	if folio._backdrop.rows != maxi(1, bag.max_slots / GocchaExplore.BAG_COLUMNS) or folio._footer.text != "":
 		return "folio tray lines or footer wrong: %d %s" % [folio._backdrop.rows, folio._footer.text]
 	var limit := "%s / %s" % [EncumbranceView.grams(0), EncumbranceView.grams(bag.max_weight_g)]
 	if _weight_text(folio) != limit:

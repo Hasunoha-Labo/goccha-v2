@@ -299,13 +299,6 @@
       "frames": 90,
       "duration_sec": 3.0,
       "grounded": true,
-      "qa_passed": true,
-      "max_ang_accel_deg": 0.019,
-      "loop_seam_deg": 0.008,
-      "max_loc_jump_cm": 0.029,
-      "prop_clip_frames": 0,
-      "self_clip_frames": 0,
-      "notes": [],
       "loop": true,
       "play_range": [
         0,
@@ -367,13 +360,6 @@
       "frames": 90,
       "duration_sec": 3.0,
       "grounded": true,
-      "qa_passed": true,
-      "max_ang_accel_deg": 3.404,
-      "loop_seam_deg": 0.0,
-      "max_loc_jump_cm": 3.079,
-      "prop_clip_frames": 0,
-      "self_clip_frames": 0,
-      "notes": [],
       "loop": false,
       "play_range": [
         0,
@@ -572,8 +558,10 @@
     "path": "client/assets/v1/actors/actor_mon_lizard_lancer_anim.glb",
     "sha256": "34d2ccfaa52486125b7926447435857362e91752793154bd8b0cc7aa658b21a7",
     "redrawn": [
+      "Idle_Ready",
       "Walk_Forward",
-      "Attack_Thrust"
+      "Attack_Thrust",
+      "Death_Collapse"
     ]
   }
 }

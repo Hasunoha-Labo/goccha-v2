@@ -3,25 +3,38 @@ extends SceneTree
 ## No clip bends it deeper than the rule is made for. Up to that bend the sleeve neither folds in
 ## nor shrinks more than under the baked body's even blend, which bows the whole arm to avoid it.
 ## Picking up goes deeper the higher the middle of the thing lies, up to 141 degrees; there the
-## sleeve keeps more of its volume than under the even blend, but folds in more. Measured on the
-## drawn cells of each look, each cut into six tetrahedra: one whose volume turns negative is
-## inside out, which is how the inside of a bend folds.
+## sleeve keeps more of its volume than under the even blend, but folds in more. A blow of the hero's own
+## (attack_pose.gd) does so too, and turns the upper arm as well. Measured on the
+## drawn cells of each look, and on made-up sleeves of every lattice (worn_samples.gd) as well, each cut
+## into six tetrahedra: one whose volume turns negative is inside out, which is how the inside of a bend folds.
 ##
 ## Limits, in cells of one sleeve and in shares of its volume:
 ##   FOLDED   more of it inside out than under the even blend, up to the bend it is made for;
 ##   DEEPER   the same beyond that bend;
+##   WORN     the same two for a sleeve over the arm, which lies farther from the joint: over the width of one,
+##            which is five cells, that is about a twentieth of a cell deep;
 ##   SHRUNK   less of its volume left than under the even blend, at any bend.
-## Control that must fail: a rule made for half as deep a bend.
+## Controls that must fail: a rule made for half as deep a bend, and a sleeve a whole cell thick over the arm.
 
+const Beat := preload("res://actor/attack_beat.gd")
+const CombatGear := preload("res://actor/combat_gear.gd")
 const Figure := preload("res://actor/protagonist_figure.gd")
 const PosedBody := preload("res://actor/tests/posed_body.gd")
 const SkinContract := preload("res://actor/skin_contract.gd")
 const WornBody := preload("res://actor/worn_body.gd")
+const WornPiece := preload("res://actor/worn_piece.gd")
+const WornSamples := preload("res://actor/tests/worn_samples.gd")
 const DT := 1.0 / 60.0
+const BLOW: Array[String] = ["windup", "strike", "recover"]
+const LOOKED_AT := 24
 const FOLDED := 0.05
 const DEEPER := 0.15
+const WORN := {"folded": 0.1, "deeper": 0.32}
 const SHRUNK := 0.005
 const LOOKS: Array[String] = ["", "scale_armor", "vest"]
+const SLEEVES: Array[String] = ["sleeves_64", "sleeves_128"]
+## A whole cell thick, which is the least there is on a lattice of 32.
+const THICK: Array[String] = ["sleeves_32", "thick_sleeves_128"]
 const SIDES := {"l": SkinContract.REGION_ARM_L, "r": SkinContract.REGION_ARM_R}
 const EVEN := 0.0
 ## How far from the body a thing is taken from, and how high its middle is [m]: from lying flat to
@@ -39,6 +52,7 @@ var bodies := PosedBody.new()
 var failures: Array[String] = []
 ## Label and side -> [bend in degrees, {bone -> its skinning transform}], at its deepest.
 var poses := {}
+var _boxes := {}
 
 
 func _initialize() -> void:
@@ -46,8 +60,10 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	WornSamples.take()
 	_shares()
 	_bend()
+	_strike()
 	_sleeves()
 	if not failures.is_empty():
 		push_error("%d elbow failures:\n%s" % [failures.size(), "\n".join(failures.slice(0, 30))])
@@ -118,6 +134,28 @@ func _bend() -> void:
 		failures.append("only %d of %d things were picked up" % [picked, laid])
 
 
+## Every blow of every weapon, each after the one before it.
+func _strike() -> void:
+	for key: String in [""] + Array(CombatGear.weapon_keys()):
+		var figure: Node3D = Figure.new()
+		figure.auto_advance = false
+		root.add_child(figure)
+		figure.wear({"hand": key, "body": ""})
+		figure.teleport(Vector3.ZERO, 0.0)
+		figure.advance(DT)
+		for turn in Beat.moves(figure._gear.parts, figure._gear.is_in_both_hands()).size() + 1:
+			for phase in BLOW.size():
+				for step in LOOKED_AT + 1:
+					figure.present_combat({"phase": BLOW[phase], "heading": 0.0, "phase_start_tick": turn * 10 + phase}, float(step) / LOOKED_AT, false)
+					_see("a blow of %s, %s" % ["the fist" if key == "" else key, figure._last_move], figure.skeleton())
+		figure.free()
+	var deepest := 0.0
+	for key: String in poses:
+		if key.begins_with("a blow"):
+			deepest = maxf(deepest, poses[key][0])
+	print("deepest bend in a blow: %.1f degrees" % deepest)
+
+
 func _see(label: String, skeleton: Skeleton3D) -> void:
 	for side: String in SIDES:
 		var turned := {}
@@ -134,7 +172,9 @@ func _see(label: String, skeleton: Skeleton3D) -> void:
 ## Each look in the deepest bend of each arm in each motion.
 func _sleeves() -> void:
 	var caught := 0
-	for look in LOOKS:
+	for look in LOOKS + SLEEVES + THICK:
+		var limit := {"folded": FOLDED, "deeper": DEEPER} if look in LOOKS else WORN
+		var too_much := 0
 		var most := {"folded": -INF, "deeper": -INF, "shrunk": -INF}
 		for key: String in poses:
 			var side: String = key.right(1)
@@ -145,13 +185,17 @@ func _sleeves() -> void:
 			var deep: bool = poses[key][0] > SkinContract.DEEPEST_BEND
 			most["deeper" if deep else "folded"] = maxf(most["deeper" if deep else "folded"], folded)
 			most.shrunk = maxf(most.shrunk, shrunk)
-			if folded > (DEEPER if deep else FOLDED) or shrunk > SHRUNK:
-				failures.append("'%s', %s (%.0f degrees): %.2f cells more inside out and %.1f%% less volume than bent evenly" % [
+			if folded > limit["deeper" if deep else "folded"] or shrunk > SHRUNK:
+				too_much += 1
+				if look not in THICK:
+					failures.append("'%s', %s (%.0f degrees): %.2f cells more inside out and %.1f%% less volume than bent evenly" % [
 					look, key, poses[key][0], folded, shrunk * 100.0])
-			if _sleeve(look, side, poses[key][1], SkinContract.DEEPEST_BEND / 2.0).folded - even.folded > (DEEPER if deep else FOLDED):
+			if look in LOOKS and _sleeve(look, side, poses[key][1], SkinContract.DEEPEST_BEND / 2.0).folded - even.folded > limit["deeper" if deep else "folded"]:
 				caught += 1
 		print("'%s': at most %.3f cells more inside out than bent evenly, %.3f beyond %.0f degrees; %.2f%% less volume" % [
 			look, most.folded, most.deeper, SkinContract.DEEPEST_BEND, most.shrunk * 100.0])
+		if look in THICK and too_much == 0:
+			failures.append("control: %s runs into itself nowhere" % look)
 	print("control, made for half the bend: %d sleeves caught" % caught)
 	if caught == 0:
 		failures.append("control: a sleeve made for half the bend was not caught")
@@ -160,22 +204,18 @@ func _sleeves() -> void:
 ## {folded: cells of it inside out, left: the share of its volume at rest}.
 func _sleeve(look: String, side: String, turned: Dictionary, bend: float) -> Dictionary:
 	bodies.contract.deepest_bend = bend
-	var cells := WornBody.cells(look)
-	var room := WornBody.room(look)
-	# The bones move out with the sleeve.
-	var aside := Vector3(-room.x if side == "l" else room.y, 0.0, 0.0) * PosedBody.VOXEL
 	var out := {"folded": 0.0, "left": 0.0}
 	var rest := 0.0
 	var found := {}
-	for cell: Vector3i in cells:
-		if cells[cell][1] != SIDES[side] or cell.z <= bodies.contract.arm_fist_z_max:
-			continue
+	if not _boxes.has(look):
+		_boxes[look] = _sleeves_of(look)
+	for box: Array in _boxes[look][side]:
 		var was: Array[Vector3] = []
 		var now: Array[Vector3] = []
 		for k in 8:
-			var lattice := Vector3(cell + Vector3i(k & 1, k >> 1 & 1, k >> 2))
+			var lattice: Vector3 = box[0] + box[1] * Vector3(k & 1, k >> 1 & 1, k >> 2)
 			if not found.has(lattice):
-				var at := bodies._rest_point(lattice, SIDES[side]) - aside
+				var at := bodies._rest_point(lattice, SIDES[side])
 				var share: float = bodies.contract.elbow_weight(lattice.y, lattice.z)
 				found[lattice] = [at, (turned["arm_%s_lo" % side] * at).lerp(turned["arm_%s_up" % side] * at, share)]
 			was.append(found[lattice][0])
@@ -186,6 +226,26 @@ func _sleeve(look: String, side: String, turned: Dictionary, bend: float) -> Dic
 			out.left += volume
 			out.folded += maxf(0.0, -volume)
 	out.left /= rest
+	return out
+
+
+## Side -> the parts of its sleeve above the fist as [corner, size] in cells of the body, none over two of them,
+## where they are before the arm moves out.
+func _sleeves_of(look: String) -> Dictionary:
+	var worn := [] if look == "" else [[look, false]]
+	var room := WornPiece.room(worn)
+	var cells := WornBody.under("", worn)
+	var out := {"l": [], "r": []}
+	for side: String in SIDES:
+		for cell: Vector3i in cells:
+			if cells[cell][1] == SIDES[side] and cell.z > bodies.contract.arm_fist_z_max:
+				out[side].append([Vector3(cell) + Vector3(room.x if side == "l" else -room.y, 0.0, 0.0), Vector3.ONE])
+		if WornSamples.take().has(look):
+			var boxes: Array = WornSamples.take()[look].boxes
+			for i in range(0, boxes.size(), 7):
+				if int(boxes[i + 6]) == SIDES[side]:
+					out[side].append([Vector3(boxes[i], boxes[i + 1], boxes[i + 2]) / WornPiece.of(look).ratio,
+						Vector3(boxes[i + 3], boxes[i + 4], boxes[i + 5]) / WornPiece.of(look).ratio])
 	return out
 
 

@@ -16,6 +16,10 @@ const LAP := 0.02
 ## Where two colours overlap by that, the darker one is this much further out at most, so that their
 ## border is a line. Less than the step between two layers.
 const DARKER := 0.06
+## Edge overlap [m] for joined outsides, where every voxel face is drawn once on its own plane:
+## closes T-junction cracks (a twentieth of a pixel at the closest, as furniture.gd does) without
+## double-drawing seams when the building turns see-through.
+const JOINED_LAP := 0.0002
 const TOPS := ["gable", "attic", "roof", "edge", "top"]
 const MATTE_ROUGHNESS := 0.95
 
@@ -351,12 +355,20 @@ static func _covered(placements: Array) -> Array[Dictionary]:
 			var low := numbers[at + 2] + off.y + FAR
 			var end := low + numbers[at + 4]
 			var first := numbers[at + 3] + off.z + FAR / 2
-			for word in range(low / WORD, (end - 1) / WORD + 1):
-				var from := maxi(low - word * WORD, 0)
-				var bits := (1 << mini(end - word * WORD, WORD)) - (1 << from)
+			var w0 := low / WORD
+			var w1 := (end - 1) / WORD
+			if w0 == w1:
+				var bits := (1 << (end - w0 * WORD)) - (1 << (low - w0 * WORD))
 				for v in range(first, first + numbers[at + 5]):
-					var key := (plane + v) * 256 + word
+					var key := (plane + v) * 256 + w0
 					filled[key] = filled.get(key, 0) | bits
+			else:
+				for word in range(w0, w1 + 1):
+					var from := maxi(low - word * WORD, 0)
+					var bits := (1 << mini(end - word * WORD, WORD)) - (1 << from)
+					for v in range(first, first + numbers[at + 5]):
+						var key := (plane + v) * 256 + word
+						filled[key] = filled.get(key, 0) | bits
 	var found: Array[Dictionary] = []
 	for placement: Array in placements:
 		var numbers := _rectangles(placement[0], placement[2])
@@ -367,16 +379,25 @@ static func _covered(placements: Array) -> Array[Dictionary]:
 			var low := numbers[at + 2] + off.y + FAR
 			var end := low + numbers[at + 4]
 			var first := numbers[at + 3] + off.z + FAR / 2
+			var w0 := low / WORD
+			var w1 := (end - 1) / WORD
 			var hidden := true
-			for word in range(low / WORD, (end - 1) / WORD + 1):
-				var from := maxi(low - word * WORD, 0)
-				var bits := (1 << mini(end - word * WORD, WORD)) - (1 << from)
+			if w0 == w1:
+				var bits := (1 << (end - w0 * WORD)) - (1 << (low - w0 * WORD))
 				for v in range(first, first + numbers[at + 5]):
-					if filled.get((plane + v) * 256 + word, 0) & bits != bits:
+					if filled.get((plane + v) * 256 + w0, 0) & bits != bits:
 						hidden = false
 						break
-				if not hidden:
-					break
+			else:
+				for word in range(w0, w1 + 1):
+					var from := maxi(low - word * WORD, 0)
+					var bits := (1 << mini(end - word * WORD, WORD)) - (1 << from)
+					for v in range(first, first + numbers[at + 5]):
+						if filled.get((plane + v) * 256 + word, 0) & bits != bits:
+							hidden = false
+							break
+					if not hidden:
+						break
 			if hidden:
 				gone[at] = true
 		found.append(gone)
@@ -428,11 +449,15 @@ class Loose:
 
 	func add(numbers: PackedInt32Array, at: int, origin: Vector3i, paint: int) -> void:
 		var off := at_(numbers[at], origin)
-		var plane := (paint * 8 + numbers[at]) * PLACES + numbers[at + 1] + off.x + HALF
-		var strip := (plane * PLACES + numbers[at + 3] + off.z + HALF) * WIDE + numbers[at + 5]
+		add_raw(numbers[at], numbers[at + 1] + off.x, numbers[at + 2] + off.y, numbers[at + 3] + off.z,
+				numbers[at + 4], numbers[at + 5], paint)
+
+	func add_raw(face: int, pl: int, u: int, v: int, wide: int, high: int, paint: int) -> void:
+		var plane := (paint * 8 + face) * PLACES + pl + HALF
+		var strip := (plane * PLACES + v + HALF) * WIDE + high
 		if not _strips.has(strip):
 			_strips[strip] = PackedInt64Array()
-		_strips[strip].push_back((numbers[at + 2] + off.y + HALF) * WIDE + numbers[at + 4])
+		_strips[strip].push_back((u + HALF) * WIDE + wide)
 
 	## Along u first, then along v.
 	func joined() -> PackedInt32Array:
@@ -562,23 +587,166 @@ static func _draw(sheet: Sheet, placements: Array, look_: Dictionary, tint: Dict
 
 
 ## Draws the placements into six sheets by the way the faces look. `covered` leaves rectangles out, by
-## placement; the others are joined where they go on from one part to the next.
+## placement; the others are deduplicated on each `(face, plane)` from the highest layer down so no
+## voxel face is drawn twice (which would jump and double-blend when see-through), then joined where
+## they go on from one part to the next.
 static func _draw_joined(sheets: Array[Sheet], placements: Array, look_: Dictionary, covered: Array[Dictionary]) -> void:
+	const WORD := 48
+	const FAR := 4096
 	var paints: Array[Array] = []
 	var known := {}
 	var tint := {}
 	var loose := Loose.new()
+	var lap := JOINED_LAP / float(_catalog.unit)
+	var by_layer: Array[Array] = []
 	for i in placements.size():
-		var placement: Array = placements[i]
-		var numbers := _rectangles(placement[0], placement[2])
-		var gone := covered[i]
-		var mixed := _mixed(placement, look_, tint, paints, known)
-		for at in range(0, numbers.size(), 7):
-			if not gone.has(at):
-				loose.add(numbers, at, placement[1], mixed[numbers[at + 6]])
+		var layer := int(_catalog.layers[placements[i][4]])
+		while by_layer.size() <= layer:
+			by_layer.append([])
+		by_layer[layer].append(i)
+	var claimed := {}
+	for layer in range(by_layer.size() - 1, -1, -1):
+		for i: int in by_layer[layer]:
+			var placement: Array = placements[i]
+			var numbers := _rectangles(placement[0], placement[2])
+			var gone := covered[i]
+			var mixed := _mixed_joined(placement, look_, tint, paints, known, lap)
+			for at in range(0, numbers.size(), 7):
+				if gone.has(at):
+					continue
+				var face := numbers[at]
+				var off := Loose.at_(face, placement[1])
+				var pl := numbers[at + 1] + off.x
+				var u0 := numbers[at + 2] + off.y
+				var v0 := numbers[at + 3] + off.z
+				var wide := numbers[at + 4]
+				var high := numbers[at + 5]
+				var paint_id := mixed[numbers[at + 6]]
+				var plane_key := (((pl + FAR) * 8 + face) * FAR * 2)
+				var low := u0 + FAR
+				var end := low + wide
+				var first := v0 + FAR / 2
+				var w0 := low / WORD
+				var w1 := (end - 1) / WORD
+				if w0 == w1:
+					var from := low - w0 * WORD
+					var to := end - w0 * WORD
+					var bits := (1 << to) - (1 << from)
+					var run_v := -1
+					for dv in high:
+						var key := (plane_key + first + dv) * 256 + w0
+						var prev: int = claimed.get(key, 0)
+						var has := prev & bits
+						if has == 0:
+							claimed[key] = prev | bits
+							if run_v < 0:
+								run_v = dv
+							continue
+						if run_v >= 0:
+							loose.add_raw(face, pl, u0, v0 + run_v, wide, dv - run_v, paint_id)
+							run_v = -1
+						if has == bits:
+							continue
+						claimed[key] = prev | bits
+						var free := bits & ~prev
+						var in_run := false
+						var run_start := 0
+						for bit in range(from, to):
+							if (free & (1 << bit)) != 0:
+								if not in_run:
+									run_start = w0 * WORD + bit - FAR
+									in_run = true
+							elif in_run:
+								loose.add_raw(face, pl, run_start, v0 + dv, w0 * WORD + bit - FAR - run_start, 1, paint_id)
+								in_run = false
+						if in_run:
+							loose.add_raw(face, pl, run_start, v0 + dv, u0 + wide - run_start, 1, paint_id)
+					if run_v >= 0:
+						loose.add_raw(face, pl, u0, v0 + run_v, wide, high - run_v, paint_id)
+					continue
+				var any_claimed := false
+				var all_claimed := true
+				for word in range(w0, w1 + 1):
+					var from := maxi(low - word * WORD, 0)
+					var bits := (1 << mini(end - word * WORD, WORD)) - (1 << from)
+					for v in range(first, first + high):
+						var has: int = claimed.get((plane_key + v) * 256 + word, 0) & bits
+						if has != 0:
+							any_claimed = true
+						if has != bits:
+							all_claimed = false
+					if any_claimed and not all_claimed:
+						break
+				if all_claimed:
+					continue
+				if not any_claimed:
+					for word in range(w0, w1 + 1):
+						var from := maxi(low - word * WORD, 0)
+						var bits := (1 << mini(end - word * WORD, WORD)) - (1 << from)
+						for v in range(first, first + high):
+							var key := (plane_key + v) * 256 + word
+							claimed[key] = claimed.get(key, 0) | bits
+					loose.add_raw(face, pl, u0, v0, wide, high, paint_id)
+					continue
+				for dv in high:
+					var v := first + dv
+					var in_run := false
+					var run_start := 0
+					for word in range(w0, w1 + 1):
+						var from := maxi(low - word * WORD, 0)
+						var to := mini(end - word * WORD, WORD)
+						var bits := (1 << to) - (1 << from)
+						var key := (plane_key + v) * 256 + word
+						var prev: int = claimed.get(key, 0)
+						var free := bits & ~prev
+						if free == 0:
+							if in_run:
+								var run_end := word * WORD + from - FAR
+								loose.add_raw(face, pl, run_start, v0 + dv, run_end - run_start, 1, paint_id)
+								in_run = false
+							continue
+						claimed[key] = prev | bits
+						if free == bits:
+							if not in_run:
+								run_start = word * WORD + from - FAR
+								in_run = true
+							continue
+						for bit in range(from, to):
+							if (free & (1 << bit)) != 0:
+								if not in_run:
+									run_start = word * WORD + bit - FAR
+									in_run = true
+							elif in_run:
+								var run_end := word * WORD + bit - FAR
+								loose.add_raw(face, pl, run_start, v0 + dv, run_end - run_start, 1, paint_id)
+								in_run = false
+					if in_run:
+						loose.add_raw(face, pl, run_start, v0 + dv, u0 + wide - run_start, 1, paint_id)
 	var joined := loose.joined()
 	for at in range(0, joined.size(), 7):
 		sheets[joined[at]].add(joined, at, Vector3i.ZERO, paints[joined[at + 6]], _catalog.unit)
+
+
+## Paints for a joined outside: every voxel face is unique on its plane, so all lie at proud = 0.0
+## with a hair of `lap` to close T-junctions.
+static func _mixed_joined(placement: Array, look_: Dictionary, tint: Dictionary, paints: Array[Array], known: Dictionary, lap: float) -> PackedInt32Array:
+	var from: String = _where[placement[0]]
+	var keys: Array = _keys[from]
+	var found := PackedInt32Array()
+	found.resize(keys.size())
+	found.fill(-1)
+	var numbers := _part(placement[0])
+	for at in range(6, numbers.size(), 7):
+		var index := numbers[at]
+		if found[index] >= 0:
+			continue
+		var colour: Array = _colour(look_, tint, keys[index], placement[3], placement[5])
+		var paint := [colour[0], colour[1], 0.0, lap]
+		if not known.has(paint):
+			known[paint] = paints.size()
+			paints.append(paint)
+		found[index] = known[paint]
+	return found
 
 
 ## For each key of a placement's file, which of `paints` it is, [Color, glow, how far out, lap]; -1 if unused.

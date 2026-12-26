@@ -12,11 +12,15 @@ use goccha_sim::explore::{Change as Edit, Kind, World};
 use std::sync::LazyLock;
 
 const REGION: u64 = 1;
-/// The enemy the cases below are worked out for, whatever the game ships.
+/// The enemy, gear and materials the hand-worked cases below are worked out for, whatever the game
+/// ships.
 static TABLES: LazyLock<Tables> = LazyLock::new(|| {
     let beetle = |field, value: u32| Edit::new(Kind::Enemy, Some("iron_beetle"), field, value);
+    let item = |id, field, value: Value| Edit::new(Kind::Item, Some(id), field, value);
+    let mat = |id, field, value: u32| Edit::new(Kind::Material, Some(id), field, value);
+    let flesh = |field, value: u32| Edit::new(Kind::Substance, Some("flesh"), field, value);
     // No shell of its own under what it wears.
-    let soft = json!([{"of": "flesh", "depth_hundredths_mm": 300}]);
+    let soft = json!([{"of": "flesh", "depth_hundredths_mm": 120}]);
     let items = vec![
         beetle("/hp_points", 28),
         beetle("/attack/power_points", 11),
@@ -26,6 +30,43 @@ static TABLES: LazyLock<Tables> = LazyLock::new(|| {
         clad("iron"),
         Edit::new(Kind::Enemy, Some("iron_beetle"), "/layers", soft),
         Edit::new(Kind::Enemy, Some("iron_beetle"), "/remains", Value::Null),
+        flesh("/properties_percent/hardness", 12),
+        flesh("/properties_percent/brittle", 0),
+        flesh("/properties_percent/absorbent", 35),
+        item("sword", "/base_weight_grams", json!(1200)),
+        item("sword", "/kind/weapon/swing_radius_units", json!(208)),
+        item("sword", "/kind/weapon/strikes_at_units", json!(294)),
+        item(
+            "sword",
+            "/kind/weapon/form",
+            json!({"width_mm": 160, "thickness_mm": 2}),
+        ),
+        item("scale_armor", "/base_weight_grams", json!(10000)),
+        item(
+            "scale_armor",
+            "/size",
+            json!({"width_units": 448, "height_units": 256, "thickness_units": 288}),
+        ),
+        mat("iron", "/multipliers_permille/weight", 1000),
+        mat("iron", "/multipliers_permille/attack", 1000),
+        mat("iron", "/properties_percent/hardness", 60),
+        mat("iron", "/properties_percent/brittle", 5),
+        mat("iron", "/properties_percent/absorbent", 0),
+        mat("paper", "/multipliers_permille/weight", 150),
+        mat("paper", "/multipliers_permille/attack", 550),
+        mat("paper", "/properties_percent/hardness", 2),
+        mat("paper", "/properties_percent/brittle", 20),
+        mat("paper", "/properties_percent/absorbent", 95),
+        mat("mithril", "/multipliers_permille/weight", 600),
+        mat("mithril", "/multipliers_permille/attack", 1300),
+        mat("mithril", "/properties_percent/hardness", 80),
+        mat("mithril", "/properties_percent/brittle", 0),
+        mat("mithril", "/properties_percent/absorbent", 0),
+        mat("cursed_iron", "/multipliers_permille/weight", 1250),
+        mat("cursed_iron", "/multipliers_permille/attack", 1450),
+        mat("cursed_iron", "/properties_percent/hardness", 85),
+        mat("cursed_iron", "/properties_percent/brittle", 10),
+        mat("cursed_iron", "/properties_percent/absorbent", 0),
     ];
     changed(&Tables::shipped().unwrap(), items).unwrap()
 });
@@ -103,20 +144,20 @@ fn sweep(tables: &Tables, setup: &Setup) -> Result<Results, String> {
     sweep::run(tables, setup, Fight::new)
 }
 
-/// In hundredths of a point. A sword brings 1800 of the arm and 1800 g / 1.5 times how well its
-/// material strikes: 3000 of iron. To cut 2.19 mm of iron (60) with iron takes 150 x 60 x 100 x 219
-/// x 2 / 600,000 = 657, and 3 mm of flesh (12) takes 150 x 12 x 20 x 300 x 2 / 600,000 = 36. What
-/// is left, 2307, is 23 points.
+/// In hundredths of a point. A sword brings 1800 of the arm and 600 g / 0.5 times how well its
+/// material strikes: 3000 of iron. To cut 0.88 mm of iron (60) with iron takes 150 x 60 x 100 x 88
+/// x 2 / 240,000 = 660, and 1.2 mm of flesh (12) takes 150 x 12 x 20 x 120 x 2 / 240,000 = 36. What
+/// is left, 2304, is 23 points.
 #[test]
 fn blows_to_fell_match_the_rule_worked_by_hand() {
     for (material, armor, hp, blows) in [
         ("iron", "iron", 28, 2),
         ("iron", "iron", 46, 2),        // exactly 2 x 23
         ("iron", "iron", 47, 3),        // one more
-        ("paper", "mithril", 27, 3),    // 2460 - 1314 - 270 = 876, exactly 3 x 9
+        ("paper", "mithril", 27, 3),    // 2460 - 1320 - 270 = 870, exactly 3 x 9
         ("paper", "mithril", 28, 4),    // one more
         ("paper", "mithril", 44, 5),    // 45
-        ("cursed_iron", "iron", 44, 2), // 3540 - 459 - 25 = 3056
+        ("cursed_iron", "iron", 44, 2), // 3540 - 462 - 25 = 3053
         ("cursed_iron", "iron", 63, 3), // one more than 2 x 31
     ] {
         let world = ready(material, armor, self::hp(hp));
@@ -247,11 +288,20 @@ fn the_loaders_refuse_a_bad_override_with_what_they_know() {
 /// numbers nobody chose.
 #[test]
 fn a_record_or_row_given_twice_is_refused() {
-    let behind = |grams: u32| {
-        let edits = [("/kind/weapon/striking_grams", json!(grams))];
+    let weighing = |grams: u32| {
+        let edits = [("/base_weight_grams", json!(grams))];
         like(Kind::Item, "sword", &edits)
     };
-    let (mine, shipped) = (behind(3000), behind(1800));
+    let base_g = TABLES
+        .content()
+        .unwrap()
+        .items()
+        .iter()
+        .find(|i| i.id.as_str() == "sword")
+        .unwrap()
+        .base_weight_grams
+        .get();
+    let (mine, shipped) = (weighing(base_g - 200), weighing(base_g));
     let run = |items: &[&Edit], combat: &[&str]| {
         let rows = Rows {
             items: items.iter().map(|&edit| edit.clone()).collect(),
@@ -331,7 +381,7 @@ fn an_enemy_only_the_given_changes_define_gets_the_same_tables() {
         ("/id", json!("marsh_crab")),
         ("/name", json!("沼蟹")),
         ("/hp_points", json!(60)),
-        ("/layers/0/depth_hundredths_mm", json!(100)),
+        ("/layers/0/depth_hundredths_mm", json!(40)),
         ("/attack/power_points", json!(7)),
         ("/attack/windup_ticks", json!(30)),
     ];
@@ -378,9 +428,16 @@ fn an_enemy_only_the_given_changes_define_gets_the_same_tables() {
     assert_eq!(table.lines().count(), other.lines().count());
 
     // Without the record, the refusal names what there is.
+    let content = TABLES.content().unwrap();
+    let known: Vec<_> = content
+        .enemies()
+        .iter()
+        .map(|enemy| enemy.id.as_str())
+        .collect();
+    let known = known.join(", ");
     assert_eq!(
         sweep(&TABLES, &against_crab).unwrap_err(),
-        r#"no enemy "marsh_crab", there is: iron_beetle, cave_bat"#
+        format!(r#"no enemy "marsh_crab", there is: {known}"#)
     );
     // Named by the posting and not by the run, it says so.
     let rows = Rows {
@@ -390,18 +447,19 @@ fn an_enemy_only_the_given_changes_define_gets_the_same_tables() {
     let posted = TABLES.clone().with_rows(&rows).unwrap();
     assert_eq!(
         sweep(&posted, &shipped).unwrap_err(),
-        r#"client/combat.tsv: posting: no enemy "marsh_crab", there is: iron_beetle, cave_bat"#
+        format!(r#"client/combat.tsv: posting: no enemy "marsh_crab", there is: {known}"#)
     );
 }
 
 /// A candidate may keep the name of the piece it is to replace.
 #[test]
 fn a_candidate_that_shares_a_name_fights_with_its_own_numbers() {
-    // 9 kg behind the blow instead of 1.8: 7800 - 657 - 36 = 7107, one blow.
+    // 3 kg behind the blow instead of 0.6: 7800 - 660 - 36 = 7104, one blow.
     let edits = [
         ("/id", json!("sword_test")),
-        ("/base_weight_grams", json!(9000)),
-        ("/kind/weapon/striking_grams", json!(9000)),
+        ("/base_weight_grams", json!(3000)),
+        ("/kind/weapon/swing_radius_units", json!(1)),
+        ("/kind/weapon/strikes_at_units", json!(1)),
     ];
     let tables = changed(&TABLES, vec![like(Kind::Item, "sword", &edits)]).unwrap();
     let setup = Setup {
@@ -465,7 +523,7 @@ fn arguments_are_checked_before_anything_runs() {
             "rows.tsv" => Ok("# note\n\nimpact\t6\t9\n".into()),
             "spear.json" => Ok(r#"[{
                 "kind": "item", "id": "spear",
-                "field": "/kind/weapon/striking_grams", "value": 9
+                "field": "/kind/weapon/reach_units", "value": 9
             }]"#
             .into()),
             "loot.json" => {
@@ -488,7 +546,7 @@ fn arguments_are_checked_before_anything_runs() {
     assert_eq!(setup.scenes[0].name, "tables as given");
     assert_eq!(rows.combat, ["impact\t6\t9"]);
     let (_, rows) = parse(&["--items=spear.json"]).unwrap();
-    let edit = Edit::new(Kind::Item, Some("spear"), "/kind/weapon/striking_grams", 9);
+    let edit = Edit::new(Kind::Item, Some("spear"), "/kind/weapon/reach_units", 9);
     assert_eq!(rows.items, [edit]);
     // One without an id says so with null, as every definition does.
     let reason = parse(&["--items=loot.json"]).unwrap_err();

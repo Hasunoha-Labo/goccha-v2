@@ -2,7 +2,7 @@
 
 [English](README.md) · 日本語 · [World Studio](https://github.com/Hasunoha-Labo/world-studio/blob/main/README.ja.md)
 
-goccha-v2は**世界モデルを備えたボクセルシミュレーションアドベンチャー**です。現在は開発中です。シードから生成した地方を町外れから歩き、モンスターと戦い、町で売り買いし、地下に潜って探索できます。地形とそこに暮らす人々の行動が影響し合い、時間とともに変化する世界を目指しています。
+goccha-v2は**世界モデルを備えたボクセルシミュレーションアドベンチャー**です。現在は開発中です。シードから生成した地方で、家の並ぶ町から旅に出て、モンスターと戦い、店で売り買いし、地下に潜って探索できます。地形とそこに暮らす人々の行動が影響し合い、時間とともに変化する世界を目指しています。
 
 ここでいう世界モデルはゲームの世界そのものをシミュレートする仕組みです。Rustでエンティティ・コンポーネント・システム（ECS）を使って世界の状態を更新し、プレイヤーが観測できるものをGodotで描画します。画面を使わずにテストするときも、プレイヤーが町を歩くときも、同じ規則で世界が動きます。
 
@@ -21,9 +21,9 @@ python3 tools/godot.py run
 
 ## World Studioで描いた地図を歩く
 
-[World Studio](https://github.com/Hasunoha-Labo/world-studio/blob/main/README.ja.md) で道を引いたり地面を高くしたりした世界は、ゲームの中で歩けます。体験版に最初から建っている宿は部屋があるため、[先に消してから](https://github.com/Hasunoha-Labo/world-studio/blob/main/README.ja.md#作った地形をゲームで歩く)描きます。世界をファイルに保存し、ゲームの「ニューゲーム」から「描いた地図」を開いてください。ダウンロードフォルダにある地図が並ぶので、選んで旅に出ます。
+[World Studio](https://github.com/Hasunoha-Labo/world-studio/blob/main/README.ja.md) で道を引いたり地面を高くしたりした世界は、ゲームの中で歩けます。[ゲーム用に保存](https://github.com/Hasunoha-Labo/world-studio/blob/main/README.ja.md#作った地形をゲームで歩く)したファイルをダウンロードフォルダに置き、ゲームの「ニューゲーム」から「描いた地図」を開いてください。地図の名前と作者が並ぶので、選んで旅に出ます。
 
-部屋や家具のある世界はまだ開けません。開けない理由は地図を選ぶ画面に表示されます。
+World Studioの「建物」でつくった家はまだゲームに入りません。町を作り直して土地が変わったため、2026年12月25日までの体験版で保存した地図も開けません。開けない理由は地図を選ぶ画面に表示されます。
 
 ## 町の住人の行動を追う
 
@@ -46,10 +46,10 @@ cargo test --locked -p goccha-sim --lib
 python3 tools/godot.py smoke felled_on_stairs
 ```
 
-最初のコマンドにGodotは不要です。次のコマンドでは、探索画面でキャラクターが階段に倒れたときに体や装備がどう止まるかを調べます。この場面のテストに成功すると `GOCCHA_TEST_OK` と表示されます。
+最初のコマンドにGodotは不要です。次のコマンドでは、探索画面でキャラクターが階段に倒れたときに体や装備がどう止まるかを調べます。この場面のテストに成功すると `GOCCHA_TEST_OK` と表示されます。着る装備と効果音のテストの一部は、公開していない素材の制作ツールや記録を使うため、公開版では動きません。
 
 ## 公開範囲と素材
 
-2026年12月25日のコミット `ca52a4a0` をもとに、実行に使うコード、ゲームのデータ、素材、テストを収録しました。内部のビルド環境や素材の制作ツールは含みません。[音声の出典](client/assets/v1/audio/LICENSES.md)、[フォントの利用条件](client/assets/v1/fonts/LICENSES.txt)、[M PLUSのライセンス](client/assets/OFL.txt) もご覧ください。
+2026年12月26日のコミット `5518d4ec` をもとに、実行に使うコード、ゲームのデータ、素材、テストを収録しました。内部のビルド環境や素材の制作ツールは含みません。[音声の出典](client/assets/v1/audio/LICENSES.md)、[フォントの利用条件](client/assets/v1/fonts/LICENSES.txt)、[M PLUSのライセンス](client/assets/OFL.txt) もご覧ください。
 
 [住人の予定だけを試す](https://github.com/Hasunoha-Labo/research/blob/main/goccha-v2/README.ja.md) · [ハスノハLabo](https://github.com/Hasunoha-Labo)

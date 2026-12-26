@@ -50,7 +50,6 @@ pub enum SiteRole {
     Building {
         settlement: Settlement,
         role: BuildingRole,
-        frontage: (i32, i32),
     },
     PlazaWell,
     Entrance(EntranceKind),

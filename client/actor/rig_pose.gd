@@ -158,9 +158,18 @@ static func spin(from: Quaternion, to: Quaternion, dt: float) -> Vector3:
 
 static func turned(rate: Vector3, seconds: float) -> Quaternion:
 	var turn := rate * seconds
-	if turn.length_squared() <= 0.0:
+	var angle := turn.length()
+	if angle <= 0.00001:
 		return Quaternion.IDENTITY
-	return Quaternion(turn.normalized(), turn.length())
+	return Quaternion(turn / angle, angle)
+
+
+## Cache key identifying the meshes currently bound to `skeleton`.
+static func mesh_key(skeleton: Skeleton3D) -> Array:
+	var out := []
+	for node: MeshInstance3D in skeleton.find_children("*", "MeshInstance3D", false, false):
+		out.append(node.mesh.get_instance_id() if node.mesh != null else 0)
+	return out
 
 
 ## Height of the lowest weight-bearing socket in rig space (INF without any).
@@ -268,6 +277,11 @@ func remember_pre_layer(idx: int) -> void:
 			_skeleton.get_bone_pose_rotation(idx),
 			_skeleton.get_bone_pose_scale(idx),
 		]
+
+
+## Takes the pose shown for one without layers: what comes after it blends from it as it is.
+func take_as_shown() -> void:
+	_pre_layer.clear()
 
 
 ## Rotation before this frame's layers, so re-layering a frozen frame does not

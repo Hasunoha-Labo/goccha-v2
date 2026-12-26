@@ -1,10 +1,12 @@
 use super::*;
 use crate::explore::Dungeons;
-use crate::explore::items::shipped::{CONTENT, cached, gather, kitted};
+use crate::explore::items::shipped::{
+    OWN, cached, def_departure_weight, def_item_weight, edited, gather, kitted,
+};
 use crate::explore::time::TICKS_PER_HOUR;
 
 use crate::explore::{
-    BagAction, BagRefusal, BurdenTier, HungerTier, ItemAction, MOVE_FULL, Query, RegionInput,
+    BagAction, BagRefusal, BurdenTier, HungerTier, ItemAction, Kind, MOVE_FULL, Query, RegionInput,
     TICK_MICROS,
 };
 use goccha_vitals::{LawsError, Pace};
@@ -25,7 +27,7 @@ fn fighting(laws: &str) -> Option<World> {
     World::expedition(
         7,
         &region(),
-        &CONTENT,
+        &OWN,
         APPRAISAL,
         RULES,
         laws,
@@ -38,10 +40,38 @@ fn start() -> World {
     fighting(LAWS).unwrap()
 }
 
-/// The cache holds a golden sword instead of the lighter silver one: once its
-/// weight is known, the whole kit is over the threshold.
+fn overburdened_permille() -> u32 {
+    LAWS.lines()
+        .find_map(|line| {
+            line.strip_prefix("burden\toverburdened\t")?
+                .split('\t')
+                .next()?
+                .parse()
+                .ok()
+        })
+        .unwrap()
+}
+
+/// The cache holds a golden sword instead of the lighter silver one, with a heavier stone beside it:
+/// the golden sword's real weight pushes the kit over the overburdened threshold, while an iron
+/// sword's would not.
+fn heavy_content() -> Content {
+    let gold = cached(&OWN, "gold");
+    let max_g = gold.ability_effects().ordinary_load_g.get();
+    let threshold_g = (u64::from(max_g) * u64::from(overburdened_permille())).div_ceil(1000) as u32;
+    let scroll_g = def_item_weight(&gold, "scroll_identify");
+    let departure_g = def_departure_weight(&gold, None);
+    let stone_g = threshold_g + scroll_g + 150 - departure_g;
+    edited(
+        &gold,
+        Kind::Item,
+        Some("stone_chunk"),
+        [("/base_weight_grams", stone_g)],
+    )
+}
+
 fn start_heavy() -> World {
-    let items = cached(&CONTENT, "gold");
+    let items = heavy_content();
     World::expedition(
         7,
         &region(),
@@ -204,12 +234,12 @@ fn a_new_traveller_gets_the_protagonist_body_once() {
     // Restoring or re-running start never issues a second body.
     assert!(w.clone().with_vitals(LAWS).is_none());
     // Starvation must reach an HP owner.
-    let unarmed = World::prepared(7, &region(), &CONTENT, APPRAISAL).unwrap();
+    let unarmed = World::prepared(7, &region(), &OWN, APPRAISAL).unwrap();
     assert!(unarmed.vitals().is_none());
     assert!(unarmed.with_vitals(LAWS).is_none());
-    let mut late = World::prepared(7, &region(), &CONTENT, APPRAISAL)
+    let mut late = World::prepared(7, &region(), &OWN, APPRAISAL)
         .unwrap()
-        .with_encounter(RULES, &CONTENT)
+        .with_encounter(RULES, &OWN)
         .unwrap();
     tick(&mut late);
     assert!(late.with_vitals(LAWS).is_none());
@@ -497,13 +527,17 @@ fn a_ration_at_849_reaches_the_cap() {
 
 #[test]
 fn the_load_tier_reads_the_real_weight_known_or_not() {
+    let heavy = heavy_content();
+    let expected_g = def_departure_weight(&heavy, None) + def_item_weight(&heavy, "stone_chunk");
+    let max_g = heavy.ability_effects().ordinary_load_g.get();
+    let scroll_g = def_item_weight(&heavy, "scroll_identify");
     let mut w = start_heavy();
     take_all(&mut w);
     let bag = w.objects().bag;
-    // The unidentified golden sword is felt as its real 6,120 g, not the
-    // 3,600 g of an iron one, and that crosses 85 % of 29 kg.
-    assert_eq!((bag.weight_g, bag.max_weight_g), (26_520, 29_000));
-    assert_eq!(w.individuals.burden(w.control.0), (26_520, 29_000));
+    // The unidentified golden sword is felt as its real weight, not an iron one's, crossing the
+    // overburdened threshold.
+    assert_eq!((bag.weight_g, bag.max_weight_g), (expected_g, max_g));
+    assert_eq!(w.individuals.burden(w.control.0), (expected_g, max_g));
     assert_eq!(w.vitals().unwrap().burden_tier, BurdenTier::Overburdened);
 
     // Learning what it is changes neither its weight nor the body.
@@ -511,7 +545,7 @@ fn the_load_tier_reads_the_real_weight_known_or_not() {
     let unknown = carried(&w, "未鑑定の剣").observed_id;
     w.bag_action(BagAction::IdentifyScroll(unknown)).unwrap();
     let bag = w.objects().bag;
-    assert_eq!(bag.weight_g, 26_520 - 100);
+    assert_eq!(bag.weight_g, expected_g - scroll_g);
     assert_eq!(w.individuals.burden(w.control.0).0, bag.weight_g);
     assert_eq!(w.vitals().unwrap().burden_tier, BurdenTier::Overburdened);
     w.bag_action(BagAction::Equip(unknown)).unwrap();
@@ -525,10 +559,12 @@ fn the_load_tier_reads_the_real_weight_known_or_not() {
 
 #[test]
 fn the_published_burden_threshold_is_where_the_cost_begins() {
-    // The full kit is 23,640 g of 29,000 g: 815 per mille.
+    let kit_g = def_departure_weight(&OWN, None) + def_item_weight(&OWN, "stone_chunk");
+    let max_g = OWN.ability_effects().ordinary_load_g.get();
+    let at = (u64::from(kit_g) * 1000 / u64::from(max_g)) as u32;
     for (from, tier) in [
-        (815, BurdenTier::Overburdened),
-        (816, BurdenTier::Normal),
+        (at, BurdenTier::Overburdened),
+        (at + 1, BurdenTier::Normal),
         (1, BurdenTier::Overburdened),
         (9_999, BurdenTier::Normal),
     ] {
@@ -715,8 +751,13 @@ fn pushing_into_a_wall_costs_nothing_and_sliding_costs_its_slide() {
 
 #[test]
 fn stairs_pause_and_unloading_charge_no_distance() {
-    // A table where 81.5 % is already heavy: a ration unloads below it.
-    let laws = LAWS.replacen("burden\toverburdened\t850", "burden\toverburdened\t815", 1);
+    // A table where the shipped full kit is already heavy: a ration unloads below it.
+    let kit_g = def_departure_weight(&OWN, None) + def_item_weight(&OWN, "stone_chunk");
+    let max_g = OWN.ability_effects().ordinary_load_g.get();
+    let at = u64::from(kit_g) * 1000 / u64::from(max_g);
+    let from = format!("burden\toverburdened\t{}", overburdened_permille());
+    let to = format!("burden\toverburdened\t{at}");
+    let laws = LAWS.replacen(&from, &to, 1);
     let mut w = fighting(&laws).unwrap();
     take_all(&mut w);
     assert_eq!(w.vitals().unwrap().burden_tier, BurdenTier::Overburdened);
@@ -747,14 +788,7 @@ fn stairs_pause_and_unloading_charge_no_distance() {
 
     // Changing floors moves the body without walking.
     let gate = crate::explore::dungeon::nearest_rooms(&w.area);
-    w.apply(Command::MoveTo(gate)).unwrap();
-    for _ in 0..TICKS_PER_SECOND * 60 {
-        tick(&mut w);
-        if w.observe().player.destination.is_none() {
-            break;
-        }
-    }
-    assert_eq!(w.observe().player.position, gate);
+    w.set_down(gate);
     let before = body(&w);
     w.apply(Command::UseStairs).unwrap();
     assert_eq!(body(&w), before);
@@ -807,7 +841,7 @@ fn the_view_is_the_traveller_s_own_body_only() {
     );
     assert_eq!(w.individuals.metabolisers(), vec![w.control.0]);
     assert!(
-        World::seeded(7, &region(), Some(&CONTENT))
+        World::seeded(7, &region(), Some(&OWN))
             .unwrap()
             .vitals()
             .is_none()
@@ -862,6 +896,6 @@ fn a_tier_change_is_announced_once_by_time_or_by_walking() {
     assert_eq!(fed.vitals().unwrap().hunger_tier, HungerTier::Normal);
     assert!(tier_events(&tick(&mut fed)).is_empty());
     // A world without laws never speaks of hunger.
-    let mut plain = World::seeded(7, &region(), Some(&CONTENT)).unwrap();
+    let mut plain = World::seeded(7, &region(), Some(&OWN)).unwrap();
     assert!(tier_events(&plain.advance(16 * TICK_MICROS)).is_empty());
 }

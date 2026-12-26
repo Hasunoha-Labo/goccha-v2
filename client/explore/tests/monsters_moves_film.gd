@@ -206,6 +206,7 @@ func _film(kind: String, how: String) -> String:
 			seen = body.position if not seen.is_finite() else seen.lerp(body.position, 0.14)
 			middle = seen
 		_look(middle, NEAR if how == "near" else PLAY, 27.0 if how == "near" else 39.0, 0.65 if how == "near" else 0.50)
+		view.terrain.run_wind(1.0 / FPS)
 		await RenderingServer.frame_post_draw
 		film.add(root.get_texture().get_image())
 	body.free()

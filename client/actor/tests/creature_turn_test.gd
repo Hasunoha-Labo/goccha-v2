@@ -12,11 +12,12 @@ const ANGLES := 24
 const BEGINS := 40
 const ENDS := 130
 const PACE := 1.3
+## The ticks per frame tested: 128, 64, 32, 21.3, 16 and 10.7 Hz (including 21 Hz and below, #409 R4).
+const FRAMES := [0.5, 1.0, 2.0, 3.0, 4.0, 6.0]
 ## A foot no higher than this over the lowest it stands at rest is on the ground [m].
 const DOWN := 0.006
-## The furthest a foot may slide while it is down [m]. A walk that goes straight has its feet slide by
-## 0.288 as it sets off, and one that turns may do no worse.
-const SLIDES := {"idle": 0.065, "windup": 0.08, "move": 0.29}
+## The furthest a foot may slide while it stays down [m].
+const SLIDES := {"idle": 0.015, "windup": 0.015, "move": 0.015}
 const SINKS := 0.002
 
 
@@ -35,16 +36,16 @@ func _run() -> void:
 		var most := {}
 		for phase: String in SLIDES:
 			for i in ANGLES:
-				var angle := dice.randf_range(-PI, PI) if i > 0 else PI
-				var frame: float = [0.5, 1.0, 2.0][i % 3]
+				var angle := PI if i < FRAMES.size() else dice.randf_range(-PI, PI)
+				var frame: float = FRAMES[i % FRAMES.size()]
 				var seen := _turn(kind, phase, angle, frame, row.turning)
 				turned += 1
 				most[phase] = maxf(most.get(phase, 0.0), seen.slid)
 				var failure := ""
 				if seen.slid > SLIDES[phase]:
-					failure = "a foot slides %.3f m" % seen.slid
+					failure = "a foot slides %.4f m" % seen.slid
 				elif seen.sunk > SINKS:
-					failure = "a foot goes %.3f m into the ground" % seen.sunk
+					failure = "a foot goes %.4f m into the ground" % seen.sunk
 				# A blow may land in the very tick it has come round.
 				elif seen.askew and phase != "windup":
 					failure = "its feet stay askew"
@@ -63,7 +64,7 @@ func _run() -> void:
 	quit()
 
 
-## {slid, sunk, askew, steps}: the furthest a foot slides while it is down, the deepest one goes in,
+## {slid, sunk, askew, steps}: the furthest a foot slides while it stays down, the deepest one goes in,
 ## whether they are left askew, and how often a foot is lifted, over a turn by `angle`.
 func _turn(kind: String, phase: String, angle: float, frame: float, turning: Dictionary) -> Dictionary:
 	var body := Creature.new(kind, 1)
@@ -76,8 +77,10 @@ func _turn(kind: String, phase: String, angle: float, frame: float, turning: Dic
 	var spin := 0.0
 	var slid := {}
 	var last: Array[Vector3] = []
+	var lifts := PackedFloat32Array()
 	var out := {"slid": 0.0, "sunk": 0.0, "askew": true, "steps": 0}
 	var low := INF
+	var stride := maxi(roundi(frame), 1)
 	for tick in ENDS:
 		var now := phase if tick >= BEGINS else "idle"
 		if phase == "windup" and tick >= BEGINS + windup:
@@ -88,7 +91,7 @@ func _turn(kind: String, phase: String, angle: float, frame: float, turning: Dic
 		var heading := come * signf(angle)
 		if now == "move":
 			at += Vector3(sin(heading), 0.0, cos(heading)) * PACE * (0.5 + 0.5 * cos(absf(angle) - come)) * TICK
-		if frame > 1.0 and tick % 2 == 1:
+		if frame > 1.0 and tick % stride != 0:
 			continue
 		for part in maxi(roundi(1.0 / frame), 1):
 			var clock := (tick + part * frame) * TICK
@@ -99,18 +102,36 @@ func _turn(kind: String, phase: String, angle: float, frame: float, turning: Dic
 			var feet: Array[Vector3] = []
 			for foot: Vector3 in body._feet():
 				feet.append(body.global_transform * foot)
+			var lifted := PackedFloat32Array()
+			if body._gait != null:
+				for i in feet.size():
+					lifted.append(body._gait._taken[i] + (0.0 if body._gait._is_down(i) else 0.5))
 			for i in feet.size():
 				if tick < BEGINS:
 					low = minf(low, feet[i].y)
 					continue
 				out.sunk = maxf(out.sunk, low - feet[i].y)
-				if feet[i].y - low < DOWN and last[i].y - low < DOWN:
+				var stepped := body._gait != null and not lifts.is_empty() and (lifted[i] != lifts[i] or lifted[i] != floorf(lifted[i]))
+				if not stepped and feet[i].y - low < DOWN and last[i].y - low < DOWN:
 					slid[i] = slid.get(i, 0.0) + Vector2(feet[i].x - last[i].x, feet[i].z - last[i].z).length()
 					out.slid = maxf(out.slid, slid[i])
 				else:
-					out.steps += int(last[i].y - low < DOWN)
+					if body._gait != null and not lifts.is_empty():
+						out.steps += maxi(int(floorf(lifted[i]) - floorf(lifts[i])), 0)
+					else:
+						out.steps += int(last[i].y - low < DOWN)
 					slid[i] = 0.0
 			last = feet
-	out.askew = body._turning.is_askew()
+			lifts = lifted
+	if body._gait != null:
+		out.askew = false
+		if phase == "idle":
+			var into := body.global_transform.affine_inverse()
+			for i in body._homes.size():
+				var off := into * body._gait._to[i] - body._homes[i]
+				if Vector2(off.x, off.z).length() > Creature.ManyLegs.NEAR + 0.005:
+					out.askew = true
+	else:
+		out.askew = body._turning.is_askew()
 	body.free()
 	return out

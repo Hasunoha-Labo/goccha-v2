@@ -12,6 +12,20 @@ pub(super) struct Blow {
     pub(super) harm: Option<Harm>,
     /// What it does to the armor it met. None where there was none that kept anything off.
     pub(super) plate: Option<Scar>,
+    /// None where it met nobody.
+    pub(super) met: Option<Outside>,
+}
+
+/// The outermost thing that a blow met, by the id of its material or substance.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outside {
+    Body(String),
+    /// A piece of armor, by its look. The blow may break it, and then no row tells of it any more.
+    /// Its material only for the traveller's own, if they know it: nobody else's shows on it.
+    Worn {
+        look: String,
+        material: Option<String>,
+    },
 }
 
 /// A blow on its way from one to another.
@@ -29,7 +43,6 @@ impl World {
         let swing = f.swing.expect("an accepted windup commits its blow");
         let shape = self.shape(id, swing, target);
         let lands = self.visible_id(id, target).is_some()
-            && self.visible_id(target, id).is_some()
             && shape.lands(self.position(id), f.aim, self.position(target))
             && self.individuals.fighter(target).is_some_and(|t| t.alive());
         let weapon = self.individuals.equipment(id).weapon;
@@ -38,11 +51,18 @@ impl World {
                 weapon,
                 harm: None,
                 plate: None,
+                met: None,
             };
         }
         // What is worn on the body and then the body.
         let law = self.individuals.fighter(target).unwrap().law;
-        let plate = self.individuals.equipment(target).plate;
+        let own = self.individuals.equipment(target);
+        let plate = own.plate;
+        let met = if plate.is_some() {
+            self.armor(target, own.armor)
+        } else {
+            self.skin(target)
+        };
         let body = law.layers.iter().copied();
         let layers: Vec<_> = plate.into_iter().chain(body).collect();
         let harm = swing.striker.on(&layers);
@@ -50,7 +70,23 @@ impl World {
             weapon,
             plate: plate.map(|_| harm.worn[0]),
             harm: Some(harm),
+            met: Some(met),
         }
+    }
+
+    /// The outside of the body itself.
+    pub(super) fn skin(&self, id: PersistentId) -> Outside {
+        let law = self.individuals.fighter(id).unwrap().law;
+        Outside::Body(law.outside.to_string())
+    }
+
+    fn armor(&self, id: PersistentId, look: String) -> Outside {
+        let own = (id == self.control.0).then(|| self.individuals.worn(id, Slot::Body));
+        let material = own.flatten().and_then(|(item, known)| {
+            let source = item.source().filter(|_| known)?;
+            Some(source.material.clone())
+        });
+        Outside::Worn { look, material }
     }
 }
 
@@ -75,7 +111,7 @@ pub(super) struct Contact {
 }
 
 /// The ground a creature's committed blow covers, for its warning to draw:
-/// the same table and the same committed heading (the view's `facing`) that
+/// the same table and the same committed heading (the view's `aim`) that
 /// decide the blow. Distances in Pos from the creature's centre to the centre
 /// of the observer's own body, `ahead` along the heading and `across` to either side.
 /// It names no target, tells nothing of the outcome and knows nothing of the
@@ -90,6 +126,8 @@ pub struct Tell {
     pub far: i32,
     pub far_half: i32,
     pub reach: i32,
+    /// How many of the windup's final ticks rush forward in a charge; 0 when the attack stands.
+    pub rush_ticks: u64,
 }
 
 impl Shape {
@@ -113,13 +151,14 @@ impl Shape {
     }
 
     /// None for an attack that has no outline to show.
-    pub(super) fn tell(&self) -> Option<Tell> {
+    pub(super) fn tell(&self, rush_ticks: u64) -> Option<Tell> {
         self.contact.map(|c| Tell {
             near: c.near,
             near_half: c.near_half,
             far: c.far,
             far_half: c.far_half,
             reach: self.reach,
+            rush_ticks,
         })
     }
 }

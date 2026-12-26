@@ -1,8 +1,8 @@
 extends SceneTree
 ## The sounds of the place on the route a player takes: the default journey to the gate,
 ## down, up and down again, saved and resumed below, and home, through a dawn below and above.
-## Raw input and passing time only. The journey begins at midnight, so that the dawn is near;
-## journey_start_test.gd hears the game's own morning.
+## Raw input and passing time only. The journey begins at midnight, and the one that meets the dawn
+## shortly before it; journey_start_test.gd hears the game's own morning.
 
 const Driver := preload("res://explore/tests/driver.gd")
 const CaseRunner := preload("res://explore/tests/case_runner.gd")
@@ -177,20 +177,24 @@ func _walk_once(to: Vector2, heard: Dictionary, wary: bool) -> String:
 		var cell: Vector2i = port.snapshot.player.cell
 		var ground: String = port.known_land()[cell].ground
 		heard[ground] = heard.get(ground, 0) + 1
-		return "" if seen.last_step.cue == Sounds.STEP_SOUNDS[ground] else "%s on %s" % [seen.last_step.cue, ground])
+		return "" if seen.last_step.cue == Sounds.step_cue(ground) else "%s on %s" % [seen.last_step.cue, ground])
+
+
+## From the start. Straight off, as the stairs test does: creatures that wander onto the road block it.
+func _to_the_gate(heard := {}) -> String:
+	var marker: Vector3 = drive.view.port.landmark_point()
+	var failure := _walk(Vector2(drive.here().x, marker.z + 4.0), heard)
+	if failure != "":
+		return failure
+	gate = Vector2(Driver.nearest_gate(drive.view.port).position) / UNIT
+	return _walk(gate, heard)
 
 
 func _outdoors() -> String:
 	if _loops() != NIGHT:
 		return "the journey opened with %s" % [_loops()]
-	# Straight off, as the stairs test does: creatures that wander onto the road block it.
-	var marker: Vector3 = drive.view.port.landmark_point()
 	var heard := {}
-	var failure := _walk(Vector2(drive.here().x, marker.z + 4.0), heard)
-	if failure != "":
-		return failure
-	gate = Vector2(Driver.nearest_gate(drive.view.port).position) / UNIT
-	failure = _walk(gate, heard)
+	var failure := _to_the_gate(heard)
 	print("  surface footsteps by ground: %s" % heard)
 	if failure == "" and (heard.get("grass", 0) == 0 or heard.size() < 2):
 		return "the route crossed only %s" % heard
@@ -384,7 +388,10 @@ func _run_until(hour: int, minute: int) -> String:
 ## day and not the night that was left behind. The journey is saved at the gate first, for
 ## the same dawn met outdoors.
 func _dawn_below() -> String:
-	var failure := _walk(gate)
+	await drive.dispose()
+	JourneyStart.at(saves, 5, 45)
+	drive = Driver.new(self, WorldPort.begin(WorldPort.SEED).world)
+	var failure := _to_the_gate()
 	if failure == "":
 		failure = _run_until(5, 58)
 	if failure != "":

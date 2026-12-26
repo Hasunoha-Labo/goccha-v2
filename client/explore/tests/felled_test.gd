@@ -3,6 +3,7 @@ extends SceneTree
 ## by the blow that felled it, and lies the same whatever the player does meanwhile. How a fall
 ## itself is worked out is fall_test.gd's to check.
 
+const CombatGear := preload("res://actor/combat_gear.gd")
 const Driver := preload("res://explore/tests/driver.gd")
 const World := preload("res://explore/tests/scripted_world.gd")
 const Encounter := preload("res://explore/tests/combat_view_test.gd").Encounter
@@ -171,7 +172,7 @@ func _hero_falls_away_from_the_striker() -> String:
 
 ## From the blow on the weapon goes neither into the ground nor by leaps.
 func _what_is_in_the_hand_lies_on_the_ground() -> String:
-	for weapon: String in ["sword", "spear"]:
+	for weapon: String in CombatGear.weapon_keys():
 		for side in SIDES:
 			_fell(side, 0, START, weapon)
 			var before := Quaternion.IDENTITY
@@ -208,11 +209,12 @@ func _the_hero_lies_still_once_the_world_does() -> String:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = SEED
 	var kinds: Array = Bodies.ROWS.keys()
+	var hands: Array = [""] + Array(CombatGear.weapon_keys())
 	var most := 0.0
 	for i in STRUCK_DOWN:
 		var how: String = ["blow", "blow", "blow", "unseen", "hunger"][i % 5]
 		var foe: String = kinds[i % kinds.size()]
-		var weapon: String = ["", "sword", "spear"][rng.randi() % 3]
+		var weapon: String = hands[rng.randi() % hands.size()]
 		var doing: String = DOINGS[rng.randi() % DOINGS.size()]
 		var frame := rng.randf_range(1.0 / 144.0, 1.0 / 20.0)
 		_stand(Vector2.from_angle(rng.randf_range(-PI, PI)))

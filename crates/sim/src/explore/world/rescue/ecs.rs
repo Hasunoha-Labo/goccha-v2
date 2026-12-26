@@ -19,6 +19,7 @@ impl Individuals {
     /// Without this component an individual perceives nothing and no cue
     /// reaches it. Its memory comes back unchanged, but with nothing in sight.
     pub(in crate::explore) fn close_eyes(&mut self, id: PersistentId) -> Sightings {
+        self.changes.alter();
         let mut memory = self
             .storage
             .remove_one::<Sightings>(self.by_id[&id])
@@ -28,6 +29,7 @@ impl Individuals {
     }
 
     pub(in crate::explore) fn open_eyes(&mut self, id: PersistentId, memory: Sightings) {
+        self.changes.alter();
         self.storage.insert_one(self.by_id[&id], memory).unwrap();
     }
 }

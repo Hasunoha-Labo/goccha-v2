@@ -6,7 +6,7 @@ use std::path::Path;
 
 fn house(size: (u32, u32), storeys: u32, annex: Value) -> Value {
     json!({
-        "kind": "house", "exteriors": ["house"],
+        "kind": "house", "visitors_per_day": 0, "exteriors": ["house"],
         "sizes": [{ "width_cells": 5, "depth_cells": 5 }, { "width_cells": size.0, "depth_cells": size.1 }],
         "storeys": storeys, "back_room_cells": null, "annex": annex, "fire": null,
     })

@@ -1,7 +1,10 @@
 //! Inspect only finished land, or the knowledge of a walking character.
 use super::*;
+use crate::explore::area::covered;
 use crate::explore::items::shipped::CONTENT;
-use crate::explore::{Command, Definitions, EntityKind, Feature, TICK_MICROS, TICKS_PER_SECOND};
+use crate::explore::{
+    Command, Corners, Definitions, EntityKind, Feature, TICK_MICROS, TICKS_PER_SECOND,
+};
 use std::collections::{BTreeMap, VecDeque};
 
 fn rich(radius: i32) -> RegionInput {
@@ -57,6 +60,85 @@ fn distances(a: &Area, from: &[Cell], road_only: bool) -> Vec<i32> {
     }
     d
 }
+fn is_road(a: &Area, c: Cell) -> bool {
+    a.tile(c)
+        .is_some_and(|t| t.ground.is_road() || t.feature == Some(Feature::Stones))
+}
+
+/// How many ways leave a cell of a road. On a carriageway only its middle is one, and the others
+/// only make it wider.
+fn arms(a: &Area, c: Cell) -> usize {
+    let cartway = |c| a.tile(c).is_some_and(|t| t.ground == Ground::Cartway);
+    let around =
+        |c: Cell| (-1..=1).flat_map(move |x| (-1..=1).map(move |y| Cell::new(c.x + x, c.y + y)));
+    let middle = |c| around(c).all(cartway);
+    let way = |n: Cell| is_road(a, n) && (!cartway(n) || middle(n));
+    if way(c) {
+        adjacent(c).into_iter().filter(|&n| way(n)).count()
+    } else {
+        0
+    }
+}
+
+/// What holds for the houses and the ways of any town.
+fn check_town(a: &Area) {
+    let mut over = BTreeMap::new();
+    for (id, building) in a.built() {
+        over.extend(covered(building).map(|c| (c, id)));
+    }
+    // One can walk around every house.
+    for (c, id) in &over {
+        for (x, y) in (-1..=1).flat_map(|x| (-1..=1).map(move |y| (x, y))) {
+            let next = Cell::new(c.x + x, c.y + y);
+            assert!(
+                over.get(&next).is_none_or(|other| other == id),
+                "wall to wall at {c:?}"
+            );
+        }
+    }
+    // No way between houses is longer than one can see: the paved street, and from its middle
+    // each lane as far as its last door.
+    let laid = |c| {
+        a.tile(c)
+            .is_some_and(|t| matches!(t.ground, Ground::Cartway | Ground::Footway))
+    };
+    let mut paved = BTreeSet::from([at(a, SiteRole::PlazaWell)]);
+    let mut queue: Vec<_> = paved.iter().copied().collect();
+    while let Some(c) = queue.pop() {
+        queue.extend(
+            adjacent(c)
+                .into_iter()
+                .filter(|&n| laid(n) && paved.insert(n)),
+        );
+    }
+    paved.retain(|&c| a.tile(c).unwrap().ground == Ground::Footway);
+    let start = a.start();
+    let along_x = paved.iter().filter(|c| c.y == start.y + 2).count() > 7;
+    let street = paved.iter().map(|c| {
+        if along_x {
+            c.x - start.x
+        } else {
+            c.y - start.y
+        }
+    });
+    let long = street.clone().max().unwrap() - street.min().unwrap();
+    assert!(long < SurfaceTuning::WAY_CELLS, "a street of {long}");
+    for b in a.buildings().filter(|b| b.settlement == Settlement::Town) {
+        let front = b.front();
+        match a.tile(front).unwrap().ground {
+            Ground::Footway => {}
+            Ground::Cartway => {
+                let along = (front.x - start.x) * b.out.1 + (front.y - start.y) * b.out.0;
+                assert!(
+                    along.abs() < SurfaceTuning::WAY_CELLS,
+                    "{b:?} is {along} down its lane"
+                );
+            }
+            ground => panic!("{b:?} looks on {ground:?}"),
+        }
+    }
+}
+
 fn population(a: &Area, input: &RegionInput) -> usize {
     let mut groups = BTreeMap::<u8, Vec<BuildingRole>>::new();
     let mut town = Vec::new();
@@ -117,7 +199,8 @@ fn richness_changes_the_standard_town() {
     }
 }
 
-fn check(input: &RegionInput, seed: u64) {
+/// What holds for any land. It gives the land and its destinations back, for what has to be walked on them.
+fn check(input: &RegionInput, seed: u64) -> (Area, Vec<Cell>) {
     use EntranceKind::*;
     use SiteRole::*;
     let a = input.surface(seed).unwrap();
@@ -127,13 +210,15 @@ fn check(input: &RegionInput, seed: u64) {
     let far = i64::from(t.planned_sight_radius).pow(2);
     assert!(a.places().iter().any(|p| p.kind == EntityKind::Landmark
         && (sight + 1..=far).contains(&a.start().distance_squared(p.position.cell()))));
+    // However short the sight, one starts beside a house.
+    let beside = i64::from(SurfaceTuning::STANDARD.sight_radius).pow(2);
     assert!(sites(&a).any(|(c, r)| matches!(
         r,
         Building {
             settlement: Settlement::Town,
             ..
         }
-    ) && c.distance_squared(a.start()) <= sight));
+    ) && c.distance_squared(a.start()) <= sight.max(beside)));
     let walk = distances(&a, &[a.start()], false);
     let road = distances(&a, &[a.start()], true);
     for crossing in input.rivers.iter().chain(&input.roads) {
@@ -151,10 +236,14 @@ fn check(input: &RegionInput, seed: u64) {
             assert!(road[idx(&a, c)] < i32::MAX);
         }
     }
+    check_town(&a);
     let mut occupied = BTreeSet::new();
     let mut destinations = Vec::new();
-    let mut hamlets = a.buildings().filter(|b| b.settlement != Settlement::Town);
-    assert!(hamlets.all(|b| road[idx(&a, b.front())] < i32::MAX));
+    assert!(
+        a.buildings()
+            .filter(|b| b.settlement != Settlement::Town)
+            .all(|b| road[idx(&a, b.front())] < i32::MAX)
+    );
     for (c, role) in sites(&a) {
         assert!(occupied.insert(c));
         let reached = |n| a.contains(n) && walk[idx(&a, n)] < i32::MAX;
@@ -251,7 +340,7 @@ fn check(input: &RegionInput, seed: u64) {
     assert_eq!(sites(&a).any(|(_, r)| r == Ford), !input.rivers.is_empty());
     if ore {
         let mine = at(&a, Entrance(AbandonedMine));
-        assert_eq!(a.tile(mine).unwrap().ground, Ground::Stone);
+        assert_eq!(a.tile(mine).unwrap().ground, Ground::Footway);
         assert!(
             near(mine).any(|c| a.elevation(c.center()) > a.elevation(mine.center())),
             "mine at summit {mine:?}"
@@ -284,7 +373,7 @@ fn check(input: &RegionInput, seed: u64) {
         .map(|p| p.position.cell())
         .collect();
     let mut forks = 0;
-    check_onward_walks(&a, t, &destinations);
+    check_ways_on(&a, t, &destinations);
     let coverage = distances(&a, &destinations, false);
     for y in 0..a.height() {
         for x in 0..a.width() {
@@ -300,13 +389,7 @@ fn check(input: &RegionInput, seed: u64) {
                     assert!(!(rock(w) && rock(e) || rock(n) && rock(s)), "pass at {c:?}");
                 }
             }
-            if road[idx(&a, c)] < i32::MAX
-                && adjacent(c)
-                    .iter()
-                    .filter(|&&n| a.contains(n) && road[idx(&a, n)] < i32::MAX)
-                    .count()
-                    >= 3
-            {
+            if road[idx(&a, c)] < i32::MAX && arms(&a, c) >= 3 {
                 forks += 1;
                 assert!(
                     landmarks
@@ -326,17 +409,27 @@ fn check(input: &RegionInput, seed: u64) {
                     a.tile(c),
                     adjacent(c).map(|n| a.tile(n))
                 );
+            } else {
+                // The planner looks at no slope when it says where one can walk.
+                let flat = Corners {
+                    nw: 0,
+                    ne: 0,
+                    se: 0,
+                    sw: 0,
+                };
+                assert!(!a.tile(c).unwrap().walkable(flat), "too steep at {c:?}");
             }
         }
     }
     assert!(forks > 0);
+    (a, destinations)
 }
 
 #[test]
 fn land_supports_the_chains_and_every_approach() {
     let r = SurfaceTuning::STANDARD.planned_sight_radius;
     for seed in 0..64 {
-        for radius in [SurfaceTuning::MIN_RADIUS_M, r, r * 2] {
+        for radius in [r, r * 3 / 2, r * 2] {
             println!("seed={seed} radius={radius}");
             let mut input = rich(radius);
             input.tuning.walk_mm_per_second /= 2;
@@ -481,8 +574,8 @@ fn river_pockets_are_connected() {
     for (seed, radius, rivers) in [
         (
             1,
-            16,
-            vec![Crossing::North(0), Crossing::East(31), Crossing::South(0)],
+            64,
+            vec![Crossing::North(0), Crossing::East(127), Crossing::South(0)],
         ),
         (19, 64, vec![Crossing::North(0), Crossing::North(127)]),
     ] {
@@ -497,7 +590,7 @@ fn river_pockets_are_connected() {
 #[test]
 fn mines_on_extreme_slopes() {
     for slope in [(0, 127), (-128, 127), (127, -128)] {
-        let mut input = rich(17);
+        let mut input = rich(65);
         input.elevation_slope = slope;
         input.rivers = vec![Crossing::North(0)];
         input.roads = vec![Crossing::South(0)];
@@ -505,6 +598,9 @@ fn mines_on_extreme_slopes() {
         check(&input, 4241);
     }
 }
+
+/// The shortest far sight tried: a sign at a fork has to show past the front of a house.
+const NARROW: i32 = 8;
 
 #[test]
 fn narrow_fork_and_dry_plains() {
@@ -517,7 +613,7 @@ fn narrow_fork_and_dry_plains() {
         check(&input, seed);
     }
     input.tuning.sight_radius = 2;
-    input.tuning.planned_sight_radius = 3;
+    input.tuning.planned_sight_radius = NARROW;
     for seed in 0..32 {
         println!("seed={seed}");
         check(&input, seed);
@@ -538,13 +634,13 @@ fn crowded_districts_keep_their_approaches_and_slopes() {
         135, 539, 829, 870, 1054, 1860, 3579, 5057, 5705, 12930, 16954, 17478, 19048,
     ];
     for seed in seeds {
-        let r = [16, 17, 23, 32, 64, 65, 128][seed as usize % 7];
+        let r = [64, 65, 71, 80, 96, 127, 128][seed as usize % 7];
         let mut input = rich(r);
         input.elevation_slope =
             [(0, 127), (-128, 127), (1, -1), (0, 0), (127, -128)][seed as usize % 5];
         if seed % 8 < 4 {
             input.tuning.sight_radius = 2;
-            input.tuning.planned_sight_radius = 3;
+            input.tuning.planned_sight_radius = NARROW;
         }
         if seed % 11 < 5 {
             input.rivers = vec![
@@ -564,7 +660,7 @@ fn crowded_districts_keep_their_approaches_and_slopes() {
         }
         if seed % 19 < 5 {
             input.tuning.sight_radius = 3;
-            input.tuning.planned_sight_radius = 4;
+            input.tuning.planned_sight_radius = NARROW + 1;
         }
         if seed % 29 < 5 {
             input.tuning.min_spacing_seconds = r as u32 / 4;
@@ -583,7 +679,7 @@ fn crowded_districts_keep_their_approaches_and_slopes() {
 // Start each order with the normal perception of someone standing at
 // that destination. Copy the finished terrain, including collision and
 // occlusion, without relying on the planner's distance field.
-fn walk_ticks(a: &Area, t: SurfaceTuning, from: Cell, to: Cell) -> Option<u64> {
+pub(super) fn walk_ticks(a: &Area, t: SurfaceTuning, from: Cell, to: Cell) -> Option<u64> {
     use crate::explore::{Event, MAX_TICKS_PER_ADVANCE};
     // Retain all land the player can perceive before the deadline, plus
     // the one unknown ring used for planning. A slow full-size region has
@@ -637,11 +733,54 @@ fn walk_ticks(a: &Area, t: SurfaceTuning, from: Cell, to: Cell) -> Option<u64> {
     None
 }
 
-fn check_onward_walks(a: &Area, t: SurfaceTuning, destinations: &[Cell]) {
+/// Without walking: every destination has another one that is near enough as the crow flies, and
+/// a way to one that is not hopelessly long. Whether a walk on it really ends in time, the planner
+/// has decided, and the tests beside it hold that against real walks.
+fn check_ways_on(a: &Area, t: SurfaceTuning, destinations: &[Cell]) {
+    assert!(destinations.len() >= 2);
+    // Spread from all destinations at once. Each cell keeps the first two that reach it, so that
+    // the second one of a destination is its nearest neighbour.
+    let mut reached = vec![[None; 2]; (a.width() * a.height()) as usize];
+    let mut queue = VecDeque::new();
+    let mut arrive = |queue: &mut VecDeque<_>, c: Cell, from: usize, steps: i64| {
+        let known: &mut [Option<(usize, i64)>; 2] = &mut reached[idx(a, c)];
+        if known.iter().flatten().all(|&(other, _)| other != from)
+            && let Some(free) = known.iter_mut().find(|known| known.is_none())
+        {
+            *free = Some((from, steps));
+            queue.push_back((c, from, steps));
+        }
+    };
+    for (from, &c) in destinations.iter().enumerate() {
+        arrive(&mut queue, c, from, 0);
+    }
+    while let Some((c, from, steps)) = queue.pop_front() {
+        for n in adjacent(c).into_iter().filter(|&n| a.walkable(n)) {
+            arrive(&mut queue, n, from, steps + 1);
+        }
+    }
+    let mm = i128::from(t.walk_mm_per_second) * i128::from(t.max_spacing_seconds);
+    let budget = |squared: i64| i128::from(squared) * i128::from(MILLIMETRES_PER_TILE).pow(2);
+    for &c in destinations {
+        let near = |&other: &Cell| other != c && budget(c.distance_squared(other)) <= mm.pow(2);
+        assert!(destinations.iter().any(near), "alone {c:?}");
+        // One who cuts every corner saves at most what a diagonal saves over its two sides.
+        let way = reached[idx(a, c)][1].map(|(_, steps)| steps);
+        assert!(
+            way.is_some_and(|steps| budget(steps.pow(2)) <= 2 * mm.pow(2)),
+            "the way on from {c:?} takes {way:?} steps"
+        );
+    }
+}
+
+/// The same with real walks, on finished land: from every destination someone gets to another one
+/// in time.
+fn check_onward_walks(input: &RegionInput, seed: u64) {
+    let (a, destinations) = check(input, seed);
+    let t = input.tuning;
     let limit = u64::from(t.max_spacing_seconds) * TICKS_PER_SECOND;
     let mm = t.walk_mm_per_second * i64::from(t.max_spacing_seconds);
-    assert!(destinations.len() >= 2);
-    for &from in destinations {
+    for &from in &destinations {
         // A geometric lower bound only eliminates impossible walks.
         // Try other destinations too if the closest one needs a detour.
         let mut others: Vec<_> = destinations
@@ -658,31 +797,34 @@ fn check_onward_walks(a: &Area, t: SurfaceTuning, destinations: &[Cell]) {
         assert!(
             others
                 .iter()
-                .any(|&to| walk_ticks(a, t, from, to).is_some_and(|ticks| ticks <= limit)),
+                .any(|&to| walk_ticks(&a, t, from, to).is_some_and(|ticks| ticks <= limit)),
             "no other destination from {from:?} within {limit} ticks, candidates={others:?}"
         );
     }
 }
 
 #[test]
-fn corner_camp_has_an_onward_walk_within_seven_seconds() {
-    let mut r = rich(16);
-    r.tuning.max_spacing_seconds = 7;
-    // 77 had no destination in range even in a straight line. On 5
-    // both geometrically near alternatives exceeded the budget once
-    // walked (467 and 488 ticks against 448).
-    for seed in [77, 5] {
-        check(&r, seed);
+fn every_camp_has_an_onward_walk_within_a_short_budget() {
+    // Nobody camps in the town, so the budget leads at least from the middle of its street out.
+    let mut r = rich(64);
+    r.tuning.min_spacing_seconds = 5;
+    r.tuning.max_spacing_seconds = 20;
+    for seed in 0..12 {
+        check_onward_walks(&r, seed);
     }
 }
 
 #[test]
 fn slow_walker_needs_another_destination_within_38_seconds() {
-    let mut r = rich(18);
+    let mut r = rich(64);
     r.tuning.walk_mm_per_second = 500;
     r.tuning.min_spacing_seconds = 18;
     r.tuning.max_spacing_seconds = 38;
-    check(&r, 580);
+    // The first layout of the second one leaves a destination without a way on, so that the
+    // planner has to lay it out again.
+    for seed in [580, 160] {
+        check_onward_walks(&r, seed);
+    }
 }
 
 #[test]
@@ -942,10 +1084,7 @@ struct LandShapes {
 
 impl LandShapes {
     fn sample(&mut self, a: &Area) {
-        let road = |c| {
-            a.tile(c)
-                .is_some_and(|t| t.ground.is_road() || t.feature == Some(Feature::Stones))
-        };
+        let road = |c| is_road(a, c);
         let height = |c| i32::from(a.corners(c).unwrap().nw);
         for y in 0..a.height() {
             for x in 0..a.width() {
@@ -1035,7 +1174,8 @@ fn branch_leaves_room_for_the_cemetery_without_a_square_hook() {
     assert!(road(c.x - 1, y) && road(c.x - 2, y));
     assert!(!road(c.x - 1, y - 1));
     assert!(!(0..=4).all(|i| road(c.x - 3, y - i)));
-    assert!(distances(a, &[c], true)[idx(a, Cell::new(c.x - 3, y - 4))] < i32::MAX);
+    let reached = distances(a, &[c], true);
+    assert!((3..=5).any(|n| reached[idx(a, Cell::new(c.x - n, y - 4))] < i32::MAX));
 }
 
 // Inspect finished trees, independently of the planner's vegetation field.

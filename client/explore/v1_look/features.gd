@@ -31,12 +31,27 @@ static func build(entry: Dictionary, variant: int, step: float) -> ArrayMesh:
 	return b.mesh()
 
 
+## How high each of the stepping stones is [voxels], before its top leans.
+const SLABS_HIGH: Array[int] = [5, 6, 3]
+
+
 static func _stones(b: Blocks, variant: int) -> void:
 	var rake := Vector2(0.04, -0.07)
 	var slabs := _slabs(variant)
-	Upland.shard(b, slabs[0], 5, rake, Color("76716a"))
-	Upland.shard(b, slabs[1], 6, rake, Color("847e71"))
-	Upland.shard(b, slabs[2], 3, rake, Color("626570"))
+	var tones: Array[Color] = [Color("76716a"), Color("847e71"), Color("626570")]
+	for i in slabs.size():
+		Upland.shard(b, slabs[i], SLABS_HIGH[i], rake, tones[i])
+
+
+## The stepping stones as boxes of voxels, each within the top one treads on: the stones lean, so
+## their feet lie elsewhere, in the water, and their corners are cut.
+static func slab_boxes(variant: int) -> Array[AABB]:
+	var boxes: Array[AABB] = []
+	var slabs := _slabs(variant)
+	for i in slabs.size():
+		var top := Upland.tread_of(slabs[i], SLABS_HIGH[i])
+		boxes.append(AABB(Vector3(top.position.x, 0, top.position.y), Vector3(top.size.x, SLABS_HIGH[i], top.size.y)))
+	return boxes
 
 
 ## What each of the stepping stones covers of its cell [m from its corner].

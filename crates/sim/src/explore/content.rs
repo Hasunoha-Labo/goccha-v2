@@ -4,11 +4,11 @@ use goccha_definitions::content::{Content, Rules};
 use goccha_definitions::departure::Good;
 use goccha_definitions::enemy;
 use goccha_definitions::item::Slot as Part;
-use goccha_definitions::item::{BAG_CELLS, Effect as Use, Form as Shape, Kind, Points, Size};
+use goccha_definitions::item::{self, BAG_CELLS, Effect as Use, Form as Shape, Kind, Points, Size};
 use goccha_definitions::loot::Weighted;
 use goccha_definitions::{Bounded, Key, material};
 use goccha_items::{Catalog, Chances, Effect, Equipment, Form, Item, Layer, Loot, Material};
-use goccha_items::{POINT, Properties, Slot, Stacked, Striker, Stuff, Weapon, plate};
+use goccha_items::{POINT, Properties, Slot, Stacked, Striker, Stuff, Swing, Weapon, plate};
 use std::num::{NonZeroU16, NonZeroU32};
 
 // A definition is refused unless its piece goes into the bag there is.
@@ -120,13 +120,15 @@ pub fn catalog(content: &Rules) -> Catalog {
                 cells: stacked.cells,
                 broken_cells: cells(&weapon.broken_size),
                 longest: stacked.longest,
-                weapon: Some(Weapon {
-                    form: form(weapon.form),
-                    grams: weapon.striking_grams.get(),
-                    reach: i32::from(small(weapon.reach_units)),
-                    windup: weapon.windup_ticks.get(),
-                    recovery: weapon.recovery_ticks.get(),
-                }),
+                weapon: Some(Weapon::new(
+                    form(weapon.form),
+                    i32::from(small(weapon.reach_units)),
+                    Swing {
+                        grams,
+                        radius: weapon.swing_radius_units.get(),
+                        strikes_at: weapon.strikes_at_units.get(),
+                    },
+                )),
             },
             Kind::Armor(armor) => Equipment {
                 name,
@@ -269,4 +271,66 @@ pub fn supply_name(content: &Rules, key: &str) -> Option<String> {
         .iter()
         .find(|item| item.id.as_str() == key)?;
     matches!(item.kind, Kind::Supply(_)).then(|| item.name.as_str().into())
+}
+
+/// What a weapon is before anybody takes it up, for whoever draws how it is held and swung. All of
+/// it stands in the definitions, so it tells nothing of any piece in the world.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WeaponKind {
+    pub id: String,
+    /// Width, height and thickness, whole and broken, 1024 to a metre.
+    pub size: [u32; 3],
+    pub broken_size: [u32; 3],
+    pub form: Form,
+    /// How far from the hand its weight and what strikes lie, 1024 to a metre.
+    pub radius: u32,
+    pub strikes_at: u32,
+    pub both_hands: bool,
+    /// How hard it is to swing beside the least that takes both hands: first as it is defined, then
+    /// of each material, by the material's id.
+    pub load: f64,
+    pub loads: Vec<(String, f64)>,
+}
+
+/// Every weapon there is, in the order of the definitions.
+pub fn weapons(content: &Rules) -> Vec<WeaponKind> {
+    let catalog = catalog(content);
+    let items = content.items().iter();
+    let weapons = items.filter_map(|item| match item.kind {
+        Kind::Weapon(weapon) => Some((item, weapon)),
+        _ => None,
+    });
+    let kind = |(item, weapon): (&item::Item, item::Weapon)| {
+        let sides = |size: &Size| {
+            [size.width_units, size.height_units, size.thickness_units].map(|side| side.get())
+        };
+        let id = item.id.as_str();
+        let form = form(weapon.form);
+        let swing = Swing {
+            grams: item.base_weight_grams.get(),
+            radius: weapon.swing_radius_units.get(),
+            strikes_at: weapon.strikes_at_units.get(),
+        };
+        let size = sides(&item.size);
+        let of = |material: &str| {
+            let piece = catalog.equipment(id, material).expect("checked");
+            let grams = piece.weight_g();
+            Swing { grams, ..swing }.against_both_hands()
+        };
+        WeaponKind {
+            id: id.into(),
+            size,
+            broken_size: sides(&weapon.broken_size),
+            form,
+            radius: swing.radius,
+            strikes_at: swing.strikes_at,
+            both_hands: swing.takes_both_hands(form, size[1]),
+            load: swing.against_both_hands(),
+            loads: catalog
+                .materials()
+                .map(|(m, _)| (m.into(), of(m)))
+                .collect(),
+        }
+    };
+    weapons.map(kind).collect()
 }

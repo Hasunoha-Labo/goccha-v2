@@ -1,6 +1,6 @@
 {
   "$schema": "../schemas/items.schema.json",
-  "version": 5,
+  "version": 7,
   "bag_cell": {
     "side_units": 192,
     "overhang_units": 48,
@@ -10,7 +10,7 @@
     {
       "id": "sword",
       "name": "剣",
-      "base_weight_grams": 3600,
+      "base_weight_grams": 1200,
       "size": {
         "width_units": 192,
         "height_units": 496,
@@ -28,17 +28,16 @@
             "width_mm": 160,
             "thickness_mm": 2
           },
-          "striking_grams": 1800,
           "reach_units": 1536,
-          "windup_ticks": 10,
-          "recovery_ticks": 16
+          "swing_radius_units": 208,
+          "strikes_at_units": 294
         }
       }
     },
     {
       "id": "spear",
       "name": "槍",
-      "base_weight_grams": 4200,
+      "base_weight_grams": 1400,
       "size": {
         "width_units": 128,
         "height_units": 928,
@@ -48,7 +47,7 @@
         "weapon": {
           "broken_size": {
             "width_units": 64,
-            "height_units": 464,
+            "height_units": 472,
             "thickness_units": 64
           },
           "durability_points": 45,
@@ -56,17 +55,205 @@
             "width_mm": 48,
             "thickness_mm": 3
           },
-          "striking_grams": 1512,
           "reach_units": 2304,
-          "windup_ticks": 20,
-          "recovery_ticks": 24
+          "swing_radius_units": 544,
+          "strikes_at_units": 641
+        }
+      }
+    },
+    {
+      "id": "dagger",
+      "name": "短剣",
+      "base_weight_grams": 450,
+      "size": {
+        "width_units": 112,
+        "height_units": 328,
+        "thickness_units": 32
+      },
+      "kind": {
+        "weapon": {
+          "broken_size": {
+            "width_units": 112,
+            "height_units": 232,
+            "thickness_units": 32
+          },
+          "durability_points": 30,
+          "form": {
+            "width_mm": 60,
+            "thickness_mm": 2
+          },
+          "reach_units": 1440,
+          "swing_radius_units": 130,
+          "strikes_at_units": 172
+        }
+      }
+    },
+    {
+      "id": "hatchet",
+      "name": "手斧",
+      "base_weight_grams": 650,
+      "size": {
+        "width_units": 144,
+        "height_units": 392,
+        "thickness_units": 32
+      },
+      "kind": {
+        "weapon": {
+          "broken_size": {
+            "width_units": 32,
+            "height_units": 248,
+            "thickness_units": 32
+          },
+          "durability_points": 40,
+          "form": {
+            "width_mm": 60,
+            "thickness_mm": 3
+          },
+          "reach_units": 1440,
+          "swing_radius_units": 262,
+          "strikes_at_units": 256
+        }
+      }
+    },
+    {
+      "id": "mace",
+      "name": "メイス",
+      "base_weight_grams": 1100,
+      "size": {
+        "width_units": 128,
+        "height_units": 496,
+        "thickness_units": 128
+      },
+      "kind": {
+        "weapon": {
+          "broken_size": {
+            "width_units": 48,
+            "height_units": 288,
+            "thickness_units": 48
+          },
+          "durability_points": 60,
+          "form": {
+            "width_mm": 40,
+            "thickness_mm": 12
+          },
+          "reach_units": 1527,
+          "swing_radius_units": 288,
+          "strikes_at_units": 316
+        }
+      }
+    },
+    {
+      "id": "war_hammer",
+      "name": "戦鎚",
+      "base_weight_grams": 1500,
+      "size": {
+        "width_units": 232,
+        "height_units": 696,
+        "thickness_units": 80
+      },
+      "kind": {
+        "weapon": {
+          "broken_size": {
+            "width_units": 32,
+            "height_units": 376,
+            "thickness_units": 32
+          },
+          "durability_points": 60,
+          "form": {
+            "width_mm": 50,
+            "thickness_mm": 40
+          },
+          "reach_units": 1703,
+          "swing_radius_units": 380,
+          "strikes_at_units": 392
+        }
+      }
+    },
+    {
+      "id": "battle_axe",
+      "name": "戦斧",
+      "base_weight_grams": 1400,
+      "size": {
+        "width_units": 256,
+        "height_units": 792,
+        "thickness_units": 48
+      },
+      "kind": {
+        "weapon": {
+          "broken_size": {
+            "width_units": 32,
+            "height_units": 416,
+            "thickness_units": 32
+          },
+          "durability_points": 45,
+          "form": {
+            "width_mm": 100,
+            "thickness_mm": 3
+          },
+          "reach_units": 1903,
+          "swing_radius_units": 431,
+          "strikes_at_units": 424
+        }
+      }
+    },
+    {
+      "id": "great_sword",
+      "name": "大剣",
+      "base_weight_grams": 2750,
+      "size": {
+        "width_units": 256,
+        "height_units": 888,
+        "thickness_units": 48
+      },
+      "kind": {
+        "weapon": {
+          "broken_size": {
+            "width_units": 256,
+            "height_units": 472,
+            "thickness_units": 48
+          },
+          "durability_points": 45,
+          "form": {
+            "width_mm": 200,
+            "thickness_mm": 2
+          },
+          "reach_units": 2087,
+          "swing_radius_units": 355,
+          "strikes_at_units": 432
+        }
+      }
+    },
+    {
+      "id": "halberd",
+      "name": "斧槍",
+      "base_weight_grams": 2400,
+      "size": {
+        "width_units": 224,
+        "height_units": 1000,
+        "thickness_units": 32
+      },
+      "kind": {
+        "weapon": {
+          "broken_size": {
+            "width_units": 32,
+            "height_units": 504,
+            "thickness_units": 32
+          },
+          "durability_points": 45,
+          "form": {
+            "width_mm": 80,
+            "thickness_mm": 3
+          },
+          "reach_units": 2337,
+          "swing_radius_units": 544,
+          "strikes_at_units": 536
         }
       }
     },
     {
       "id": "scale_armor",
       "name": "鱗鎧",
-      "base_weight_grams": 6200,
+      "base_weight_grams": 10000,
       "size": {
         "width_units": 448,
         "height_units": 256,
@@ -87,7 +274,7 @@
     {
       "id": "vest",
       "name": "胸当て",
-      "base_weight_grams": 2400,
+      "base_weight_grams": 3900,
       "size": {
         "width_units": 448,
         "height_units": 288,
@@ -199,9 +386,30 @@
       }
     },
     {
+      "id": "raw_meat",
+      "name": "生肉",
+      "base_weight_grams": 1000,
+      "size": {
+        "width_units": 154,
+        "height_units": 115,
+        "thickness_units": 77
+      },
+      "kind": {
+        "supply": {
+          "effect": {
+            "eat": {
+              "satiety_points": 320,
+              "hp_points": 0,
+              "sp_points": 0
+            }
+          }
+        }
+      }
+    },
+    {
       "id": "chitin_scrap",
       "name": "キチンの素材片",
-      "base_weight_grams": 180,
+      "base_weight_grams": 250,
       "size": {
         "width_units": 154,
         "height_units": 127,
@@ -214,7 +422,7 @@
     {
       "id": "leather_scrap",
       "name": "革の素材片",
-      "base_weight_grams": 300,
+      "base_weight_grams": 160,
       "size": {
         "width_units": 154,
         "height_units": 127,
@@ -240,7 +448,7 @@
     {
       "id": "silver_ring",
       "name": "銀の指輪",
-      "base_weight_grams": 200,
+      "base_weight_grams": 6,
       "size": {
         "width_units": 32,
         "height_units": 32,

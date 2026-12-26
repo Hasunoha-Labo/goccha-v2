@@ -97,6 +97,22 @@ impl Plan {
         Ok(plans)
     }
 
+    /// The rows [`Self::read`] reads this from, no longer than they have to be.
+    pub fn rows(&self) -> Vec<String> {
+        let (wide, deep) = self.cells().fold((0, 0), |(wide, deep), cell| {
+            (wide.max(cell.x + 1), deep.max(cell.y + 1))
+        });
+        let letter = |x, y| match self.mark(Cell::new(x, y)) {
+            Mark::Outside => '_',
+            Mark::Floor => '.',
+            Mark::Barrier(Barrier::Wall) => '#',
+            Mark::Barrier(Barrier::Window) => 'w',
+            Mark::Barrier(Barrier::Door) => 'd',
+        };
+        let row = |y| (0..wide).map(|x| letter(x, y)).collect();
+        (0..deep).map(row).collect()
+    }
+
     /// Whether the building covers this cell, with floor or wall.
     pub fn covers(&self, cell: Cell) -> bool {
         self.mark(cell) != Mark::Outside

@@ -12,7 +12,9 @@ fn pace(w: &World, id: PersistentId) -> i64 {
     (i128::from(v.x).pow(2) + i128::from(v.y).pow(2)).isqrt() as i64
 }
 
-/// Any creature, and the traveller, at the same part of its own pace, and heard as much less far.
+/// Any creature, and the traveller, at the same part of its own pace. A foot is heard as much less
+/// far, and what is worn less far as well but by less than that. The reach they are told of is that
+/// of the steps they hear themselves take.
 #[test]
 fn whoever_goes_low_goes_slower_by_the_same_part() {
     let (ground, mut draw) = (ground(false), Draw(1221));
@@ -38,13 +40,39 @@ fn whoever_goes_low_goes_slower_by_the_same_part() {
         );
         went += u32::from(quickest[0] > 0);
     }
-    let mut w = dressed("scale_armor", "iron", true);
-    let upright = w.own_step_permille();
-    w.apply(Command::Crouch(true)).unwrap();
+    let steps = |mut w: World| {
+        let upright = w.own_step_permille();
+        w.apply(Command::Crouch(true)).unwrap();
+        for _ in 0..30 {
+            tick(&mut w);
+        }
+        let told = w.own_reach().unwrap().millimetres;
+        (upright, w.own_step_permille(), told)
+    };
+    let part = |upright: u32| upright * CROUCHED_PERMILLE as u32 / 1000;
+    let mut bare = super::drops::clad_arena(|_| super::drops::GRASS);
+    let way = MoveIntent::new(0, 1000);
+    bare.apply(Command::SetMove(way)).unwrap();
     for _ in 0..30 {
-        tick(&mut w);
+        tick(&mut bare);
     }
-    assert!((upright * CROUCHED_PERMILLE as u32 / 1000).abs_diff(w.own_step_permille()) <= 1);
+    let (upright, low, foot) = steps(bare);
+    assert!(part(upright).abs_diff(low) <= 1, "{upright} {low}");
+    for material in crate::explore::items::shipped::CONTENT.materials() {
+        for known in [true, false] {
+            let id = material.id.as_str();
+            let (upright, low, told) = steps(dressed("scale_armor", id, known));
+            assert!(
+                part(upright) <= low + 1 && low < upright,
+                "{id}: {upright} {low}"
+            );
+            // Both by the same, but for a pace that is a hair short of a full one.
+            let (heard, told) = (u64::from(low * foot), u64::from(told) * 200);
+            assert!(heard.abs_diff(told) * 100 <= told, "{id}: {heard} {told}");
+        }
+    }
+    let (upright, low, _) = steps(dressed("scale_armor", "iron", true));
+    assert!(low > 2 * part(upright), "{upright} {low}");
 }
 
 /// Told only while they crouch, and the same whether they go or stand. It covers seen land alone,

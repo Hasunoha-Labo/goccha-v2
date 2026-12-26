@@ -9,7 +9,7 @@
 //! - a map is the land of a new journey: [`UnderWay::on_map`] is the only way in;
 //! - a map drawn on other land is refused with its reason: the first lines of [`Land::draw`];
 //! - a map that shuts the shopkeeper out or in is played, and told of: [`shopkeeper`].
-use super::area::{Area, AreaError, Cell, Pos};
+use super::area::{Area, Cell, Pos};
 use super::items;
 use super::surface::{
     BuildingRole, EntranceKind, Livelihood, RegionInput, Settlement, SiteRole, SurfaceTuning,
@@ -199,7 +199,7 @@ fn site(at: Cell, door: Cell, role: SiteRole, livings: &BTreeMap<u8, &str>) -> S
 }
 
 /// `base` with the ground of `land`: the same places, each what it was.
-fn rebuilt(base: &Area, land: Land) -> Result<Area, AreaError> {
+fn rebuilt(base: &Area, land: Land) -> Option<Area> {
     let places = base.places().to_vec();
     let roles = places.iter().filter_map(|p| Some((p.id, base.role(p.id)?)));
     let roles = roles.collect();
@@ -210,10 +210,13 @@ fn rebuilt(base: &Area, land: Land) -> Result<Area, AreaError> {
         land.heights,
         places,
         land.start,
-    )?
+    )
+    .ok()?
     .with_roles(roles);
     area.facing = land.facing;
-    Ok(area)
+    let buildings = base.built().map(|(id, building)| (id, building.clone()));
+    area.raise(buildings).ok()?;
+    Some(area)
 }
 
 impl UnderWay {
@@ -225,7 +228,7 @@ impl UnderWay {
         let base = region.surface(SEED).map_err(|_| other_land())?;
         let (land, report) = describe(&base).draw(map)?;
         // `draw` keeps the size, the places and a start one can stand on.
-        let area = rebuilt(&base, land).map_err(|_| other_land())?;
+        let area = rebuilt(&base, land).ok_or_else(other_land)?;
         let home = Homeland::Laid(area.into(), region.tuning);
         Ok((Self::begin(SEED, home, given)?, report))
     }

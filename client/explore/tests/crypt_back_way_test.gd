@@ -9,12 +9,12 @@ const WorldPointer := preload("res://explore/world_pointer.gd")
 const WorldMenu := preload("res://explore/world_menu.gd")
 const JourneySlots := preload("res://explore/journey_slots.gd")
 const Field := preload("res://explore/cave/cave_field.gd")
-## Where the shaft opens, some ten metres from the entrance: WorldPort.SEED's region.
-const SHAFT := Vector2(767.5, 723.5)
-## Where the tower by the entrance hides it. It is seen from anywhere else about.
-const BEHIND_THE_TOWER := Vector2(770.5, 737.5)
+## Where the shaft opens, some fifteen metres from the entrance: WorldPort.SEED's region.
+const SHAFT := Vector2(782.5, 675.5)
+## Where the memorial by the entrance hides it. It is seen from anywhere else about.
+const BEHIND_THE_TOWER := Vector2(768.5, 687.5)
 ## From the way to the stairs down on the middle floor.
-const TO_THE_LADDER: Array[Vector2] = [Vector2(36.5, 14.5), Vector2(40.5, 14.5), Vector2(40.5, 13.5)]
+const TO_THE_LADDER: Array[Vector2] = [Vector2(29.5, 26.5), Vector2(29.5, 31.5), Vector2(31.5, 31.5)]
 
 
 func _cases() -> Array:

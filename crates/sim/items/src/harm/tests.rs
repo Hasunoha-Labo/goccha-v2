@@ -20,7 +20,7 @@ impl Draw {
 
     /// As thin as cloth or as thick as a wall.
     fn layer(&mut self) -> Layer {
-        let thickest = [100, 600, 5000][self.from(0, 2) as usize];
+        let thickest = [40, 240, 2000][self.from(0, 2) as usize];
         Layer {
             stuff: self.stuff(),
             depth: self.from(1, thickest),
@@ -130,7 +130,7 @@ fn what_gives_way_takes_some_of_the_blow() {
         let give = u32::from(layer.stuff.give()) * layer.depth;
         assert_eq!(
             soaked(&striker, &layer) > 0,
-            give * u32::from(striker.form.thickness.min(8)) >= 64
+            u64::from(give) * u64::from(striker.form.thickness.min(BLUNT as u16)) * 10_000 >= GIVE
         );
         gave += u32::from(some > 0);
         striker.on(&body).left > 0
@@ -206,4 +206,60 @@ fn a_mark_says_how_a_layer_gave_way() {
         harm.left > 0
     });
     assert!(seen.iter().all(|n| *n > 1000), "{seen:?}");
+}
+
+/// Plate thickness routes box surface area through `REAL_SCALE` (2x model -> 4x area) and follows
+/// iron density monotonically over generated weights and box dimensions.
+#[test]
+fn plate_uses_real_scale_and_follows_iron_density_over_generated_boxes() {
+    let mut draw = Draw(42801);
+    let nz = |v: u32| NonZeroU32::new(v).unwrap();
+    let scale = u128::from(crate::REAL_SCALE);
+    for _ in 0..2000 {
+        let grams = draw.from(500, 25_000);
+        let [w, h, d] = [
+            draw.from(100, 700),
+            draw.from(100, 700),
+            draw.from(100, 700),
+        ];
+        let sides = [nz(w), nz(h), nz(d)];
+        let got = plate(nz(grams), sides);
+        let around = 2 * (u128::from(w) + u128::from(d)) * u128::from(h) * scale * scale;
+        let expected = (u128::from(grams) * 100 * 1024 * 1024 / (around * 7870)) as u32;
+        assert_eq!(got, expected, "{grams}g {sides:?}");
+        // Doubling every side quadruples surface area and quarters plate thickness (up to truncation).
+        let doubled = plate(nz(grams), [nz(w * 2), nz(h * 2), nz(d * 2)]);
+        assert!(
+            (doubled * 4..=doubled * 4 + 3).contains(&got),
+            "{got} vs {doubled}"
+        );
+        // Monotonic in weight and inverse-monotonic in box size.
+        assert!(plate(nz(grams + draw.from(1, 5000)), sides) >= got);
+        assert!(plate(nz(grams), [nz(w + draw.from(1, 300)), nz(h), nz(d)]) <= got);
+        assert!(plate(nz(grams), [nz(w), nz(h + draw.from(1, 300)), nz(d)]) <= got);
+        assert!(plate(nz(grams), [nz(w), nz(h), nz(d + draw.from(1, 300))]) <= got);
+    }
+    // A realistic 10 kg full-torso iron plate (~0.9 x 0.5 x 0.56 m real) is ~0.88 mm, not ~3.5 mm.
+    let torso = plate(nz(10_000), [nz(448), nz(256), nz(288)]);
+    assert!((70..=120).contains(&torso), "torso plate {torso} / 100 mm");
+}
+
+/// Blow force scales linearly with weight behind the blow at `GRAMS_PER_POINT = 50` and swing
+/// duration scales monotonically with material weight multiplier over generated inputs.
+#[test]
+fn force_and_swung_follow_weight_over_generated_weapons() {
+    let mut draw = Draw(42802);
+    for _ in 0..2000 {
+        let grams = draw.from(100, 5_000);
+        let permille = draw.from(150, 2000) as u16;
+        let ticks = draw.from(5, 40);
+        let f = force(grams, permille);
+        assert_eq!(f as u64, u64::from(grams) * u64::from(permille) / 500);
+        assert!(force(grams + draw.from(1, 1000), permille) >= f);
+        assert!(force(grams, permille + draw.from(1, 500) as u16) >= f);
+        let t = swung(ticks, grams, permille);
+        assert!(t >= 1);
+        assert!(swung(ticks, grams, permille + draw.from(1, 500) as u16) >= t);
+        assert!(swung(ticks + draw.from(1, 20), grams, permille) >= t);
+    }
 }

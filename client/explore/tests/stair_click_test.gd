@@ -113,6 +113,8 @@ func _shown(at: Vector2, flight: PackedVector3Array, things: DrawnHit) -> Dictio
 		# Where two surfaces meet neither is clearly nearer.
 		if first != "" and what != first and absf(depths[what] - depths[first]) < 0.002:
 			first = ""
+	if things.unsure:
+		first = ""
 	return {"what": first, "point": {"flight": on_flight, "ground": on_ground, "thing": thing.get("point"), "": null}[first],
 		"cell": thing.get("cell"), "flight_behind": is_finite(depths.flight) and first != "flight"}
 

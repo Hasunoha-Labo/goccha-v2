@@ -6,12 +6,13 @@ const RecordingFigure := preload("res://explore/tests/recording_figure.gd")
 const Driver := preload("res://explore/tests/driver.gd")
 const CaseRunner := preload("res://explore/tests/case_runner.gd")
 const ScriptedWorld := preload("res://explore/tests/scripted_world.gd")
+const Plants := preload("res://plants/plants.gd")
 const START := Vector2(6.5, 8.5)
-## Where the thing a case looks at stands: a house, the landmark.
+## Where the thing a case looks at stands: the lighthouse.
 const PLACE := Vector2i(8, 8)
 const AWAY := Vector2(1.5, 8.5)
-## A house stands well over a metre above its ground.
-const HOUSE_HEIGHT := 1.0
+## It stands well over a metre above its ground.
+const TOWER_HEIGHT := 1.0
 
 
 func _initialize() -> void:
@@ -22,7 +23,7 @@ func _run() -> void:
 	var cases := [
 		_remembered_land_shows_what_was_seen, _refusals_are_reported_and_cleared, _a_warp_is_not_walked,
 		_land_is_requested_as_deltas, _beacon_tracks_sight, _arrivals_add_no_caption,
-		_hidden_truth_cannot_change_the_view,
+		_hidden_truth_cannot_change_the_view, _wind_follows_view_clock,
 	]
 	await CaseRunner.run(self, cases, func() -> void: pass, func(ran: int) -> String:
 		return "explore memory: %d cases" % ran)
@@ -30,39 +31,39 @@ func _run() -> void:
 
 func _world() -> RefCounted:
 	var cells := ScriptedWorld.meadow(Vector2i(24, 16))
-	cells[PLACE].feature = "house"
+	cells[PLACE].feature = "landmark"
 	return ScriptedWorld.new(cells, START)
 
 
-func _house_drawn(drive: Driver) -> bool:
+func _tower_drawn(drive: Driver) -> bool:
 	var node: MeshInstance3D = drive.view.land.get_node_or_null("Cell_%d_%d" % [PLACE.x, PLACE.y])
-	return node != null and node.get_aabb().end.y > HOUSE_HEIGHT
+	return node != null and node.get_aabb().end.y > TOWER_HEIGHT
 
 
-## The house is drawn while seen and while remembered, even after it is pulled down out of
+## The tower is drawn while seen and while remembered, even after it is pulled down out of
 ## sight; seeing the cell again draws nothing there. Only what has to be perceived is
 ## remembered this way: the ground and trees are the terrain's, which is never hidden.
 func _remembered_land_shows_what_was_seen() -> String:
 	var world := _world()
 	var drive := Driver.new(self, world)
 	var failure := ""
-	if not _house_drawn(drive):
-		failure = "the house in sight is not drawn"
+	if not _tower_drawn(drive):
+		failure = "the tower in sight is not drawn"
 	if failure == "":
 		failure = drive.walk_to(AWAY, func() -> String: return "")
 	var node: Node = drive.view.land.get_node_or_null("Cell_%d_%d" % [PLACE.x, PLACE.y])
 	if failure == "" and (node == null or node.get_meta("visible")):
-		failure = "the house is not drawn as out of sight from %s" % AWAY
+		failure = "the tower is not drawn as out of sight from %s" % AWAY
 	if failure == "":
 		world.truth[PLACE] = {"ground": "grass", "feature": "", "corners": Vector4i(1, 1, 1, 1)}
 		for i in 10:
 			drive.frame()
-		if not _house_drawn(drive):
-			failure = "the remembered house vanished when it was pulled down out of sight"
+		if not _tower_drawn(drive):
+			failure = "the remembered tower vanished when it was pulled down out of sight"
 	if failure == "":
 		failure = drive.walk_to(START, func() -> String: return "")
-	if failure == "" and _house_drawn(drive):
-		failure = "seeing the cell again still draws the house"
+	if failure == "" and _tower_drawn(drive):
+		failure = "seeing the cell again still draws the tower"
 	await drive.dispose()
 	return failure
 
@@ -307,7 +308,7 @@ func _observations(changed: bool) -> Array:
 	cells[PLACE].feature = "landmark"
 	cells[HiddenWorld.DOOR].feature = "entrance"
 	if changed:
-		cells[Vector2i(21, 12)] = {"ground": "road", "feature": "house", "corners": Vector4i(1, 1, 1, 1)}
+		cells[Vector2i(21, 12)] = {"ground": "road", "feature": "entrance", "corners": Vector4i(1, 1, 1, 1)}
 	var world := HiddenWorld.new(cells, START)
 	if changed:
 		world.hidden_entity = Vector2i(21, 12)
@@ -367,3 +368,71 @@ func _sample(view: Node3D) -> Dictionary:
 			"notice": status.is_visible_in_tree() and not status.text.is_empty(),
 			"camera": [view.camera.global_transform, view.camera.fov, view.camera.near, view.camera.far],
 			"commands": view.port.issued.duplicate(true)}
+
+
+## Plant wind follows the view's own clock: each view starts at 0, advances with unpaused world time
+## independently of frame rate and phase, holds still while paused or on non-positive delta, and wraps.
+func _wind_follows_view_clock() -> String:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4451
+	var first := Driver.new(self, _world(), RecordingFigure.new())
+	if Plants.wind_time != 0.0:
+		await first.dispose()
+		return "fresh view started wind at %s" % Plants.wind_time
+	for i in 8:
+		first.frame(rng.randf_range(0.01, 0.2))
+	var advanced := Plants.wind_time
+	await first.dispose()
+	if advanced <= 0.0:
+		return "frames did not advance wind_time"
+	for rate: int in [30, 60, 64, 144, 240]:
+		for phase: float in [0.0, 0.73]:
+			var drive := Driver.new(self, _world(), RecordingFigure.new())
+			if Plants.wind_time != 0.0:
+				await drive.dispose()
+				return "new view kept prior wind_time %.6f" % Plants.wind_time
+			var elapsed := 0.0
+			var count := 0
+			while elapsed < 0.75:
+				var dt := minf(0.75 - elapsed, (phase if count == 0 and phase > 0.0 else 1.0) / rate)
+				elapsed += dt
+				drive.frame(dt)
+				count += 1
+			if Plants.wind_time != 0.75:
+				var got := Plants.wind_time
+				await drive.dispose()
+				return "%d Hz phase %.2f ended wind_time at %.9f" % [rate, phase, got]
+			drive.tap(KEY_SPACE)
+			for i in 5:
+				drive.frame(rng.randf_range(0.05, 3.0))
+			if not drive.view.port.paused or Plants.wind_time != 0.75:
+				var got := Plants.wind_time
+				await drive.dispose()
+				return "wind moved during pause to %.9f" % got
+			drive.tap(KEY_SPACE)
+			drive.frame(0.0)
+			drive.frame(-0.5)
+			if Plants.wind_time != 0.75:
+				var got := Plants.wind_time
+				await drive.dispose()
+				return "non-positive dt moved wind_time to %.9f" % got
+			await drive.dispose()
+	var world := _world()
+	var drive := Driver.new(self, world, RecordingFigure.new())
+	var expected := 0.0
+	for i in 40:
+		var scale: Vector2i = [Vector2i(1, 4), Vector2i(1, 2), Vector2i(1, 1), Vector2i(2, 1)][rng.randi() % 4]
+		world.time_scale = scale
+		var dt := rng.randf_range(0.01, 0.4)
+		drive.frame(dt)
+		expected = fposmod(expected + dt * float(scale.x) / scale.y, Plants.WIND_ROUND)
+		if absf(Plants.wind_time - expected) > 1e-6:
+			var got := Plants.wind_time
+			await drive.dispose()
+			return "scaled wind_time %.6f diverged from %.6f" % [got, expected]
+	drive.view.terrain.run_wind(Plants.WIND_ROUND)
+	var wrapped := Plants.wind_time
+	await drive.dispose()
+	if wrapped < 0.0 or wrapped >= Plants.WIND_ROUND or absf(wrapped - expected) > 1e-5:
+		return "wind_time wrap gave %.6f instead of %.6f" % [wrapped, expected]
+	return ""

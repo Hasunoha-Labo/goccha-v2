@@ -25,8 +25,8 @@ const HumanScale := preload("res://explore/human_scale.gd")
 const MARGIN_CELLS := 0.26
 ## マスの枠線に触れないように空ける、四方の余白（マス。約 2 px）。
 const INSET := 0.04
-## 鞄（8×4）を見る目の位置。
-static var BAG_EYE := Vector3(4.0, -2.0, 2.0 / tan(deg_to_rad(CAMERA_FOV * 0.5)))
+## 鞄の真ん中を見る目の位置。
+static var BAG_EYE := Vector3(GocchaExplore.BAG_COLUMNS * 0.5, -GocchaExplore.BAG_ROWS * 0.5, GocchaExplore.BAG_ROWS * 0.5 / tan(deg_to_rad(CAMERA_FOV * 0.5)))
 const TRAY_SURFACE_Z := 0.012
 const SELECTED_Z := 0.06
 
@@ -380,8 +380,8 @@ func _sync_dimensions(cols: int, rows: int) -> void:
 	custom_minimum_size = px_size
 	size = px_size
 	if _camera != null:
-		# 行の少ない枠も鞄（4 行）と同じ距離から見る。近いほど、立ち上がった部分が大きく見えるため。
-		var cam_z := (float(maxi(_rows, 4)) * 0.5) / tan(deg_to_rad(CAMERA_FOV * 0.5))
+		# 行の少ない枠も鞄と同じ距離から見る。近いほど、立ち上がった部分が大きく見えるため。
+		var cam_z := (float(maxi(_rows, GocchaExplore.BAG_ROWS)) * 0.5) / tan(deg_to_rad(CAMERA_FOV * 0.5))
 		if view_distance > 0.0:
 			cam_z = view_distance
 		_camera.fov = rad_to_deg(2.0 * atan(float(_rows) * 0.5 / cam_z))

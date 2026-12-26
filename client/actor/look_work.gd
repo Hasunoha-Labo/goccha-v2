@@ -1,12 +1,12 @@
 extends RefCounted
-## The looks of composed characters worked out on worker threads, so that somebody seen for the
-## first time does not hold up the frame. Only the mesh is made on the main thread, by ready().
+## The looks of composed characters, and of whoever puts on what was not worn before, worked out on worker
+## threads, so that they do not hold up the frame. Only the mesh is made on the main thread, by ready() and
+## worn().
 ##
 ## Work begins when a look is asked for and never ahead of it, and those who ask for the same look
 ## share it. A worker holds plain data only, so whoever asked may be gone before it is done.
 
 const CharacterParts := preload("res://actor/character_parts.gd")
-const LookSurfaces := preload("res://actor/look_surfaces.gd")
 const Rig := preload("res://actor/rig.gd")
 const WornBody := preload("res://actor/worn_body.gd")
 
@@ -21,6 +21,12 @@ class Work:
 	var composed := {}
 	var surfaces := {}
 
+	func is_done() -> bool:
+		return WorkerThreadPool.is_task_completed(task)
+
+	func wait() -> void:
+		WorkerThreadPool.wait_for_task_completion(task)
+
 
 ## What is being worked out or waits to be taken, by the rig it is for and the look.
 static var _begun: Dictionary[String, Work] = {}
@@ -32,44 +38,67 @@ static func ready(rig: Rig, ids: Array, chosen: Dictionary, wait := false) -> bo
 	var key := CharacterParts.look_key(ids, chosen)
 	if rig.has_mesh(key):
 		return true
-	var name := "%s|%s" % [rig.identity, key]
-	if not _begun.has(name):
-		if not wait and _running() >= AT_ONCE:
-			return false
-		_begun[name] = _begin(ids.duplicate(), chosen.duplicate(), WornBody.data(), rig.skinning())
-	var work := _begun[name]
-	if not wait and not WorkerThreadPool.is_task_completed(work.task):
+	ids = ids.duplicate()
+	chosen = chosen.duplicate()
+	var doc := _shared()
+	var skinning := rig.skinning()
+	var work := _done(rig.mesh_name(key), wait, func(work: Work) -> void:
+		work.composed = CharacterParts.composed(ids, chosen)
+		work.surfaces = WornBody.surfaces(work.composed, [], doc, skinning[0], skinning[1]))
+	if work == null:
 		return false
-	_begun.erase(name)
-	WorkerThreadPool.wait_for_task_completion(work.task)
 	if not WornBody.has_look(key):
 		WornBody.add_look(key, work.composed)
-	rig.take_mesh(key, work.surfaces)
+	rig.take_mesh(key, [], work.surfaces)
+	return true
+
+
+## Whether `rig` can draw the look `key`, which is there, in `worn` (worn_piece.gd), as ready() says it of a
+## character.
+static func worn(rig: Rig, key: String, pieces: Array, wait := false) -> bool:
+	if rig.has_mesh(key, pieces):
+		return true
+	pieces = pieces.duplicate(true)
+	var look: Dictionary = WornBody.data().looks[key]
+	var doc := _shared()
+	var skinning := rig.skinning()
+	var work := _done(rig.mesh_name(key, pieces), wait, func(work: Work) -> void:
+		work.surfaces = WornBody.surfaces(look, pieces, doc, skinning[0], skinning[1]))
+	if work == null:
+		return false
+	rig.take_mesh(key, pieces, work.surfaces)
 	return true
 
 
 ## Waits for the workers to leave what nobody took, and forgets it.
 static func settle() -> void:
 	for work: Work in _begun.values():
-		WorkerThreadPool.wait_for_task_completion(work.task)
+		work.wait()
 	_begun.clear()
 
 
 static func _running() -> int:
-	return _begun.values().filter(func(work: Work) -> bool: return not WorkerThreadPool.is_task_completed(work.task)).size()
+	return _begun.values().filter(func(work: Work) -> bool: return not work.is_done()).size()
 
 
-static func _begin(ids: Array, chosen: Dictionary, doc: Dictionary, skinning: Array) -> Work:
-	var work := Work.new()
-	# A shallow copy: the main thread adds looks and never touches the rest.
-	doc = doc.duplicate()
-	doc.erase("looks")
-	work.task = WorkerThreadPool.add_task(func() -> void: _run(work, ids, chosen, doc, skinning), false, "a person's look")
+## What `job` made of the work called `name`, or null while it is being done or waits for a worker.
+static func _done(name: String, wait: bool, job: Callable) -> Work:
+	if not _begun.has(name):
+		if not wait and _running() >= AT_ONCE:
+			return null
+		var begun := Work.new()
+		begun.task = WorkerThreadPool.add_task(job.bind(begun), false, "a look")
+		_begun[name] = begun
+	var work := _begun[name]
+	if not wait and not work.is_done():
+		return null
+	_begun.erase(name)
+	work.wait()
 	return work
 
 
-static func _run(work: Work, ids: Array, chosen: Dictionary, doc: Dictionary, skinning: Array) -> void:
-	var composed := CharacterParts.composed(ids, chosen)
-	var neck: int = composed.materials.find(composed.neck)
-	work.surfaces = LookSurfaces.of(WornBody.unpacked(composed.cells), neck, doc, skinning[0], skinning[1])
-	work.composed = composed
+## worn_looks.json for a worker: the main thread adds looks and never touches the rest.
+static func _shared() -> Dictionary:
+	var doc := WornBody.data().duplicate()
+	doc.erase("looks")
+	return doc

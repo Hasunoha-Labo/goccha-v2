@@ -644,6 +644,7 @@ func _sway() -> void:
 			look(middle + Vector3.UP * 0.7, 9.0, 26.0, 45.0 if walled else 0.0)
 		_label.text = stop[0]
 		for i in STOP_FRAMES + 3:
+			Plants.set_wind_time(float(i) / 30.0)
 			figure.advance(1.0 / 30.0)
 			await RenderingServer.frame_post_draw
 			if i >= 3:
@@ -652,6 +653,7 @@ func _sway() -> void:
 					_failure = "could not write a frame"
 		stand.queue_free()
 		await process_frame
+	Plants.set_wind_time(0.0)
 	print("video frames: %d at 30 fps" % saved)
 
 

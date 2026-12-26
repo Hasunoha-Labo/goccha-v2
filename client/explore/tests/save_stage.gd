@@ -1,10 +1,12 @@
 extends SceneTree
 ## The stage the save tests play on: the game's own start in a scene of its own, saved and loaded
-## with F5 and F9. A test extends this and lists its cases. Never read or write the player's slot.
+## with F5 and F9, with the numbers of the tests (own_numbers.gd). A test extends this and lists its cases. Never read or write the player's slot.
 
+const Bodies := preload("res://actor/creature_bodies.gd")
 const Driver := preload("res://explore/tests/driver.gd")
 const Inventory := preload("res://explore/inventory/inventory.gd")
 const CaseRunner := preload("res://explore/tests/case_runner.gd")
+const OwnNumbers := preload("res://explore/tests/own_numbers.gd")
 const TICK := GocchaExplore.TICK_USEC / 1000000.0
 
 var drive: Driver
@@ -18,6 +20,11 @@ func _initialize() -> void:
 
 func _run() -> void:
 	root.size = Driver.game_window()
+	var failure := OwnNumbers.put(dir.get_current_dir().path_join("own_numbers"))
+	if failure != "":
+		push_error(failure)
+		quit(1)
+		return
 	await CaseRunner.run(self, _cases(), _leave, func(ran: int) -> String: return "saved and loaded: %d cases" % ran)
 
 
@@ -159,9 +166,10 @@ func _take(names: Array) -> String:
 
 ## The opponent as last seen: a gatepost hides it for a moment on the way to it.
 func _foe() -> Dictionary:
-	var rows: Array = drive.view.port.objects.combatants
-	if rows.size() > 1:
-		_last_foe = rows[1]
+	for row: Dictionary in drive.view.port.objects.combatants:
+		if row.observed_id != 0 and Bodies.has(row.kind):
+			_last_foe = row
+			break
 	return _last_foe
 
 
@@ -179,7 +187,7 @@ func _to_the_store() -> int:
 			if port._world.query_trade(person.observed_id).reason == "" and person.velocity == Vector2.ZERO:
 				port.stop()
 				return person.observed_id
-			if person.visible and person.position != there:
+			if person.visible and person.get("calling", "") == "shopkeeper" and person.position != there:
 				there = person.position
 				port.move_to(port.point(there, 0))
 	return 0

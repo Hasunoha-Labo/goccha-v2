@@ -61,6 +61,7 @@ impl Individuals {
     /// The same whether they can or not, for what must then be noticed.
     #[cfg(test)]
     pub(in crate::explore) fn grasp(&mut self, puller: PersistentId, cart: PersistentId) {
+        self.changes.alter();
         let entity = self.by_id[&cart];
         self.storage.insert_one(entity, Drawn(puller)).unwrap();
     }
@@ -71,6 +72,7 @@ impl Individuals {
         if let Some(cart) = self.drawn_by(puller) {
             let entity = self.by_id[&cart];
             self.storage.remove_one::<Drawn>(entity).unwrap();
+            self.changes.alter();
         }
     }
 
@@ -114,6 +116,7 @@ impl Individuals {
             let heading = MoveIntent::new(x, y);
             self.storage.insert(entity, (to, Cart { heading })).unwrap();
             self.spatial.moved(cart, plane, stands, to);
+            self.changes.alter();
         }
     }
 }

@@ -24,7 +24,7 @@ mod tests;
 pub(super) use catalog::kind_name;
 use catalog::{Style, Styles};
 pub(super) use corner::{Beings, Stand, corners};
-pub(super) use den::{Watch, den};
+pub(super) use den::{Watch, dens};
 pub(super) use entry::EntryLaws;
 use goccha_definitions::place::{Kind, Places};
 use goccha_definitions::{Fault, Refusal};
@@ -37,7 +37,7 @@ pub use place::{Masonry, Stone};
 /// and the style file's revision when its values do. Both are part of every
 /// floor's key, so each pair names one series of floors. Saved games compare
 /// the floors themselves and refuse any other series.
-const GENERATOR_VERSION: u64 = 1;
+const GENERATOR_VERSION: u64 = 2;
 
 /// The layouts of worlds that no definition was given to: `World::seeded`
 /// and hand-made areas, which only tools and tests start.
@@ -85,7 +85,8 @@ pub struct Dungeons<'a> {
     pub places: &'a Places,
 }
 
-/// The creature a floor leaves room for, as the encounter table defines it.
+/// A creature every floor leaves room for ahead of its landing, that sees as far as the one posted on the
+/// surface. Nobody has stood there since the places hold only those who live in them (#423).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Guard {
     /// Tiles of open floor straight ahead of the landing that put its post
@@ -140,8 +141,10 @@ impl FloorLaws {
             |reason: &str| Fault::new(".", reason).in_file("content/dungeons/layouts.tsv");
         let styles = Styles::parse(own.layouts).map_err(|_| layouts("cannot be read"))?;
         let fits = |g: &Guard| {
-            let mut rows = styles.rows().iter();
-            rows.all(|style| layout::ring(style, Some(g)).is_some())
+            let mut rows = styles.all_kinds();
+            rows.all(|(kind, style)| {
+                layout::ring(style, Some(g), style.blob && styles.waits(kind)).is_some()
+            })
         };
         if !guard.as_ref().is_none_or(fits) {
             return Err(layouts("a floor has no room for the enemy"));
@@ -223,6 +226,113 @@ pub struct Way {
     pub arrival: Pos,
     /// None for a ladder, and for stairs that fill the one cell they are used from.
     pub steps: Option<Steps>,
+    /// Present for a flight of steps one walks straight across to change floors without a key.
+    pub walk: Option<WalkSteps>,
+}
+
+/// Geometry of a passage one walks straight across to change floors, without pressing a key.
+/// Crossing `line` along `towards` inside the passage cell (within `half_width` of its centreline)
+/// lands on the destination cell shifted by `shift` and clamped to `[land_min, land_max]`, always
+/// clear of any opposite-direction return line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct WalkSteps {
+    /// Unit cardinal direction of walking into the passage: (0, -1) north, (0, 1) south, etc.
+    pub towards: (i32, i32),
+    /// Crossing line along `towards` from the cell's entry edge [Pos units in 0..UNITS_PER_TILE].
+    pub line: i32,
+    /// Half-width across the treads from the cell centreline [Pos units].
+    pub half_width: i32,
+    /// Offset along `towards` mapping the outgoing flight 1-to-1 onto the incoming flight [Pos units].
+    pub shift: i32,
+    /// Safe landing range along `towards` on the destination cell [Pos units].
+    pub land_min: i32,
+    pub land_max: i32,
+}
+
+impl WalkSteps {
+    /// Walking north down an outer rock cave mouth onto the inside rock steps (1-to-1 +0.125 m).
+    /// Line at cell-local z = 0.449 m (460 units, strictly past cell centre 512); lands inside at
+    /// z <= 0.324 m (332 units), 212 units clear of the return line at z = 0.531 m (544 units).
+    pub const DOWN_NORTH: Self = Self {
+        towards: (0, -1),
+        line: 564,
+        half_width: 410,
+        shift: 128,
+        land_min: 692,
+        land_max: 992,
+    };
+
+    /// Walking south up inside rock steps back out onto the outer cave mouth (1-to-1 +0.125 m).
+    /// Line at cell-local z = 0.531 m (544 units, strictly past cell centre 512); lands outside at
+    /// z >= 0.656 m (672 units), 212 units clear of the descent line at z = 0.449 m (460 units).
+    pub const UP_SOUTH: Self = Self {
+        towards: (0, 1),
+        line: 544,
+        half_width: 410,
+        shift: 128,
+        land_min: 672,
+        land_max: 992,
+    };
+
+    /// Local (along, across) offsets from `cell`'s centre [Pos units].
+    fn local(&self, cell: Cell, pos: Pos) -> (i32, i32) {
+        let half = UNITS_PER_TILE / 2;
+        let (dx, dy) = (
+            pos.x - (cell.x * UNITS_PER_TILE + half),
+            pos.y - (cell.y * UNITS_PER_TILE + half),
+        );
+        (
+            half + dx * self.towards.0 + dy * self.towards.1,
+            -dx * self.towards.1 + dy * self.towards.0,
+        )
+    }
+
+    /// Coordinate along `towards` from `cell`'s entry edge [Pos units].
+    pub fn along(&self, cell: Cell, pos: Pos) -> i32 {
+        self.local(cell, pos).0
+    }
+
+    /// Whether the straight step `before -> after` crossed `line` along `towards` within
+    /// `half_width` of `cell`'s centreline. Standing, turning or backing out never triggers.
+    pub fn crossed(&self, cell: Cell, before: Pos, after: Pos) -> bool {
+        let ((a0, p0), (a1, p1)) = (self.local(cell, before), self.local(cell, after));
+        if !(a0 < self.line && a1 >= self.line) {
+            return false;
+        }
+        let da = i64::from(a1 - a0);
+        let num = i64::from(p0) * da + i64::from(p1 - p0) * i64::from(self.line - a0);
+        num.abs() <= i64::from(self.half_width) * da
+    }
+
+    /// Collision-safe arrival point on `to_cell` matching `after` across `from_cell`.
+    pub fn landing(&self, from_cell: Cell, to_cell: Cell, to_area: &Area, after: Pos) -> Pos {
+        let (tx, ty) = self.towards;
+        let half = UNITS_PER_TILE / 2;
+        let wall_margin = half - super::BODY_RADIUS_UNITS - 1;
+        let ahead = Cell::new(to_cell.x + tx, to_cell.y + ty);
+        let side_cap = |s: i32| {
+            let clear = to_area.walkable(Cell::new(to_cell.x - s * ty, to_cell.y + s * tx))
+                && to_area.walkable(Cell::new(ahead.x - s * ty, ahead.y + s * tx));
+            if clear {
+                self.half_width
+            } else {
+                self.half_width.min(wall_margin)
+            }
+        };
+        let max_along = if to_area.walkable(ahead) {
+            self.land_max
+        } else {
+            self.land_max
+                .min(UNITS_PER_TILE - super::BODY_RADIUS_UNITS - 1)
+        };
+        let (a, p) = self.local(from_cell, after);
+        let offset = (a + self.shift).clamp(self.land_min.min(max_along), max_along) - half;
+        let perp = p.clamp(-side_cap(-1), side_cap(1));
+        Pos {
+            x: to_cell.x * UNITS_PER_TILE + half + tx * offset - ty * perp,
+            y: to_cell.y * UNITS_PER_TILE + half + ty * offset + tx * perp,
+        }
+    }
 }
 
 /// A flight as it is built, from the cell it is used from.
@@ -304,7 +414,7 @@ fn rooms_below(
     attempts: u64,
 ) -> (Area, Layout) {
     let series = (laws.styles.revision(), laws.styles.style(kind));
-    room_floor(seed, id, series, laws.guard.as_ref(), attempts)
+    room_floor(seed, id, series, laws.guard.as_ref(), attempts, false)
 }
 
 fn room_floor(
@@ -313,14 +423,20 @@ fn room_floor(
     (revision, style): (NonZeroU32, &Style),
     guard: Option<&Guard>,
     attempts: u64,
+    wall_entry: bool,
 ) -> (Area, Layout) {
     let series = GENERATOR_VERSION << 32 | u64::from(revision.get());
     let key = mix(mix(mix(seed ^ SALT) ^ series) ^ u64::from(id.0));
     (0..attempts)
         .find_map(|attempt| {
-            layout::generate(&mut layout::Draw::new(mix(key ^ attempt)), style, guard)
+            layout::generate(
+                &mut layout::Draw::new(mix(key ^ attempt)),
+                style,
+                guard,
+                wall_entry,
+            )
         })
-        .or_else(|| layout::ring(style, guard))
+        .or_else(|| layout::ring(style, guard, wall_entry))
         .expect("accepted laws leave room for the ring")
 }
 
@@ -352,6 +468,7 @@ fn excavate_one(
         to: Plane::default(),
         arrival: place.position,
         steps: None,
+        walk: None,
     };
     let storey = Storey::new(area, vec![up], Laid::Rooms(layout));
     (vec![storey], None)

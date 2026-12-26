@@ -4,15 +4,39 @@ use goccha_sim::explore::*;
 use shipped::CONTENT;
 
 /// The shipped shopkeeper stays at the store nearly all day. These watch the walk both ways, so
-/// theirs goes home after three seconds there.
-fn generated(seed: u64, tuning: SurfaceTuning) -> World {
-    let stay = Change::new(Kind::Shopkeeper, None, "/schedule/dwell_seconds", 3);
-    let content = CONTENT.with(&[stay]).unwrap();
+/// theirs goes home after three seconds there and starts again every half a minute. The traveller
+/// has walked up to the well, where the shops are.
+fn at_the_well(seed: u64, tuning: SurfaceTuning) -> World {
+    let day = [("dwell", 3), ("day", DAY)].map(|(what, seconds)| {
+        let at = format!("/schedule/{what}_seconds");
+        Change::new(Kind::Shopkeeper, None, &at, seconds)
+    });
+    let content = CONTENT.with(&day).unwrap();
     let region = RegionInput::from_seed(seed, tuning);
-    World::seeded(seed, &region, Some(&content)).unwrap()
+    let mut world = World::seeded(seed, &region, Some(&content)).unwrap();
+    let out = world.observe().player.facing;
+    let out = (out.x().signum(), out.y().signum());
+    // Straight up the street, with the back to the land.
+    loop {
+        let view = world.observe();
+        let here = view.player.cell;
+        let mut seen = view.entities.iter();
+        let well = seen.find(|e| e.detail == Some(SiteRole::PlazaWell));
+        let on = Cell::new(here.x - 8 * out.0, here.y - 8 * out.1).center();
+        walk(&mut world, well.map_or(on, |e| e.position));
+        if well.is_some() {
+            return world;
+        }
+        assert_ne!(world.observe().player.cell, here, "the way in is shut");
+    }
 }
 
+const DAY: u32 = 30;
+
+/// Before the doors seen of this kind: the one side of a door where no house stands.
 fn frontage(world: &World, role: BuildingRole) -> Vec<Pos> {
+    let open =
+        |c: &Cell| (world.land_at(*c)).is_some_and(|l| l.tile.feature != Some(Feature::House));
     world
         .observe()
         .entities
@@ -21,29 +45,74 @@ fn frontage(world: &World, role: BuildingRole) -> Vec<Pos> {
             let SiteRole::Building {
                 settlement: Settlement::Town,
                 role: actual,
-                frontage: (dx, dy),
             } = e.detail?
             else {
                 return None;
             };
-            (role == actual).then(|| Cell::new(e.cell.x + dx, e.cell.y + dy).center())
+            let sides = [(0, -1), (-1, 0), (1, 0), (0, 1)];
+            let mut sides = sides
+                .map(|(x, y)| Cell::new(e.cell.x + x, e.cell.y + y))
+                .into_iter();
+            sides
+                .find(open)
+                .filter(|_| role == actual)
+                .map(Cell::center)
         })
         .collect()
 }
 
+/// Goes to stand in the middle of the street before the shop, and tells where its keeper stands.
+fn before_the_shop(world: &mut World) -> Pos {
+    let store = frontage(world, BuildingRole::GeneralStore)[0];
+    let kept = store.cell();
+    let door = |c: Cell| {
+        let role = |e: &EntityView| matches!(e.detail, Some(SiteRole::Building { role, .. }) if role == BuildingRole::GeneralStore);
+        let entities = world.observe().entities;
+        entities.iter().any(|e| role(e) && e.cell == c)
+    };
+    let mut sides = [(0, 1), (1, 0), (-1, 0), (0, -1)].into_iter();
+    let (x, y) = (sides.find(|(x, y)| door(Cell::new(kept.x - x, kept.y - y)))).unwrap();
+    let paved = |n: &i32| {
+        let land = world.land_at(Cell::new(kept.x + n * x, kept.y + n * y));
+        land.is_some_and(|l| l.tile.ground == Ground::Cartway)
+    };
+    let n = 1 + (1..9).find(paved).unwrap();
+    let street = Cell::new(kept.x + n * x, kept.y + n * y).center();
+    walk(world, street);
+    store
+}
+
+fn walk(world: &mut World, to: Pos) {
+    world.apply(Command::MoveTo(to)).unwrap();
+    while world.observe().player.destination.is_some() {
+        world.advance(TICK_MICROS);
+    }
+    // The last step is told as a step.
+    world.advance(TICK_MICROS);
+}
+
+/// The shopkeeper, while in sight.
+fn shown(world: &World) -> Option<ResidentView> {
+    let keeper = CONTENT.shopkeeper().name.as_str();
+    world
+        .objects()
+        .residents
+        .into_iter()
+        .find(|r| r.visible && r.name == keeper)
+}
+
 #[test]
 fn stationary_witness_sees_the_commuter_at_the_generated_store() {
-    let mut world = generated(7, SurfaceTuning::STANDARD);
+    let mut world = at_the_well(7, SurfaceTuning::STANDARD);
     let start = world.observe().player;
     let store = frontage(&world, BuildingRole::GeneralStore)[0];
     let mut seen_moving = false;
-    for _ in 0..10 * TICKS_PER_SECOND {
-        assert!(world.advance(TICK_MICROS).is_empty());
+    for _ in 0..u64::from(DAY) * TICKS_PER_SECOND {
+        world.advance(TICK_MICROS);
         assert_eq!(world.observe().player, start);
-        if let Some(resident) = world.objects().residents.first().filter(|r| r.visible) {
+        if let Some(resident) = shown(&world) {
             seen_moving |= resident.velocity != Velocity::default();
-            if resident.position == store {
-                assert!(seen_moving);
+            if seen_moving && resident.position == store {
                 return;
             }
         }
@@ -70,67 +139,53 @@ fn visible(world: &World) -> ResidentView {
 }
 
 #[test]
-fn from_house_across_the_street_and_back_by_shared_movement() {
+fn from_house_to_the_store_and_back_by_shared_movement() {
     for seed in [1, 7, 42] {
         let tuning = SurfaceTuning {
             sight_radius: 18,
             ..SurfaceTuning::for_radius(64)
         };
-        let mut world = generated(seed, tuning);
+        let mut world = at_the_well(seed, tuning);
+        let store = before_the_shop(&mut world);
         let start = world.observe().player;
-        let home = visible(&world);
-        // Adjacent facades can hide the building from the starting point.
-        let mut survey = world.clone();
-        survey.apply(Command::MoveTo(home.position)).unwrap();
-        advance(&mut survey, 10 * TICKS_PER_SECOND);
-        assert!(frontage(&survey, BuildingRole::House).contains(&home.position));
-        let store = frontage(&world, BuildingRole::GeneralStore)[0];
-        let mut before = home.clone();
-        let mut arrived = None;
-        let mut returned = None;
-        let mut crossings = Vec::new();
-        let side = |p: Pos| {
-            let v = (store.x - start.position.x, store.y - start.position.y);
-            ((p.x - start.position.x) * v.0 + (p.y - start.position.y) * v.1).signum()
-        };
-        for tick in 1..=20 * TICKS_PER_SECOND {
+        let mut before = None;
+        // Where they stand for longer than a moment, and for how many ticks.
+        let mut stops: Vec<(Pos, u64)> = vec![];
+        for _ in 0..2 * u64::from(DAY) * TICKS_PER_SECOND {
             assert!(world.advance(TICK_MICROS).is_empty());
             assert_eq!(world.observe().player, start);
-            let now = visible(&world);
-            assert_eq!(now.last_seen_tick, tick);
-            assert_eq!(now.observed_id, home.observed_id);
-            let dx = i64::from(now.position.x - before.position.x);
-            let dy = i64::from(now.position.y - before.position.y);
-            let bound = (tuning.walk_mm_per_second * i64::from(UNITS_PER_TILE))
-                / (1000 * TICKS_PER_SECOND as i64)
-                + 2;
-            assert!(dx * dx + dy * dy <= bound * bound);
-            if tick < TICKS_PER_SECOND {
-                assert_eq!(now.position, home.position);
-            } else if tick == TICKS_PER_SECOND {
-                assert_ne!(now.position, home.position);
+            let Some(now) = shown(&world) else {
+                before = None;
+                continue;
+            };
+            assert_eq!(now.last_seen_tick, world.observe().tick);
+            if let Some(before) = before.replace(now.clone()) {
+                assert_eq!(now.observed_id, before.observed_id);
+                let dx = i64::from(now.position.x - before.position.x);
+                let dy = i64::from(now.position.y - before.position.y);
+                let bound = (tuning.walk_mm_per_second * i64::from(UNITS_PER_TILE))
+                    / (1000 * TICKS_PER_SECOND as i64)
+                    + 2;
+                assert!(dx * dx + dy * dy <= bound * bound);
             }
-            let half = side(now.position);
-            if half != 0 && crossings.last() != Some(&half) {
-                crossings.push(half);
+            match stops.last_mut() {
+                Some((at, ticks)) if *at == now.position => *ticks += 1,
+                _ => stops.push((now.position, 0)),
             }
-            if now.position == store {
-                let first = *arrived.get_or_insert(tick);
-                assert!(tick <= first + 3 * TICKS_PER_SECOND);
-            } else if let Some(first) = arrived {
-                assert!(tick > first + 3 * TICKS_PER_SECOND);
-                if now.position == home.position {
-                    returned.get_or_insert(tick);
-                }
-            }
-            if returned.is_some() {
-                assert_eq!(now.position, home.position);
-            }
-            before = now;
         }
-        println!("seed={seed} store={arrived:?} home={returned:?} sides={crossings:?}");
-        assert!(returned.is_some());
-        assert_eq!(crossings, [-1, 1, -1]);
+        // The first and the last may have been cut short.
+        let whole = &stops[1..stops.len() - 1];
+        let kept = |&&(_, ticks): &&(Pos, u64)| ticks >= TICKS_PER_SECOND;
+        let stops: Vec<_> = whole.iter().filter(kept).copied().collect();
+        println!("seed={seed} store={store:?} {stops:?}");
+        assert!(stops.len() >= 3);
+        let homes = frontage(&world, BuildingRole::House);
+        for pair in stops.windows(2) {
+            let (at, ticks) = *pair.iter().find(|(at, _)| *at == store).unwrap();
+            assert!(at == store && ticks.abs_diff(3 * TICKS_PER_SECOND) <= 1);
+            let (home, _) = pair.iter().find(|(at, _)| *at != store).unwrap();
+            assert!(homes.contains(home), "{home:?} {homes:?}");
+        }
     }
 }
 
@@ -139,19 +194,32 @@ fn leaving_keeps_nothing_of_a_walker_until_the_same_tick_reunion() {
     // Sight as short as may be, so that a few steps lead out of it.
     let mut tuning = SurfaceTuning::for_radius(64);
     tuning.far_sight_radius = tuning.sight_radius + 1;
-    let mut near = generated(7, tuning);
-    advance(&mut near, 2 * TICKS_PER_SECOND);
-    visible(&near);
+    let mut near = at_the_well(7, tuning);
+    let store = before_the_shop(&mut near);
+    // The keeper has just come to the shop.
+    let at_store = |w: &World| shown(w).is_some_and(|r| r.position == store);
+    for _ in 0..u64::from(DAY) * TICKS_PER_SECOND {
+        if !at_store(&near) {
+            break;
+        }
+        near.advance(TICK_MICROS);
+    }
+    for _ in 0..u64::from(DAY) * TICKS_PER_SECOND {
+        if at_store(&near) {
+            break;
+        }
+        near.advance(TICK_MICROS);
+    }
+    assert!(shown(&near).is_some());
     let mut far = near.clone();
     let start = near.observe().player.position;
-    let store = frontage(&near, BuildingRole::GeneralStore)[0];
-    let hall = frontage(&near, BuildingRole::TownHall)[0];
-    let axis = MoveIntent::new((hall.x - store.x).into(), (hall.y - store.y).into());
-    far.apply(Command::SetMove(axis)).unwrap();
+    // Across the square away from the shop, and back while the keeper is walking home.
+    let away = MoveIntent::new((start.x - store.x).into(), (start.y - store.y).into());
+    far.apply(Command::SetMove(away)).unwrap();
     let mut hidden = 0;
     let mut different = false;
     let mut reunited_moving = false;
-    let turn_back = 5 * TICKS_PER_SECOND;
+    let turn_back = 3 * TICKS_PER_SECOND;
     for elapsed in (0..2 * turn_back).step_by(MAX_TICKS_PER_ADVANCE as usize) {
         if elapsed == turn_back {
             far.apply(Command::MoveTo(start)).unwrap();
@@ -161,8 +229,18 @@ fn leaving_keeps_nothing_of_a_walker_until_the_same_tick_reunion() {
         }
         far.advance(MAX_TICKS_PER_ADVANCE * TICK_MICROS);
         assert_eq!(near.observe().tick, far.observe().tick);
-        let current = near.objects().residents.into_iter().next();
-        match far.objects().residents.into_iter().next() {
+        let keeper = CONTENT.shopkeeper().name.as_str();
+        let current = near
+            .objects()
+            .residents
+            .into_iter()
+            .find(|r| r.name == keeper);
+        match far
+            .objects()
+            .residents
+            .into_iter()
+            .find(|r| r.name == keeper)
+        {
             None => {
                 hidden += 1;
                 different |= current.is_some();

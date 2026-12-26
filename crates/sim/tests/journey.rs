@@ -158,7 +158,21 @@ fn resume_below_return_and_revisit_after_writer_exits() {
     compare(&a, &b);
     let near_ring = a.observe().player.position;
     let bag = a.objects().bag;
-    assert_eq!((bag.items.len(), bag.weight_g), (2, 2600));
+    let def_weight = |id: &str| {
+        CONTENT
+            .items()
+            .iter()
+            .find(|i| i.id.as_str() == id)
+            .unwrap()
+            .base_weight_grams
+            .get()
+    };
+    let expected_g = def_weight("stone_chunk") + def_weight("silver_ring");
+    let row_sum: u32 = bag.items.iter().map(|i| i.weight_g).sum();
+    assert_eq!(
+        (bag.items.len(), bag.weight_g, row_sum),
+        (2, expected_g, expected_g)
+    );
     let landing = a.return_stair().unwrap();
     let origin = Cell::new(0, 0);
     assert_eq!(

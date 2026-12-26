@@ -32,6 +32,17 @@ pub struct Manner {
     pub armoured: bool,
 }
 
+impl Manner {
+    /// What they do about a blow they see coming.
+    fn answer(self, chance: &mut Draw) -> Style {
+        if chance.within((1, 100)) <= self.dodges.into() {
+            Style::Sidestep
+        } else {
+            Style::Stand
+        }
+    }
+}
+
 /// Steps out of the way of every blow, unhurried.
 pub const PLAIN: Manner = Manner {
     dodges: 100,
@@ -410,6 +421,20 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
         u32::from(left) * 1000 < u32::from(most) * permille
     }
 
+    /// More than one hostile creature within fighting distance.
+    fn outnumbered(&self) -> bool {
+        self.foes()
+            .filter(|c| self.hostile.contains(&c.observed_id))
+            .count()
+            > 1
+    }
+
+    /// Too badly hurt below ground with nothing left to heal with. When outnumbered, leave room
+    /// for a second blow landing while a swing recovers.
+    fn should_turn_back(&self) -> bool {
+        self.first(HEALS).is_none() && (self.hurt(400) || (self.outnumbered() && self.hurt(500)))
+    }
+
     fn slots(&self) -> &'static [&'static str] {
         let both = &["hand", "body"];
         if self.manner.armoured {
@@ -459,6 +484,12 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
     /// It gives up once the body stands still under an order, or has gone a long way without
     /// getting nearer or seeing anything new, however long either took.
     fn walk(&mut self, to: Pos, near: i32) -> Step<bool> {
+        self.walk_on(to, near, false)
+    }
+
+    /// Like [`Self::walk`], but stops at once when `turn_back` is set and the traveller is too
+    /// badly hurt to go on looking round below.
+    fn walk_on(&mut self, to: Pos, near: i32, turn_back: bool) -> Step<bool> {
         const DETOUR: i64 = 400 * UNITS_PER_TILE as i64;
         let (mut best, mut known) = (i64::MAX, 0);
         let (mut gone, mut still, mut asked) = (0, 0, 0);
@@ -466,6 +497,10 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
             self.tend()?;
             if self.fight()? {
                 asked = 0;
+            }
+            if turn_back && self.should_turn_back() {
+                self.order(Command::Stop)?;
+                return Ok(false);
             }
             let here = self.here();
             let left = apart(here, to);
@@ -540,6 +575,7 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
         let (mut facing, mut idle) = (None, 0);
         // What they do about the blow that is coming, until it has come.
         let mut minded = None;
+        let mut dodge = None;
         let mut score = None;
         loop {
             let here = self.here();
@@ -551,7 +587,7 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
                 break;
             };
             self.tend()?;
-            if self.hurt(350) || idle > 20 * TICKS_PER_SECOND {
+            if self.hurt(350) || self.should_turn_back() || idle > 20 * TICKS_PER_SECOND {
                 break;
             }
             if !fought {
@@ -561,18 +597,30 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
             if facing != Some(foe) {
                 (facing, eyes) = (Some(foe), Eyes::new(self.manner.reaction));
                 minded = None;
+                dodge = None;
             }
             let (sight, handle) = self.journey.look_at(foe, &mut eyes);
             let style = match (sight.warning(), minded) {
-                (None, _) => None,
-                (Some(_), Some(style)) => Some(style),
-                (Some(_), None) => {
-                    let steps = self.chance.within((1, 100)) <= self.manner.dodges.into();
-                    Some(if steps { Style::Sidestep } else { Style::Stand })
+                (None, _) => {
+                    dodge = None;
+                    None
                 }
+                (Some(_), Some(style)) => Some(style),
+                (Some(_), None) => Some(self.manner.answer(&mut self.chance)),
             };
             minded = style;
-            let act = style.unwrap_or(Style::Stand).act(&sight);
+            let mut act = style.unwrap_or(Style::Stand).act(&sight);
+            if style == Some(Style::Sidestep)
+                && let Act::Walk(intent) = act
+                && sight.warning().is_some()
+            {
+                let picked = *dodge.get_or_insert_with(|| self.clear_step(intent, &sight));
+                act = match picked {
+                    Some(dir) => Act::Walk(dir),
+                    None if sight.can_strike() => Act::Strike,
+                    None => Act::Walk(intent),
+                };
+            }
             let walk = match act {
                 Act::Walk(intent) => intent,
                 _ => MoveIntent::STOP,
@@ -585,9 +633,7 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
                 // In the middle of a blow too.
                 self.journey.close()?;
             }
-            let threats = self.foes();
-            let threats = threats.filter(|c| self.hostile.contains(&c.observed_id));
-            self.spent.outnumbered += u64::from(threats.count() > 1);
+            self.spent.outnumbered += u64::from(self.outnumbered());
             self.pass(Doing::Fight, 1)?;
             self.beware();
             let tally = &self.journey.tally;
@@ -601,12 +647,89 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
         Ok(fought)
     }
 
+    /// How far from `here` one can walk in `dir` before reaching rock or unseen ground, using only
+    /// what the traveller has already seen of the floor.
+    fn clearance(&self, dir: MoveIntent) -> i32 {
+        let land = self.journey.land();
+        let here = self.here();
+        let long = apart(
+            Pos {
+                x: dir.x(),
+                y: dir.y(),
+            },
+            Pos { x: 0, y: 0 },
+        )
+        .max(1);
+        let walkable = |x: i32, y: i32| {
+            land.get(&Pos { x, y }.cell())
+                .is_some_and(|l| l.tile.walkable(l.corners))
+        };
+        const RADIUS: i32 = UNITS_PER_TILE / 3;
+        const STEP: i32 = UNITS_PER_TILE / 8;
+        const MOST: i32 = UNITS_PER_TILE;
+        let (ux, uy) = (i64::from(dir.x()), i64::from(dir.y()));
+        let mut clear = 0;
+        for d in (STEP..=MOST).step_by(STEP as usize) {
+            let cx = here.x + (ux * i64::from(d) / long) as i32;
+            let cy = here.y + (uy * i64::from(d) / long) as i32;
+            let fits = [
+                (
+                    cx + (ux * i64::from(RADIUS) / long) as i32,
+                    cy + (uy * i64::from(RADIUS) / long) as i32,
+                ),
+                (
+                    cx - (uy * i64::from(RADIUS) / long) as i32,
+                    cy + (ux * i64::from(RADIUS) / long) as i32,
+                ),
+                (
+                    cx + (uy * i64::from(RADIUS) / long) as i32,
+                    cy - (ux * i64::from(RADIUS) / long) as i32,
+                ),
+            ]
+            .into_iter()
+            .all(|(x, y)| walkable(x, y));
+            if !fits {
+                break;
+            }
+            clear = d;
+        }
+        clear
+    }
+
+    /// Picks one escape direction for a warned blow where there is room to move, trying the other
+    /// side or backing away when a wall stands on the nearer one. None when boxed in on every side.
+    fn clear_step(&self, aside: MoveIntent, sight: &crate::sight::Sight) -> Option<MoveIntent> {
+        let own = self.clearance(aside);
+        if own >= UNITS_PER_TILE / 2 {
+            return Some(aside);
+        }
+        let other = MoveIntent::new(-i64::from(aside.x()), -i64::from(aside.y()));
+        let mut best = (own, aside);
+        let alt = self.clearance(other);
+        if alt > best.0 {
+            best = (alt, other);
+        }
+        if best.0 < UNITS_PER_TILE / 2
+            && let Some(off) = sight.offset()
+        {
+            let back = MoveIntent::new(i64::from(off.x), i64::from(off.y));
+            let away = self.clearance(back);
+            if away > best.0 {
+                best = (away, back);
+            }
+        }
+        (best.0 >= 3 * UNITS_PER_TILE / 8).then_some(best.1)
+    }
+
     // ---- finding
 
     /// Takes whatever lies about, in the open, on the fallen, in chests and in sacks.
     fn gather(&mut self) -> Step<bool> {
         let mut found = false;
         loop {
+            if self.should_turn_back() {
+                return Ok(found);
+            }
             let here = self.here();
             let objects = &self.journey.seen().objects;
             let lying = objects
@@ -630,7 +753,9 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
             };
             self.done.insert(id);
             found = true;
-            self.walk(at, UNITS_PER_TILE * 9 / 10)?;
+            if !self.walk_on(at, UNITS_PER_TILE * 9 / 10, true)? && self.should_turn_back() {
+                return Ok(found);
+            }
             if self.journey.query(Query::PickUp(id)).is_ok() {
                 self.order(Command::PickUp(id))?;
                 continue;
@@ -674,7 +799,8 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
         let mut known = vec![None; (wide * high) as usize];
         let index = |c: Cell| ((c.y - top) * wide + c.x - left) as usize;
         for (&c, l) in land {
-            let road = matches!(l.tile.ground, Ground::Road | Ground::Dirt);
+            let road =
+                l.tile.ground.is_road() || matches!(l.tile.ground, Ground::Footway | Ground::Dirt);
             known[index(c)] = Some((l.tile.walkable(l.corners), road));
         }
         let mut met = vec![false; known.len()];
@@ -703,11 +829,15 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
 
     /// Sees a little more of the floor. False if there is no more to see.
     fn explore(&mut self) -> Step<bool> {
+        self.explore_on(false)
+    }
+
+    fn explore_on(&mut self, turn_back: bool) -> Step<bool> {
         let Some(cell) = self.edge() else {
             return Ok(false);
         };
         self.tried.insert(cell);
-        self.walk(cell.center(), NEAR)?;
+        self.walk_on(cell.center(), NEAR, turn_back)?;
         Ok(true)
     }
 
@@ -738,7 +868,7 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
         self.aim("looking for someone who trades")?;
         // They may be on their way or out of sight, so all doors are tried again.
         for _ in 0..PATIENCE {
-            let mut asked = BTreeSet::new();
+            let mut asked: BTreeSet<Cell> = BTreeSet::new();
             loop {
                 if let Some(id) = self.ask_around()? {
                     return Ok(id);
@@ -746,7 +876,11 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
                 // A house is told from a tent by its walls, not by what it is for.
                 let land = self.journey.land().values();
                 let houses = land.filter(|l| l.tile.feature == Some(Feature::House));
-                let new = houses.map(|l| l.cell).filter(|c| !asked.contains(c));
+                let new = houses.map(|l| l.cell).filter(|c| {
+                    asked
+                        .iter()
+                        .all(|a| apart(a.center(), c.center()) > 4 * i64::from(UNITS_PER_TILE))
+                });
                 let here = self.here();
                 let Some(house) = new.min_by_key(|c| (apart(c.center(), here), *c)) else {
                     break;
@@ -763,11 +897,11 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
     fn ask_around(&mut self) -> Step<Option<ObservedId>> {
         let people = self.journey.seen().objects.residents.iter();
         let near = people.filter(|p| p.visible);
-        for (id, at) in near
-            .map(|p| (p.observed_id, p.position))
+        for (id, at, afar) in near
+            .map(|p| (p.observed_id, p.position, p.name.is_empty()))
             .collect::<Vec<_>>()
         {
-            if let Err(TradeRefusal::OutOfReach) = self.journey.trade_view(id)? {
+            if afar || matches!(self.journey.trade_view(id)?, Err(TradeRefusal::OutOfReach)) {
                 self.walk(at, TRADE_REACH * 9 / 10)?;
             }
             if self.journey.trade_view(id)?.is_ok() {
@@ -895,10 +1029,14 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
         self.aim("looking for a way down")?;
         loop {
             let here = self.here();
+            let land = self.journey.land();
             let known = self.journey.seen().character.entities.iter();
             let new = known.filter(|e| {
                 let place = matches!(e.kind, EntityKind::DungeonEntrance | EntityKind::Landmark);
-                place && !self.been.contains(&(e.id, e.kind))
+                let shaft = land
+                    .get(&e.position.cell())
+                    .is_some_and(|l| l.tile.feature == Some(Feature::Shaft));
+                place && !shaft && !self.been.contains(&(e.id, e.kind))
             });
             let next = new.min_by_key(|e| (apart(here, e.position), e.id));
             let Some((id, kind, at)) = next.map(|e| (e.id, e.kind, e.position)) else {
@@ -909,8 +1047,13 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
             };
             self.been.insert((id, kind));
             let there = self.walk(at, NEAR)? && kind == EntityKind::DungeonEntrance;
+            let shaft = self
+                .journey
+                .land()
+                .get(&at.cell())
+                .is_some_and(|l| l.tile.feature == Some(Feature::Shaft));
             let mouth = self.here().cell();
-            if there && self.order(Command::UseStairs)? {
+            if there && !shaft && self.order(Command::UseStairs)? {
                 self.tried.clear();
                 // Land remembered from before: another way into a place they have been to.
                 if self.journey.land().values().all(|l| l.visible) {
@@ -929,13 +1072,13 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
         let mut left = false;
         loop {
             left |= self.here().cell() != entered;
-            if self.hurt(400) && self.first(HEALS).is_none() {
+            if self.should_turn_back() {
                 return Ok(Turn::Hurt);
             }
             if self.gather()? {
                 continue;
             }
-            if !self.explore()? {
+            if !self.explore_on(true)? {
                 if !left && !self.tried.is_empty() {
                     return self.stuck("not a step leads on");
                 }
@@ -964,13 +1107,49 @@ impl<'j, 'a> Wayfarer<'j, 'a> {
                 self.tried.clear();
                 return Ok(());
             }
-            let ways = self.journey.stairs().iter();
-            let Some(at) = ways.filter(|s| s.leads != Leads::Down).map(|s| s.at).next() else {
-                return self.stuck("no way up");
+            let at = loop {
+                let ways = self.journey.stairs().iter();
+                if let Some(at) = ways
+                    .filter(|s| s.leads != Leads::Down)
+                    .max_by_key(|s| s.outside)
+                    .map(|s| s.at)
+                {
+                    break at;
+                }
+                if !self.explore()? {
+                    return self.stuck("no way up");
+                }
             };
             self.walk(at, NEAR)?;
             self.order(Command::UseStairs)?;
         }
         self.stuck("the way up is not to be reached")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Of a hundred blows seen coming they step out of the way of as many as asked for.
+    #[test]
+    fn as_many_blows_are_stepped_aside_from_as_asked_for() {
+        const BLOWS: u32 = 20_000;
+        for dodges in [0, 1, 30, 75, 100] {
+            let manner = Manner { dodges, ..PLAIN };
+            let mut chance = Draw(7);
+            let answers = (0..BLOWS).map(|_| manner.answer(&mut chance));
+            let steps = answers.filter(|&own| own == Style::Sidestep).count() as u32;
+            let due = BLOWS * u32::from(dodges) / 100;
+            let most_off = if [0, 100].contains(&dodges) {
+                0
+            } else {
+                BLOWS / 100
+            };
+            assert!(
+                steps.abs_diff(due) <= most_off,
+                "{dodges}: {steps} of {BLOWS}"
+            );
+        }
     }
 }

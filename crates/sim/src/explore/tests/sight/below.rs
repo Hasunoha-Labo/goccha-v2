@@ -491,14 +491,15 @@ fn a_short_far_sight_on_the_surface_does_not_keep_a_floor_from_being_saved() {
     assert_eq!(reopened(&cut).land_since(0), uncut.land_since(0));
 }
 
-/// The shipped game on a small region, on the floor of rooms below the nearest gate to one.
+/// The game with one beetle below on a small region, on the floor of rooms below the nearest gate
+/// to one.
 fn gone_down(seed: u64) -> World {
     let read = |path: &str| std::fs::read_to_string(format!("../../{path}")).unwrap();
     let input = RegionInput::from_seed(seed, SurfaceTuning::for_radius(64));
     let mut w = World::expedition(
         seed,
         &input,
-        &items::shipped::CONTENT,
+        &items::shipped::beetle_below(&items::shipped::OWN),
         &read("content/knowledge/appraisal.tsv"),
         &read("client/combat.tsv"),
         &read("content/vitals/metabolism.tsv"),
@@ -512,7 +513,8 @@ fn gone_down(seed: u64) -> World {
         .filter(|p| area.role(p.id).is_some_and(rooms))
         .min_by_key(|p| p.position.cell().distance_squared(area.start()))
         .unwrap();
-    walk_to(&mut w, gate.position);
+    // Whoever is met on the way there is not what these are about.
+    w.set_down(gate.position);
     w.apply(Command::UseStairs).unwrap();
     w
 }
@@ -551,25 +553,26 @@ fn walk_until(
 
 const SEEN: f64 = (RADIUS * UNITS_PER_TILE) as f64;
 
-/// The ring below that gate of seed 28 lies at the north end of a long way.
+/// The ring below that gate of seed 1 lies at the west end of a long way.
 #[test]
 fn an_item_below_ground_comes_into_view_at_eighteen_tiles() {
-    let mut w = gone_down(28);
-    let ring = Cell::new(36, 6);
-    walk_to(&mut w, Cell::new(ring.x, ring.y + 20).center());
+    let mut w = gone_down(1);
+    let ring = Cell::new(6, 26);
+    walk_to(&mut w, Cell::new(ring.x + 20, ring.y).center());
     let shown = |w: &World| w.objects().items.iter().any(|i| i.visible);
-    let (before, now) = walk_until(&mut w, (0, -1), ring.center(), shown);
+    let (before, now) = walk_until(&mut w, (-1, 0), ring.center(), shown);
     assert_eq!(w.objects().items[0].position, ring.center());
     println!("ring: unseen at {before} units, seen at {now}");
     assert!(before > SEEN && now <= SEEN);
 }
 
-/// The beetle below seed 33's nearest gate guards the hall behind the
-/// landing, which runs on past it for 19 tiles.
+/// The beetle below seed 5's nearest gate stands at one end of a way that leads over the landing and on
+/// for 19 tiles.
 #[test]
 fn a_creature_below_ground_shows_at_eighteen_tiles_and_still_notices_at_four() {
-    let mut w = gone_down(33);
-    let post = Cell::new(20, 6).center();
+    let mut w = gone_down(5);
+    w.met_below();
+    let post = Cell::new(16, 16).center();
     let shown = |w: &World| w.objects().combatants.len() == 2;
     assert!(shown(&w));
     let (before, now) = walk_until(&mut w, (1, 0), post, |w| !shown(w));

@@ -88,8 +88,16 @@ class Leg:
 	var lag := Vector3.ZERO
 	var lag_turn := 0.0
 	var swinging := false
+	## Progress through the current swing (0 at lift-off, 1 at touchdown / while planted).
+	var swing_t := 1.0
 	## How many steps it still bears for.
 	var bears := 0.0
+	## World ground height locked when this foot planted, lift-off ground height, smoothed swing
+	## landing ground height, and current ground height.
+	var plant_y := NAN
+	var lift_y := NAN
+	var swing_end_y := NAN
+	var ground_y := NAN
 
 	func _init(bones: Skeleton3D, chain: Array[String]) -> void:
 		thigh = bones.find_bone(chain[2])
@@ -393,6 +401,7 @@ var _transfer_clip := ""
 var _transfer_time := 0.0
 var _support := 0
 var _stepping := false
+var _step_landed: Array[bool] = [false, false]
 var _low := false
 var _start_crouch := 0.0
 var _home_body: Transform3D
@@ -413,6 +422,27 @@ var _flow := Vector3.ZERO
 var _spun := 0.0
 ## How long a step takes [s].
 var _beat := 0.4
+## Steps that it takes now [1/s].
+var cadence := 0.0
+## Optional per-foot ground query: func(world_point: Vector3) -> Dictionary {y, stair, tread_z, grade}.
+var foot_ground: Callable
+## Whether the feet go by the ground under each of them. Only treads do that (has_tread), and what this
+## walk still has to give back after it has left them. On all other ground the body goes as over a plane.
+var _treads := false
+var _near_treads := false
+## Smoothly filtered vertical climb ratio on stairs: >0 going up, <0 going down, 0 on flat ground.
+var _climb := 0.0
+## Smoothly filtered stair factor (0..1) so stair support/posture ease cleanly on and off steps.
+var _stair_blend := 0.0
+## Smooth world-space ground height carrying the pelvis over steps without discrete snaps.
+var _pelvis_ground_y := NAN
+## Smoothly filtered stair reach drop so abrupt foot plant/liftoff transitions never snap the pelvis.
+var _stair_drop := 0.0
+## Whether the body is currently walking across treads, and that flight's dy/dz grade.
+var _on_stair := false
+var _stair_grade := 0.0
+## Height difference between left and right foot targets [m], for hip roll and chest counter-roll.
+var _step_diff := 0.0
 
 
 func _init(rig: Rig, clip: String, cycles: int) -> void:
@@ -472,6 +502,8 @@ func advance(
 	_solved = false
 	if carried:
 		return _carry(phase, distance, delta, world, entering, stride_mult)
+	if _treads:
+		_leave_treads()
 	stopped = stopped + delta if distance <= 0.0 else 0.0
 	_frame_dt = delta
 	_swung_prior = _swung
@@ -517,6 +549,7 @@ func advance(
 		phase = (Crouch.ROLLS * 0.5 + 0.5 - Crouch.bears(step) * 0.5) * period * 0.5 - phase_offset
 	if entering or distance <= 0.0:
 		return phase
+	cadence = speed / maxf(step, 0.01)
 	return phase + period * distance / (2.0 * step)
 
 
@@ -533,6 +566,11 @@ func carry(rig: Rig, world: Transform3D, drift: Vector3, spin: float, off: float
 
 func turns() -> bool:
 	return absf(_spin_now) > TURNS
+
+
+## How much of the swing of a walk the hips have in the steps: none in those that turn it on the spot.
+func swings() -> float:
+	return smoothstep(0.0, 0.9, speed) if carried else 1.0
 
 
 func _carry(phase: float, distance: float, delta: float, world: Transform3D, entering: bool, stride: float) -> float:
@@ -552,8 +590,16 @@ func _carry(phase: float, distance: float, delta: float, world: Transform3D, ent
 		for leg: Leg in legs:
 			leg.planted = false
 			leg.swinging = false
+			leg.swing_t = 1.0
 			leg.bears = 0.0
 			leg.anchor = leg.held
+	_mind_treads(world, delta, entering)
+	var body_info := _sample_ground(world.origin)
+	_on_stair = body_info.stair and is_finite(float(body_info.tread_z))
+	if entering and _on_stair:
+		_stair_blend = 1.0
+	_stair_grade = float(body_info.grade) if _on_stair else 0.0
+	_stair_blend = lerpf(_stair_blend, 1.0 if _on_stair else 0.0, 1.0 - exp(-delta * 10.0))
 	var ease := 1.0 - exp(-delta / PACE_TIME)
 	var now := world.basis.orthonormalized().inverse() * _drift
 	now.y = 0.0
@@ -563,7 +609,14 @@ func _carry(phase: float, distance: float, delta: float, world: Transform3D, ent
 	speed = _flow.length()
 	if speed > 0.02:
 		direction = _flow / speed
+	var target_climb := 0.0
+	if _on_stair and speed > 0.04:
+		target_climb = clampf((_drift.z * float(body_info.grade)) / maxf(speed, 0.4), -1.0, 1.0)
+	_climb = lerpf(_climb, target_climb, 1.0 - exp(-delta * 12.0))
 	var walk_step := lerpf(step_length(speed), Crouch.step_length(speed), crouch) * stride
+	if _on_stair:
+		# Steps as long as the treads are deep (0.144–0.15 m), so that both feet sit squarely on them.
+		walk_step = minf(walk_step, lerpf(0.112, 0.18, smoothstep(1.1, 2.4, speed)))
 	# Upright keeps SLOWEST; low keeps Crouch.step_length's slower beat while walking,
 	# and still steps at least at SLOWEST when pivoting in place.
 	var min_rate := lerpf(SLOWEST, SLOWEST * (1.0 - smoothstep(0.01, 0.05, speed)), crouch)
@@ -583,7 +636,11 @@ func _carry(phase: float, distance: float, delta: float, world: Transform3D, ent
 			var spare := maxf(reach * 0.74 - gap.length(), 0.0)
 			if (spare == 0.0 and (crouch <= 0.0 or leaves > 0.0)) or leaves > 0.02:
 				rate = maxf(rate, minf(leg.bears / (delta + spare / maxf(leaves, 0.02)), LIFTS))
-	_walk_weight = 1.0 - smoothstep(0.8, 1.9, speed) if entering else move_toward(_walk_weight, 1.0 - smoothstep(0.8, 1.9, speed), delta * 8.0)
+	cadence = rate
+	var walk_goal := 1.0 - smoothstep(0.8, 1.9, speed)
+	if _on_stair:
+		walk_goal = maxf(walk_goal, 0.85)
+	_walk_weight = walk_goal if entering else move_toward(_walk_weight, walk_goal, delta * 8.0)
 	active = true
 	frame_distance = distance
 	last_root = world
@@ -615,13 +672,13 @@ func _carried(rest: Transform3D, ahead: float) -> Transform3D:
 	return Transform3D(turned * rest.basis, turned * rest.origin + direction * step * ahead)
 
 
-func apply(rig: Rig, phase: float, clip: String = "Run_Forward", held: bool = true) -> void:
+func apply(rig: Rig, phase: float, clip: String = "Run_Forward", held: bool = true, free_left: bool = true) -> void:
 	if step <= 0.0:
 		return
 	if _extra_height != rig.extra_leg_height():
 		_fit_legs(rig.extra_leg_height())
 	_solve_feet(rig, phase + phase_offset)
-	_walk_swing(rig, phase, clip, held)
+	_walk_swing(rig, phase, clip, held, free_left)
 
 
 func deactivate() -> void:
@@ -629,6 +686,95 @@ func deactivate() -> void:
 	_forget_feet()
 	_swung = {}
 	_swung_prior = {}
+	_leave_treads()
+
+
+## Translates all world-space anchors by `shift` across a seamless floor transition without
+## resetting stride phase, velocity or foot contact.
+func shift_world(shift: Vector3) -> void:
+	last_root.origin += shift
+	_pelvis_ground_y += shift.y
+	for leg: Leg in legs:
+		leg.anchor.origin += shift
+		leg.held.origin += shift
+		leg.last.origin += shift
+		leg.plant_y += shift.y
+		leg.lift_y += shift.y
+		leg.swing_end_y += shift.y
+		leg.ground_y += shift.y
+
+
+## Whether the ground reports a tread at any of `points`. The one condition of all that is made for treads.
+func has_tread(points: Array[Vector3]) -> bool:
+	return foot_ground.is_valid() and points.any(func(at: Vector3) -> bool: return is_finite(float(foot_ground.call(at).tread_z)))
+
+
+## Begins to go by treads as soon as one lies under the body, under a foot or a leg's length ahead, and
+## ends once none does and the body has given back what they did to it.
+func _mind_treads(world: Transform3D, delta: float, entering: bool) -> void:
+	var points: Array[Vector3] = [world.origin, world.origin + _drift.normalized() * reach]
+	for leg: Leg in legs:
+		points.append(leg.held.origin)
+	_near_treads = has_tread(points)
+	if entering:
+		# One that goes on right after it stopped beside treads still has to give back what they did to it.
+		var leaves := _treads
+		_leave_treads()
+		if _near_treads or leaves:
+			_treads = true
+			var start_y := stood.origin.y if absf(world.origin.y - stood.origin.y) <= 0.20 else world.origin.y
+			_pelvis_ground_y = start_y
+			for leg: Leg in legs:
+				leg.lifted = false
+				var sole := leg.floor_height(stood.affine_inverse() * leg.held) + stood.origin.y
+				leg.plant_y = clampf(sole, start_y - 0.14, start_y + 0.14)
+				leg.ground_y = leg.plant_y
+	elif _near_treads:
+		if not _treads:
+			_treads = true
+			_level(world.origin.y, 0.0)
+			for leg: Leg in legs:
+				leg.lifted = leg.swinging
+	elif _treads:
+		var left := _level(world.origin.y, exp(-delta * 12.0))
+		if left < 0.001 and _stair_blend < 0.02:
+			_leave_treads()
+			for leg: Leg in legs:
+				# One that has only begun to leave the ground is told off it once it is.
+				leg.lifted = leg.swinging and leg.swing_t > 0.12
+
+
+func _leave_treads() -> void:
+	_treads = false
+	_on_stair = false
+	_stair_grade = 0.0
+	_stair_blend = 0.0
+	_stair_drop = 0.0
+	_climb = 0.0
+	_step_diff = 0.0
+
+
+## Keeps `share` of how far all that goes by treads is off the plane the body stands on, now at `plane`,
+## and says how much of it is left at most [m].
+func _level(plane: float, share: float) -> float:
+	var was := last_root.origin.y
+	var off := func(y: float) -> float: return (y - was) * share if share > 0.0 and is_finite(y) else 0.0
+	var most := absf(off.call(_pelvis_ground_y))
+	_pelvis_ground_y = plane + off.call(_pelvis_ground_y)
+	for leg: Leg in legs:
+		most = maxf(most, absf(off.call(leg.ground_y)))
+		leg.plant_y = plane + off.call(leg.plant_y)
+		leg.lift_y = plane + off.call(leg.lift_y)
+		leg.swing_end_y = plane + off.call(leg.swing_end_y)
+		leg.ground_y = plane + off.call(leg.ground_y)
+	return maxf(most, _stair_drop)
+
+
+## Away from treads the ground of one that still goes by them is the plane it stands on.
+func _sample_ground(world_point: Vector3) -> Dictionary:
+	if _treads and _near_treads:
+		return foot_ground.call(world_point)
+	return {"y": last_root.origin.y, "stair": false, "tread_z": NAN, "grade": 0.0}
 
 
 ## Something else than a walk or a stand moves the feet from here on.
@@ -678,6 +824,7 @@ func begin_transfer(
 	_transfer_clip = clip
 	_transfer_time = 0.0
 	_stepping = stepping
+	_step_landed = [false, false]
 	_low = low
 	_start_crouch = start_low if start_low >= 0.0 else (crouch if low else 0.0)
 	if not stepping:
@@ -729,7 +876,7 @@ func apply_transfer(
 		if not sample_only:
 			# Of the pose it stands in from now on, both feet are down.
 			for i: int in legs.size():
-				if _same_target(clip) and legs[i].lifted:
+				if _same_target(clip) and legs[i].lifted and not _step_landed[i]:
 					landed.append(i)
 			_forget_feet()
 			cancel_transfer()
@@ -785,21 +932,34 @@ func _step_in(rig: Rig, world: Transform3D, at: float, clip: String) -> void:
 	var twist := local.basis.get_euler().y
 	local.basis = Basis(Vector3.UP, clampf(twist, -MAX_TWIST, MAX_TWIST) - twist) * local.basis
 	var drop := 0.0
+	var step_ground := Vector2.ZERO
+	var stepped_riser := [false, false]
 	for i: int in legs.size():
 		var leg := legs[i]
 		var start_ankle := (local * leg.start_ankle).orthonormalized()
-		leg.target = _step_target(leg, start_ankle, at, i == _support)
+		var start_g := (leg.ground_y - world.origin.y) if _treads else 0.0
+		stepped_riser[i] = absf(start_g) > 0.015
+		var span := SECOND_STEP if i == _support else FIRST_STEP
+		var settle := smoothstep(lerpf(span.x, span.y, 0.4), span.y, at)
+		var ground_t := smoothstep(span.x, span.y, at) if _low else settle
+		step_ground[i] = lerpf(start_g, 0.0, ground_t)
+		leg.target = _step_target(leg, start_ankle, at, i == _support, start_g)
 		var hip := body * skeleton.get_bone_pose(leg.thigh).origin
 		var gap := hip - leg.target.origin
 		# 置いた足に脚が届かないときは、しゃがみ込ませず、足のほうを寄せる。
 		var lowest := maxf(
 			0.0, minf(_body.origin.y, _home_body.origin.y) - MAX_DIP - body.origin.y + gap.y
 		)
-		var span := sqrt(maxf(0.0, reach * reach * 0.99 - lowest * lowest))
+		var span_r := sqrt(maxf(0.0, reach * reach * 0.99 - lowest * lowest))
 		var planar := Vector2(gap.x, gap.z).length()
-		if planar > span:
-			leg.target.origin += Vector3(gap.x, 0.0, gap.z) * (1.0 - span / planar)
-			planar = span
+		if planar > span_r:
+			leg.target.origin += Vector3(gap.x, 0.0, gap.z) * (1.0 - span_r / planar)
+			if carried and not _low:
+				# A foot pulled along out of reach lifts clear instead of sliding on the floor.
+				var off := dragged(planar - span_r)
+				leg.target.origin.y += off
+				gap.y -= off
+			planar = span_r
 		drop = maxf(drop, gap.y - sqrt(maxf(0.0, reach * reach * 0.99 - planar * planar)))
 	body.origin.y -= drop * (1.0 - smoothstep(0.8, 1.0, at / STEP_TIME))
 	skeleton.set_bone_global_pose(pelvis, body)
@@ -808,10 +968,30 @@ func _step_in(rig: Rig, world: Transform3D, at: float, clip: String) -> void:
 	skeleton.set_bone_global_pose(chest, upper_body)
 	for leg: Leg in legs:
 		leg.reach_to(skeleton, leg.target, carry)
-	var spare := lerpf(_start_crouch, crouch if clip in IDLE_CLIPS else 0.0, carry)
-	if spare > 0.0:
-		Crouch.spare(rig, legs, spare)
-	_touch(skeleton)
+	var spares: Array[float] = []
+	for i in legs.size():
+		var end_spare := Crouch.spare_share(i, crouch) if clip in IDLE_CLIPS else 0.0
+		spares.append(lerpf(_start_crouch, end_spare, carry))
+	if spares.max() > 0.0:
+		Crouch.spare(rig, legs, spares)
+	for i: int in legs.size():
+		var high := legs[i].floor_height(skeleton.get_bone_global_pose(legs[i].foot)) - step_ground[i]
+		if not stepped_riser[i]:
+			if high > TOUCHES.y:
+				legs[i].lifted = true
+			elif legs[i].lifted and high <= TOUCHES.x:
+				legs[i].lifted = false
+				landed.append(i)
+			continue
+		if _step_landed[i]:
+			continue
+		var span := SECOND_STEP if i == _support else FIRST_STEP
+		if at < span.y and high > TOUCHES.y:
+			legs[i].lifted = true
+		elif legs[i].lifted and at >= lerpf(span.x, span.y, 0.5) and high <= TOUCHES.x:
+			legs[i].lifted = false
+			_step_landed[i] = true
+			landed.append(i)
 
 
 ## Records footsteps as drawn soles lift off and meet the ground again.
@@ -830,7 +1010,7 @@ func _touch(skeleton: Skeleton3D) -> void:
 			landed.append(i)
 
 
-func _step_target(leg: Leg, start: Transform3D, at: float, second: bool) -> Transform3D:
+func _step_target(leg: Leg, start: Transform3D, at: float, second: bool, start_ground := 0.0) -> Transform3D:
 	var span := SECOND_STEP if second else FIRST_STEP
 	var t := smoothstep(span.x, span.y, at)
 	var travel := Vector2(leg.home.origin.x - start.origin.x, leg.home.origin.z - start.origin.z)
@@ -839,9 +1019,9 @@ func _step_target(leg: Leg, start: Transform3D, at: float, second: bool) -> Tran
 	var landed := 0.0
 	if second:
 		# 支える足は、まず床に付けて体重を受ける。つま先で立つ足は、踏み出すまでかかとを上げておく。
-		var gap := leg.floor_height(start)
+		var gap := leg.floor_height(start) - start_ground
 		var flatten := smoothstep(0.0, FLATTEN_TIME, at)
-		settle = lerpf(flatten, settle, smoothstep(0.004, 0.02, raised - gap))
+		settle = lerpf(flatten, settle, smoothstep(0.004, 0.02, raised - gap)) if start_ground == 0.0 else settle
 		landed = gap * flatten
 	var clearance := clampf(travel.length() * 0.25, 0.006, 0.03)
 	var lift := clearance if second else maxf(0.0, clearance - raised * 0.5)
@@ -862,7 +1042,7 @@ func _step_target(leg: Leg, start: Transform3D, at: float, second: bool) -> Tran
 		# A heel is down while the foot passes below the hips, where a leg has no room above it.
 		var late := 0.0 if start.origin.y > leg.home.origin.y else 0.5
 		ankle.basis = start.basis.slerp(leg.home.basis, smoothstep(late, late + 0.5, share))
-		var sole := lerpf(maxf(leg.floor_height(start), 0.0), leg.floor_height(leg.home), t)
+		var sole := lerpf(maxf(leg.floor_height(start), start_ground), leg.floor_height(leg.home), t)
 		sole += minf(travel.length() * 0.25, Crouch.CLEARS) * pow(sin(PI * share), 2.0)
 		ankle.origin.y += sole - leg.floor_height(ankle)
 	return ankle
@@ -905,13 +1085,17 @@ func _solve_feet(rig: Rig, phase: float) -> void:
 	var fast := smoothstep(2.4, 3.6, speed)
 	# 一歩を時間の単位にする。両脚支持を許す歩行と、滞空を含む走行を同じ脚長から決める。
 	var support := lerpf(minf(1.14, reach * 1.42 / step), Crouch.bears(step), crouch)
+	if _stair_blend > 0.001:
+		# Tall 0.115 m risers on a 0.15 m leg require crisp alternating support rather than wide
+		# double-support straddling two treads at once; ease smoothly on/off the flight.
+		support = lerpf(support, minf(support, 0.96), _stair_blend)
 	var time := phase * 2.0 / period - 0.5 + support * 0.5
 	var body := skeleton.get_bone_global_pose(pelvis)
 	var rest := skeleton.get_bone_global_rest(pelvis)
 	rest.origin.y += _extra_height
 	# The pose of a crouched walk has the hips where they go.
 	var amplitude := lerpf(lerpf(0.40, 1.0, run), 1.0, crouch)
-	var walks := smoothstep(0.0, 0.9, speed) if carried else 1.0
+	var walks := swings()
 	body.basis = body.basis.slerp(rest.basis, (1.0 - amplitude) * blend)
 	# 歩きでも振り出す脚に合わせて骨盤を回す。両脚支持で膝が伸び切る前から腰を下げる。
 	var offset := walks * deg_to_rad(lerpf(8.0, 0.0, crouch)) * cos(phase * TAU / period) * blend
@@ -923,10 +1107,17 @@ func _solve_feet(rig: Rig, phase: float) -> void:
 		- reach * lerpf(0.10, lerpf(0.22, 0.26, run), walks)
 		+ reach * rise * lerpf(0.02, lerpf(0.10, 0.075, run), walks)
 	)
-	height = lerpf(height, body.origin.y, crouch)
+	if _stair_blend > 0.001 and crouch < 1.0:
+		# Stand tall out of the flat-ground walk crouch on stairs when upright so the rear leg can
+		# extend down to the lower tread while the hip stays cleanly above the upper tread's ankle.
+		height = lerpf(height, rest.origin.y - reach * (0.015 - 0.015 * rise), 0.90 * _stair_blend * (1.0 - crouch))
+	# Follow the low clip down without letting an un-gaited upright clip pull the hips back up,
+	# while keeping the slight climb lift when crouching up stairs.
+	height = lerpf(height, minf(body.origin.y, height) + 0.028 * _stair_blend * clampf(_climb, 0.0, 1.0), crouch)
 	body.origin.y = lerpf(body.origin.y, height, blend)
 	skeleton.set_bone_global_pose(pelvis, body)
-	var drop := 0.0
+	var ground_ys := PackedFloat32Array([last_root.origin.y, last_root.origin.y])
+	var pulled: Array[bool] = []
 	for i: int in legs.size():
 		var leg := legs[i]
 		if _tracked == 0:
@@ -940,40 +1131,104 @@ func _solve_feet(rig: Rig, phase: float) -> void:
 		if crouch > 0.0:
 			goal = goal.interpolate_with(_crouch_goal(leg, t, support), crouch)
 		var weight := 1.0 if (carried or from_rest and t <= support) and not _began_low else blend
-		var hip := skeleton.get_bone_global_pose(leg.thigh).origin
-		goal = _follow(leg, goal, t, support) if carried else _plant(leg, goal, t, support, weight, hip)
+		var hip0 := skeleton.get_bone_global_pose(leg.thigh).origin
+		goal = _follow(leg, goal, t, support) if carried else _plant(leg, goal, t, support, weight, hip0)
 		var from := skeleton.get_bone_global_pose(leg.foot)
 		if _began_low:
 			from = (last_root.affine_inverse() * leg.began).orthonormalized()
 		leg.target = from.interpolate_with(goal, weight)
+		pulled.append(carried and (crouch <= 0.0 or legs[1 - i].planted))
+		if _treads:
+			ground_ys[i] = clampf(leg.ground_y, last_root.origin.y - 0.14, last_root.origin.y + 0.14)
+	var stepped_ground := false
+	if _treads:
+		# Smoothly track the supporting ground level in world space so discrete tread-edge snaps in
+		# player.position.y never jerk the pelvis or camera, while staying within reach of the lower foot.
+		var low_y := minf(ground_ys[0], ground_ys[1])
+		var high_y := maxf(ground_ys[0], ground_ys[1])
+		stepped_ground = _on_stair or _stair_blend > 0.05 or absf(high_y - low_y) > 0.015
+		var support_y := lerpf(low_y, high_y, lerpf(0.38, 0.62, crouch)) if stepped_ground else low_y
+		if legs[0].planted != legs[1].planted:
+			var p_y := ground_ys[0] if legs[0].planted else ground_ys[1]
+			var cap_y := high_y if _climb > 0.05 else minf(p_y, low_y + 0.048)
+			support_y = lerpf(support_y, minf(p_y, cap_y), 0.5 * (1.0 - crouch))
+		elif not legs[0].planted and not legs[1].planted:
+			support_y = (ground_ys[0] + ground_ys[1]) * 0.5
+		if _on_stair:
+			# Advect along the stair grade before smoothing so fast ascents and descents do not
+			# build steady-state lag behind the treads (which would bury the climbing front foot
+			# or drop the descending pelvis abruptly on touchdown).
+			_pelvis_ground_y += clampf(_drift.z * _stair_grade * _frame_dt, -0.10, 0.10)
+		var pgy_rate := 12.0 if _on_stair else 18.0
+		_pelvis_ground_y = lerpf(_pelvis_ground_y, support_y, 1.0 - exp(-_frame_dt * pgy_rate))
+		body.origin.y += _pelvis_ground_y - last_root.origin.y
+		var raw_diff := clampf(ground_ys[0] - ground_ys[1], -0.14, 0.14)
+		_step_diff = lerpf(_step_diff, raw_diff, 1.0 - exp(-_frame_dt * 14.0))
+		if _on_stair or absf(_climb) > 0.04 or absf(_step_diff) > 0.015:
+			# Transfer weight laterally and tilt pelvis with the higher foot and climb grade.
+			var hip_roll := _step_diff * 0.45
+			var hip_pitch := 0.07 * maxf(_climb, 0.0) - 0.04 * maxf(-_climb, 0.0)
+			body.basis = Basis.from_euler(Vector3(hip_pitch, 0.0, hip_roll)) * body.basis
+			body.origin.x -= _step_diff * 0.09
+		skeleton.set_bone_global_pose(pelvis, body)
+	var drop := 0.0
+	for i: int in legs.size():
+		var leg := legs[i]
+		var hip := skeleton.get_bone_global_pose(leg.thigh).origin
 		var gap := hip - leg.target.origin
 		var planar := Vector2(gap.x, gap.z).length()
 		# Low, the hips have no room to sink further for a foot that is far off: it is drawn along.
 		var room := sqrt(maxf(0.0, reach * reach * 0.99 - pow(maxf(0.0, gap.y - MAX_DIP), 2.0)))
-		var max_span := lerpf(reach * 0.84, room, crouch)
+		var max_span := lerpf(reach * (0.62 if stepped_ground else 0.84), room, crouch)
 		if planar > max_span:
 			var correction := 1.0 - max_span / planar
 			leg.target.origin += Vector3(gap.x, 0.0, gap.z) * correction
-			if carried and (crouch <= 0.0 or legs[1 - i].planted):
+			if pulled[i]:
 				# What it cannot reach any more it lets go of, and does not drag along the ground.
 				var off := minf((planar - max_span) * 0.5, 0.012)
 				leg.target.origin.y += off
 				gap.y -= off
 			planar = max_span
-		drop = maxf(drop, gap.y - sqrt(reach * reach * 0.99 - planar * planar))
+		var drop_w := (
+			1.0
+			if (not stepped_ground or leg.planted)
+			else maxf(1.0 - smoothstep(0.0, 0.28, leg.swing_t), smoothstep(0.68, 1.0, leg.swing_t))
+		)
+		drop = maxf(drop, maxf(0.0, gap.y - sqrt(maxf(0.0, reach * reach * 0.99 - planar * planar))) * drop_w)
+	if stepped_ground or _stair_drop > 0.0005:
+		_stair_drop = lerpf(_stair_drop, drop, 1.0 - exp(-_frame_dt * 14.0))
+		drop = _stair_drop
+	else:
+		_stair_drop = 0.0
 	body.origin.y -= drop
 	skeleton.set_bone_global_pose(pelvis, body)
+	if stepped_ground:
+		# Ensure no swing or elevated foot rises above the lowered hip, which would invert the knee.
+		# A crouched swinging foot pitches its heel up ~69 deg (ankle ~0.08 m over toes), so its
+		# ankle sits closer to the lowered hip while its sole stays well clear of the tread.
+		var swing_margin := lerpf(0.032, 0.008, crouch)
+		for leg: Leg in legs:
+			var hip_y := skeleton.get_bone_global_pose(leg.thigh).origin.y
+			var ceiling := hip_y - (swing_margin if not leg.planted else 0.022)
+			if leg.target.origin.y > ceiling:
+				leg.target.origin.y = ceiling
 	for leg: Leg in legs:
 		leg.solve(skeleton, _points(leg))
 	if crouch > 0.0:
-		Crouch.spare(rig, legs, crouch)
+		var shares: Array[float] = []
+		for i in legs.size():
+			shares.append(lerpf(Crouch.spare_share(i, crouch), crouch, blend) if _began_low and blend < 1.0 else crouch)
+		Crouch.spare(rig, legs, shares)
 	for leg: Leg in legs:
 		leg.last = last_root * leg.target
-	if stopped > 0.0 or (blend < 1.0 and (not carried or _began_low)):
+	var stepped := _on_stair or absf(ground_ys[0] - ground_ys[1]) > 0.015
+	if not stepped and (stopped > 0.0 or (blend < 1.0 and (not carried or _began_low))):
 		clear_floor(rig)
 		for leg: Leg in legs:
 			leg.target = skeleton.get_bone_global_pose(leg.foot)
-	_touch(skeleton)
+	# On treads a foot is down when it goes from swinging to bearing (_follow): each is on a height of its own.
+	if not _treads:
+		_touch(skeleton)
 	_prior_body = _body
 	_body = skeleton.get_bone_global_pose(pelvis)
 	_tracked += 1
@@ -1036,15 +1291,33 @@ func _follow(leg: Leg, goal: Transform3D, t: float, support: float) -> Transform
 	leg.bears = support - t
 	if t <= support and not lifted:
 		if not leg.planted:
+			var was_swinging := leg.swinging
 			var flat_at := _carried(rest, support * 0.5 - t)
+			var world_anchor: Transform3D
 			if _tracked == 0 and _began_low:
 				var got := into * leg.held
 				var turned := Basis(Vector3.UP, goal.basis.x.signed_angle_to(got.basis.x, Vector3.UP))
-				leg.anchor = last_root * Transform3D(turned * flat_at.basis, got.origin + turned * (flat_at.origin - goal.origin))
+				world_anchor = last_root * Transform3D(turned * flat_at.basis, got.origin + turned * (flat_at.origin - goal.origin))
 			else:
-				leg.anchor = last_root * flat_at
+				world_anchor = last_root * flat_at
+			if _treads:
+				var info := _sample_ground(world_anchor.origin)
+				if info.stair and is_finite(info.tread_z):
+					# Guide touchdown toward the tread centre so the sole sits flat without
+					# overhanging an edge or over-extending the stance, then lock in world space.
+					world_anchor.origin.z += clampf(float(info.tread_z) - world_anchor.origin.z, -0.036, 0.036)
+					info = _sample_ground(world_anchor.origin)
+				leg.plant_y = float(info.y)
+				if not leg.swinging:
+					leg.ground_y = leg.plant_y
+				world_anchor.origin.y = leg.plant_y + leg.ankle_rest.origin.y
+			leg.anchor = world_anchor
 			leg.swinging = false
+			leg.swing_t = 1.0
 			leg.planted = true
+			if _treads and was_swinging and leg.lifted:
+				leg.lifted = false
+				landed.append(legs.find(leg))
 		var stands := into * leg.anchor
 		var over := leg.ankle_rest.basis.x.signed_angle_to(stands.basis.x, Vector3.UP)
 		if absf(over) > OVER_FOOT:
@@ -1053,11 +1326,20 @@ func _follow(leg: Leg, goal: Transform3D, t: float, support: float) -> Transform
 			var middle := stands.basis * leg.ankle_rest.basis.inverse() * leg.center() * leg.ankle_rest.origin.y
 			stands = Transform3D(by * stands.basis, stands.origin + middle - by * middle)
 			leg.anchor = last_root * stands
-		stands.origin.y = leg.ankle_rest.origin.y
+		var ground_local := 0.0
+		if _treads:
+			if leg.plant_y > leg.ground_y:
+				# Never leave a planted sole buried inside an upper tread.
+				leg.ground_y = leg.plant_y
+			else:
+				var fall_rate := lerpf(24.0, 10.0, crouch)
+				leg.ground_y = lerpf(leg.ground_y, leg.plant_y, 1.0 - exp(-_frame_dt * fall_rate))
+			ground_local = leg.ground_y - last_root.origin.y
+		stands.origin.y = ground_local + leg.ankle_rest.origin.y
 		var flat := _carried(rest, support * 0.5 - t)
 		goal = stands * flat.affine_inverse() * goal
-		# One that stood on its toes goes on doing so.
-		goal.origin.y -= minf(0.0, leg.floor_height(goal))
+		# One that stood on its toes goes on doing so, never sinking below its tread.
+		goal.origin.y -= minf(0.0, leg.floor_height(goal) - ground_local)
 		return goal
 	if not leg.swinging or t <= support:
 		leg.swinging = true
@@ -1065,17 +1347,76 @@ func _follow(leg: Leg, goal: Transform3D, t: float, support: float) -> Transform
 		var from := into * leg.held
 		leg.lag = from.origin - goal.origin
 		leg.lag_turn = goal.basis.x.signed_angle_to(from.basis.x, Vector3.UP)
+		if _treads:
+			leg.lifted = true
+			leg.lift_y = leg.plant_y
+			leg.swing_end_y = NAN
 	var through := maxf(t - support, 0.0) / (2.0 - support)
+	leg.swing_t = through
 	var left := 1.0 - smoothstep(0.12, 0.85, through)
 	var stood := into * leg.anchor
 	stood = stood * _carried(rest, support * 0.5 - t).affine_inverse() * goal
+	var was_z := goal.origin.z
 	goal.origin += Vector3(leg.lag.x, 0.0, leg.lag.z) * left
-	goal.origin.y += minf(lerpf(0.03, Crouch.CLEARS, crouch), leg.lag.length() * 0.4) * smoothstep(0.0, 0.2, through) * (1.0 - smoothstep(0.75, 1.0, through))
+	# A swinging foot shifted ahead under the hip lies flatter so Crouch.spare() need not lift the hips.
+	if crouch > 0.0 and goal.origin.z > was_z:
+		var axes := goal.basis * leg.ankle_rest.basis.inverse()
+		var pitch := axes.get_euler().x
+		var ahead := clampf((goal.origin.z - was_z) / FLATTER, 0.0, 1.0) * smoothstep(0.0, 0.5, crouch)
+		if pitch > 0.0 and ahead > 0.0:
+			var toes := Crouch.TOES_PIVOT * leg.ankle_rest.origin.y
+			var flatter := Basis(axes.x.normalized(), -pitch * ahead)
+			goal = Transform3D(flatter * goal.basis, goal.origin + axes * toes - flatter * axes * toes)
+	# Keep lag clearance without double-lifting a foot Crouch.foot already lifted; upright stays unchanged.
+	var lag_clear := minf(lerpf(0.03, Crouch.CLEARS, crouch), leg.lag.length() * 0.4) * smoothstep(0.0, 0.2, through) * (1.0 - smoothstep(0.75, 1.0, through))
+	goal.origin.y += lerpf(lag_clear, maxf(0.0, lag_clear - leg.floor_height(goal)), crouch)
 	goal.basis = Basis(Vector3.UP, leg.lag_turn * left) * goal.basis
 	# Until it is off the ground it stays where it stood.
 	var stays := 1.0 - smoothstep(0.0, 0.12, through)
 	stood.origin.y = goal.origin.y
 	goal = goal.interpolate_with(stood, stays)
+	if _treads:
+		var land_world := last_root * _carried(rest, support * 0.5)
+		var land_info := _sample_ground(land_world.origin)
+		if land_info.stair and is_finite(land_info.tread_z):
+			land_world.origin.z += clampf(float(land_info.tread_z) - land_world.origin.z, -0.036, 0.036)
+			land_info = _sample_ground(land_world.origin)
+		var start_g := leg.lift_y
+		# Clamp landing elevation to one riser (0.13 m) of the body's current ground so both
+		# upright and crouched stair walks keep pace across treads without lagging a full riser
+		# behind at touchdown. Rate-limit mid-swing shifts so turning across a riser never snaps
+		# the foot or pelvis in one frame.
+		var raw_end_g := clampf(float(land_info.y), last_root.origin.y - 0.13, last_root.origin.y + 0.13)
+		if is_finite(leg.swing_end_y):
+			leg.swing_end_y = move_toward(leg.swing_end_y, raw_end_g, maxf(0.85, speed * 2.0) * _frame_dt)
+		else:
+			leg.swing_end_y = raw_end_g
+		var end_g := leg.swing_end_y
+		var dy := end_g - start_g
+		var extra_lift := maxf(0.0, goal.origin.y - leg.ankle_rest.origin.y)
+		var world_g := lerpf(start_g, end_g, through)
+		var base_g := world_g
+		if dy > 0.015:
+			# Climbing up: lift knee and foot early to clear the upper tread's riser cleanly.
+			base_g = lerpf(start_g, end_g, smoothstep(0.06, 0.74, through))
+			world_g = base_g + 0.020 * sin(PI * through)
+			extra_lift *= 0.22
+		elif dy < -0.015:
+			# Stepping down: clear the current tread's nose first, then lower smoothly onto the next.
+			base_g = lerpf(start_g, end_g, smoothstep(0.28, 0.96, through))
+			world_g = base_g + 0.014 * sin(PI * through)
+			extra_lift *= 0.28
+		leg.ground_y = base_g
+		var local_g := world_g - last_root.origin.y
+		# Keep an upright swing ankle below the hip so 2-bone IK never flips upward, without
+		# pushing a toe-pitched crouched sole below its ground clearance (Crouch.spare lifts hips).
+		var max_ankle_y := (_pelvis_ground_y - last_root.origin.y) + leg.hip_rest.origin.y - 0.072
+		var clear := smoothstep(0.0, 0.12, through) * lerpf(0.012, 0.004, smoothstep(0.88, 1.0, through))
+		var min_clear_y := local_g + clear + (goal.origin.y - leg.floor_height(goal))
+		var swing_cap := maxf(max_ankle_y, min_clear_y) if crouch > 0.0 else max_ankle_y
+		goal.origin.y = minf(local_g + leg.ankle_rest.origin.y + extra_lift, swing_cap)
+		goal.origin.y = minf(goal.origin.y + maxf(0.0, clear - (leg.floor_height(goal) - local_g)), swing_cap)
+		return goal
 	# Until it comes down it is clear of the ground, also with its toe.
 	var clear := smoothstep(0.0, 0.12, through) * lerpf(0.012, 0.004, smoothstep(0.88, 1.0, through))
 	goal.origin.y += maxf(0.0, clear - leg.floor_height(goal))
@@ -1170,7 +1511,7 @@ func _strayed(leg: Leg, strays: Transform3D, goal: Transform3D, hip: Vector3) ->
 	var ahead := clampf((out.origin.z - goal.origin.z) / FLATTER, 0.0, 1.0) * smoothstep(0.0, 0.5, crouch)
 	if pitch <= 0.0 or ahead <= 0.0:
 		return out
-	var toes := Vector3(0.0, -1.0, 2.5) * leg.ankle_rest.origin.y
+	var toes := Crouch.TOES_PIVOT * leg.ankle_rest.origin.y
 	var flatter := Basis(axes.x.normalized(), -pitch * ahead)
 	var flat_origin := out.origin + axes * toes - flatter * axes * toes
 	var now_far := out.origin.distance_to(hip)
@@ -1273,29 +1614,40 @@ func _trajectory(leg: Leg, t: float, support: float, run: float, fast: float) ->
 
 
 ## 歩きでは上体を起こし、腰と逆向きに肩を送る。肘は上腕より少し遅れて戻る。
-## 手に持った武器の握りは保ち、空いた手だけを振る。
-func _walk_swing(rig: Rig, phase: float, clip: String, held: bool) -> void:
+## 手に持った武器の握りは保ち、空いた手だけを振る。胸と頭は、何を持っていても脚に合わせる。
+func _walk_swing(rig: Rig, phase: float, clip: String, held: bool, free_left: bool = true) -> void:
 	var weight := (
 		smoothstep(0.0, 1.0, _walk_weight) * minf(swing_blend, smoothstep(0.0, 0.12, elapsed))
 	)
-	if weight <= 0.0 or clip != "Run_Forward":
+	var stair_life := clampf(absf(_climb) * 1.4 + (0.6 if _on_stair else 0.0), 0.0, 1.0)
+	if weight <= 0.0 and stair_life <= 0.0 or clip != "Run_Forward":
 		return
 	var angle := TAU * phase / period
-	var swing := clampf(speed / 0.8, 0.35, 1.2)
-	if not held:
-		var basis := rig.skeleton.get_bone_global_rest(rig.skeleton.find_bone("chest")).basis
-		var turn := -0.105 * cos(angle - 0.16) * swing
-		var lean := 0.06 - 0.012 * cos(angle * 2.0)
-		var tilt := 0.03 * sin(angle - 0.20) * swing
-		var chest := Basis.from_euler(Vector3(lean, turn, tilt)) * basis
-		var head := Basis(Vector3.UP, turn * 0.20) * basis
-		_blend_joint(rig, "chest", _body.basis.inverse() * chest, weight)
-		_blend_joint(rig, "head", chest.inverse() * head, weight)
-	_swing_arm(rig, rig.arm_l_bones, -1.0, angle, swing, weight)
-	_blend_joint(rig, rig.arm_l_fist_bone, Basis.IDENTITY, weight)
-	if not held:
-		_swing_arm(rig, rig.arm_r_bones, 1.0, angle, swing, weight)
-		_blend_joint(rig, rig.arm_r_fist_bone, Basis.IDENTITY, weight)
+	var pace := sqrt(speed * speed + (_climb * speed) * (_climb * speed)) if _on_stair else speed
+	var swing := clampf(pace / (0.72 if _on_stair else 0.8), 0.45 if _on_stair else 0.35, 1.25 if _on_stair else 1.2)
+	var torso_w := maxf(weight, stair_life * 0.85)
+	var basis := rig.skeleton.get_bone_global_rest(rig.skeleton.find_bone("chest")).basis
+	var turn := (-0.105 - 0.04 * stair_life) * cos(angle - 0.16) * swing
+	# Climbing leans the torso into the steps; descending braces slightly upright while the head
+	# looks down at the treads so upper body and head live with the legs.
+	var climb_lean := 0.20 * maxf(_climb, 0.0) - 0.07 * maxf(-_climb, 0.0)
+	var bob := (-0.012 - 0.014 * stair_life) * cos(angle * 2.0)
+	var lean := 0.06 + climb_lean + bob
+	var tilt := (0.03 + 0.02 * stair_life) * sin(angle - 0.20) * swing - _step_diff * 0.38
+	var chest := Basis.from_euler(Vector3(lean, turn, tilt)) * basis
+	var head_pitch := -0.15 * maxf(_climb, 0.0) + 0.22 * maxf(-_climb, 0.0) + 0.025 * sin(angle * 2.0) * stair_life
+	var head_yaw := turn * lerpf(0.20, 0.24, stair_life)
+	var head_roll := -tilt * 0.35 * stair_life
+	var head := Basis.from_euler(Vector3(head_pitch, head_yaw, head_roll)) * basis
+	_blend_joint(rig, "chest", _body.basis.inverse() * chest, torso_w)
+	_blend_joint(rig, "head", chest.inverse() * head, torso_w)
+	if weight > 0.0:
+		if free_left:
+			_swing_arm(rig, rig.arm_l_bones, -1.0, angle, swing, weight)
+			_blend_joint(rig, rig.arm_l_fist_bone, Basis.IDENTITY, weight)
+		if not held:
+			_swing_arm(rig, rig.arm_r_bones, 1.0, angle, swing, weight)
+			_blend_joint(rig, rig.arm_r_fist_bone, Basis.IDENTITY, weight)
 
 
 func _swing_arm(

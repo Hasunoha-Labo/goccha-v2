@@ -48,9 +48,12 @@ static func under(terrain: Node3D, camera: Camera3D, screen: Vector2) -> Diction
 var _models: Array[Dictionary] = []
 var _veil: Image
 ## Whether the last thing() met an upper part so near half gone that the texture's 256 steps
-## decide which it is.
+## decide which it is, or grazed a cave-wall edge within TriangleMesh's 0.0001 m vertex snap.
 var unsure := false
 const UNSURE := 0.01
+## Twice Godot's TriangleMesh vertex snap (0.0001 m): a ray grazing a cave-wall silhouette within
+## this width can fall on either side of the edge between drawn float32 triangles and TriangleMesh.
+const EDGE_SNAP := 0.0002
 
 
 func _init(view: Node3D) -> void:
@@ -64,7 +67,7 @@ func _init(view: Node3D) -> void:
 		for part: String in walls:
 			for cell: Vector2i in walls[part]:
 				var faces: PackedVector3Array = walls[part][cell]
-				_models.append({"bounds": _around(faces), "faces": faces, "cell": cell, "upper": part == "upper"})
+				_models.append({"bounds": _around(faces), "faces": faces, "cell": cell, "upper": part == "upper", "wall": true})
 	for chunk: Node3D in view.terrain.get_children():
 		var bounds: Rect2i = chunk.get_meta("bounds")
 		var data: Dictionary = view.port.terrain(bounds.grow(1))
@@ -110,13 +113,19 @@ func thing(camera: Camera3D, screen: Vector2, from_eye := false) -> Dictionary:
 	var from := camera.global_position if from_eye else camera.project_position(screen, camera.near)
 	var along := camera.project_ray_normal(screen)
 	var best := {}
+	var best_model := {}
+	var near_misses: Array[Dictionary] = []
 	var nearest := REACH
 	unsure = false
 	for model in _models:
-		var bounds: AABB = model.bounds
+		var is_wall: bool = model.get("wall", false)
+		var bounds: AABB = model.bounds.grow(EDGE_SNAP) if is_wall else model.bounds
 		if not bounds.has_point(from) and bounds.intersects_ray(from, along) == null:
 			continue
 		var point := first_face(model.faces, from, along, model.get("sheets", false))
+		if is_wall and not point.is_finite():
+			near_misses.append(model)
+			continue
 		# The upper part of a wall that is low shows only towards one that stands.
 		if model.get("upper", false) and point.is_finite():
 			var shows := DrawnCave.shows(_veil, model.cell, point)
@@ -126,6 +135,29 @@ func thing(camera: Camera3D, screen: Vector2, from_eye := false) -> Dictionary:
 		if from.distance_to(point) < nearest:
 			nearest = from.distance_to(point)
 			best = {"cell": model.cell, "point": point, "along": nearest}
+			best_model = model
+	if not unsure and (best_model.get("wall", false) or not near_misses.is_empty()):
+		var u := along.cross(Vector3.UP if absf(along.y) < 0.9 else Vector3.RIGHT).normalized() * EDGE_SNAP
+		var v := along.cross(u)
+		var offsets: Array[Vector3] = [u, -u, v, -v]
+		if best_model.get("wall", false):
+			for off in offsets:
+				if not first_face(best_model.faces, from + off, along).is_finite():
+					unsure = true
+					break
+		if not unsure:
+			for missed in near_misses:
+				if best.has("cell") and missed.cell == best.cell:
+					continue
+				for off in offsets:
+					var grazed := first_face(missed.faces, from + off, along)
+					if grazed.is_finite() and (from + off).distance_to(grazed) < nearest:
+						if missed.get("upper", false) and DrawnCave.shows(_veil, missed.cell, grazed) < 0.5:
+							continue
+						unsure = true
+						break
+				if unsure:
+					break
 	return best
 
 

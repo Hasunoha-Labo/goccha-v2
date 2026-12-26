@@ -57,7 +57,7 @@ fn a_blow_waits_for_the_body_to_turn_to_it() {
 /// including when a passer-by stands on the way it is sent.
 #[test]
 fn a_blow_stays_aimed_wherever_the_body_is_sent_meanwhile() {
-    let laws = Laws::new(RULES, &CONTENT).unwrap();
+    let laws = Laws::new(RULES, &OWN).unwrap();
     let mut base = start();
     let (me, foe) = (base.control.0, base.individuals.creatures()[0]);
     base.individuals.fighter_mut(foe).ready = u64::MAX / 2;
@@ -170,7 +170,7 @@ fn giving_way_to_passers_by_obeys_the_turning_rule() {
     let between = |from: f64, to: f64| (to - from + 540.0).rem_euclid(360.0) - 180.0;
     let length = |(x, y): (i64, i64)| (i128::from(x).pow(2) + i128::from(y).pow(2)).isqrt() as i64;
 
-    let laws = Laws::new(RULES, &CONTENT).unwrap();
+    let laws = Laws::new(RULES, &OWN).unwrap();
     let mut rng = Lcg(373_136);
     let (mut walk_detours, mut route_detours, mut squeezed, mut files) = (0, 0, 0, 0);
 
@@ -339,7 +339,7 @@ fn creatures_obey_the_turning_rule_whatever_sends_them() {
     let length = |(x, y): (i64, i64)| (i128::from(x).pow(2) + i128::from(y).pow(2)).isqrt() as i64;
     let way = |of: MoveIntent| (i64::from(of.x()), i64::from(of.y()));
 
-    let laws = Laws::new(RULES, &CONTENT).unwrap();
+    let laws = Laws::new(RULES, &OWN).unwrap();
     let mut rng = Lcg(409_136);
     let (mut chased, mut looked, mut returned, mut braked, mut struck, mut crowded, mut files) =
         (0, 0, 0, 0, 0, 0, 0);

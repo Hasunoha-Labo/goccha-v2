@@ -16,9 +16,9 @@ const PLAYER_KEYS := ["bound", "cell", "crouched", "destination", "elevation", "
 const LAND_KEYS := ["corners", "feature", "ground", "visible"]
 const AFAR_LAND_KEYS := ["afar", "corners", "feature", "ground", "visible"]
 const ENTITY_KEYS := ["cell", "id", "kind", "last_seen_tick", "position", "visible"]
-const GROUNDS := ["grass", "road", "dirt", "water", "rock", "stone"]
-## A town's paving. The game names it, but no land has any until towns are laid out with it (#240).
-const PAVING := ["cartway", "footway"]
+const FIXTURE_GROUNDS := ["grass", "road", "dirt", "water", "rock", "stone"]
+## A generated town is paved. The hand-made lands have no town.
+const GROUNDS := FIXTURE_GROUNDS + ["cartway", "footway"]
 const FEATURES := ["", "tree", "house", "fence", "stones", "landmark", "entrance"]
 const KINDS := ["landmark", "dungeon_entrance"]
 const FIXTURE_SIZE := Vector2i(48, 40)
@@ -115,7 +115,7 @@ func _start() -> String:
 	for cell in land:
 		var entry: Dictionary = land[cell]
 		var expected := AFAR_LAND_KEYS if entry.get("afar", false) else LAND_KEYS
-		if _keys(entry) != expected or not entry.ground in GROUNDS or not entry.feature in FEATURES:
+		if _keys(entry) != expected or not entry.ground in FIXTURE_GROUNDS or not entry.feature in FEATURES:
 			return "unexpected land entry %s %s" % [cell, entry]
 		var c: Vector4i = entry.corners
 		if mini(mini(c.x, c.y), mini(c.z, c.w)) < 0 \
@@ -301,7 +301,7 @@ func _check_terrain(t: Dictionary, origin: Vector2i, size: Vector2i, land: Dicti
 		return "unexpected terrain keys %s" % [_keys(t)]
 	if not t.origin is Vector2i or not t["size"] is Vector2i or t.origin != origin or t["size"] != size:
 		return "wrong terrain bounds %s %s" % [t.origin, t["size"]]
-	if not t.ground_names is PackedStringArray or t.ground_names != PackedStringArray(GROUNDS + PAVING + ["unknown"]) \
+	if not t.ground_names is PackedStringArray or t.ground_names != PackedStringArray(GROUNDS + ["unknown"]) \
 			or not t.natural_names is PackedStringArray or t.natural_names != PackedStringArray(["", "tree"]):
 		return "wrong terrain names"
 	var stride := size.x + 1
@@ -326,7 +326,7 @@ func _check_terrain(t: Dictionary, origin: Vector2i, size: Vector2i, land: Dicti
 		kinds[entry.ground] = true
 		trees += int(tree)
 		checked += 1
-	if checked == 0 or (fixture and (not kinds.has_all(GROUNDS) or trees == 0)):
+	if checked == 0 or (fixture and (not kinds.has_all(FIXTURE_GROUNDS) or trees == 0)):
 		return "missing terrain comparisons: %s trees=%d" % [kinds, trees]
 	print("terrain seed=%d cells=%d grounds=%d trees=%d" % [SEED, checked, kinds.size(), trees])
 	return ""
@@ -811,7 +811,7 @@ func _seeded_region() -> String:
 		if world == null:
 			return "failed to create radius %s" % radius
 		var view := world.snapshot()
-		if world.land(0)[view.player.cell].ground != "road":
+		if world.land(0)[view.player.cell].ground != "cartway":
 			return "outskirts missing"
 		var building := false
 		var landmark := false

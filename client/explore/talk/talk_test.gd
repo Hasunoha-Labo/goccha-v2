@@ -406,6 +406,14 @@ func _the_view_fits_what_changes() -> String:
 	return "" if moved > 12 else "only %d changes asked for another distance" % moved
 
 
+## A house of the towns whose wall begins with `cell` and which lies beyond it, `beyond`-wards.
+func _wall(cell: Vector2i, beyond: Vector2i) -> void:
+	var house: Dictionary = Field.houses("house")[1]
+	var size := Vector2i(house.storeys[0].rows[0].length(), house.storeys[0].rows.size())
+	var back := Vector2i(int(beyond.x < 0), int(beyond.y < 0)) * (size - Vector2i.ONE)
+	field.build(house, cell - back - Vector2i(absi(beyond.y), absi(beyond.x)) * (size / 2))
+
+
 ## With a house at the traveller's back or the other's, whichever way they stand, nothing is before the
 ## two from head to foot, nor before their sides.
 func _a_wall_behind_is_gone_round() -> String:
@@ -413,7 +421,7 @@ func _a_wall_behind_is_gone_round() -> String:
 		for behind: float in [1.0, -2.0]:
 			await _set_up(func() -> void:
 				field.truth[Vector2i(13, 20)].feature = ""
-				field.truth[Vector2i((START + way * behind).floor())].feature = "house")
+				_wall(Vector2i((START + way * behind).floor()), Vector2i(way * signf(behind))))
 			_stand_and_talk(START - way * 0.9)
 			var hides := _before_the_two(drive.view.camera.global_position)
 			if hides != "":
@@ -421,7 +429,7 @@ func _a_wall_behind_is_gone_round() -> String:
 	return ""
 
 
-## Among houses or trees, however the two stand: where a level view from farther round shows both from
+## Among towers or trees, however the two stand: where a level view from farther round shows both from
 ## side to side, the talk's view does so too, and from no higher up.
 func _the_free_side_is_found() -> String:
 	var dice := RandomNumberGenerator.new()
@@ -432,7 +440,7 @@ func _the_free_side_is_found() -> String:
 		for k in 5:
 			var aside := Vector2i(dice.randi_range(-2, 2), dice.randi_range(-2, 2))
 			if aside != Vector2i.ZERO:
-				cells[Vector2i(START.floor()) + aside].feature = ["house", "tree"][i % 2]
+				cells[Vector2i(START.floor()) + aside].feature = ["landmark", "tree"][i % 2]
 		var way := Vector2.from_angle(dice.randf() * TAU) * dice.randf_range(0.7, 1.4)
 		cells[Vector2i((START + way).floor())].feature = ""
 		await _set_up(func() -> void: field.truth[Vector2i(13, 20)].feature = "", cells)
@@ -490,12 +498,17 @@ func _what_hides_the_other_gives_way() -> String:
 		var cell := Vector2i(beside) + Vector2i.DOWN
 		await _set_up(func() -> void:
 			field.truth[Vector2i(13, 20)].feature = ""
-			field.truth[cell].feature = kind)
+			if kind == "house":
+				_wall(cell, Vector2i.DOWN)
+			else:
+				field.truth[cell].feature = kind)
 		field.people[SPEAKER] = beside
 		_frames(0.5)
 		drive.view.orders.give("talk", {"kind": Pointer.PERSON, "id": SPEAKER})
 		_frames(1.5)
-		var thin := "Thin_%d_%d" % [cell.x, cell.y]
+		# A house goes by the first of its cells.
+		var place := cell if kind == "tree" else drive.view.houses.standing(cell).cell as Vector2i
+		var thin := "Thin_%d_%d" % [place.x, place.y]
 		var seen := {}
 		for yaw: float in [0.0, 180.0]:
 			drive.view.camera.yaw = yaw
@@ -506,7 +519,7 @@ func _what_hides_the_other_gives_way() -> String:
 	return ""
 
 
-## Between houses, trees, rock and mounds: wherever the player turns the view, the eye is in none of it.
+## Beside a house, between towers, trees, rock and mounds: wherever the player turns the view, the eye is in none of it.
 func _the_eye_stands_in_nothing() -> String:
 	var dice := RandomNumberGenerator.new()
 	dice.seed = 11
@@ -519,11 +532,12 @@ func _the_eye_stands_in_nothing() -> String:
 			if Vector2(cell - Vector2i(START.floor())).length() < 1.9:
 				continue
 			match dice.randi() % 4:
-				0: cells[cell].feature = "house"
+				0: cells[cell].feature = "landmark"
 				1: cells[cell].feature = "tree"
 				2: cells[cell].ground = "rock"
 				3: ScriptedWorld.mound(cells, cell, dice.randi_range(1, 6))
-		await _set_up(func() -> void: pass, cells)
+		var side: Vector2i = [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT][i % 4]
+		await _set_up(func() -> void: _wall(Vector2i(START.floor()) + side * 2, side), cells)
 		var camera: FreeCamera = drive.view.camera
 		drive.view.orders.give("talk", {"kind": Pointer.PERSON, "id": SPEAKER})
 		_frames(0.8)

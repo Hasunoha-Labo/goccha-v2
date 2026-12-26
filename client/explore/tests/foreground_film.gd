@@ -128,7 +128,18 @@ func _descend() -> String:
 
 
 func _meet() -> String:
-	var failure := CryptByStart.go(port, [CryptByStart.MEET], drive.frame.bind(1.0 / 60.0))
+	var step := drive.frame.bind(1.0 / 60.0)
+	var failure := CryptByStart.go(port, CryptByStart.DOWN[0], step)
+	if failure != "":
+		return failure
+	for pressed in [true, false]:
+		var key := InputEventKey.new()
+		key.physical_keycode = KEY_PERIOD
+		key.shift_pressed = true
+		key.pressed = pressed
+		root.push_input(key)
+	drive.frame()
+	failure = CryptByStart.go(port, CryptByStart.BATS, step)
 	return "nothing met below" if failure == "" and _foe().is_empty() else failure
 
 

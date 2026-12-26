@@ -5,7 +5,7 @@ use crate::tables::{Rows, Tables};
 use crate::wayfarer::{Manner, PLAIN, Turn, Visit, live};
 use crate::ways::{Ways, dungeons};
 use crate::{cli, stage};
-use goccha_sim::explore::TICKS_PER_SECOND;
+use goccha_sim::explore::{TICKS_PER_SECOND, WALK_MILLIMETRES_PER_SECOND};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -154,7 +154,7 @@ pub fn run(setup: &Setup) -> Result<(String, String), String> {
 
 const TICKS_PER_MINUTE: f64 = (60 * TICKS_PER_SECOND) as f64;
 /// Of the traveller at full speed.
-const METRES_PER_MINUTE: f64 = 144.0;
+const METRES_PER_MINUTE: f64 = (60 * WALK_MILLIMETRES_PER_SECOND) as f64 / 1000.0;
 
 fn minutes(ticks: u64) -> f64 {
     ticks as f64 / TICKS_PER_MINUTE

@@ -1,6 +1,8 @@
 use super::*;
 use crate::explore::definitions::{json, to_value};
-use crate::explore::items::shipped::{CLAD, CONTENT, beetle, cached, edited};
+use crate::explore::items::shipped::{
+    CLAD, CONTENT, OWN, beetle, beetle_below, cached, def_item_weight, edited,
+};
 use crate::explore::*;
 use goccha_items::Wear;
 
@@ -37,6 +39,7 @@ fn persisted_pickup_and_refusal_during_commute_continue_through_return() {
     // The shipped one stays at the store nearly all day.
     let stay = [("/schedule/dwell_seconds", 3)];
     let content = edited(&CONTENT, Kind::Shopkeeper, None, stay);
+    let stone_g = def_item_weight(&content, "stone_chunk");
     let mut live = World::seeded(7, &input, Some(&content)).unwrap();
     let resident = live.individuals.residents()[0];
     let home = *live.individuals.resident_mut(resident).0;
@@ -78,7 +81,7 @@ fn persisted_pickup_and_refusal_during_commute_continue_through_return() {
             Some(1) if worked => {
                 assert_eq!(*position, home);
                 let bag = other.objects().bag;
-                assert_eq!((bag.used_slots, bag.weight_g), (1, 2400));
+                assert_eq!((bag.used_slots, bag.weight_g), (1, stone_g));
                 assert_eq!(bag.items[0].observed_id, stone.observed_id);
                 return;
             }
@@ -339,7 +342,7 @@ mod expedition {
 
     fn texts() -> Texts {
         (
-            CONTENT.clone(),
+            OWN.clone(),
             content("knowledge/appraisal.tsv"),
             content("../client/combat.tsv"),
             content("vitals/metabolism.tsv"),
@@ -351,7 +354,30 @@ mod expedition {
     /// kit over the threshold; the shipped silver one is lighter than iron.
     fn heavy_texts() -> Texts {
         let mut texts = texts();
-        texts.0 = cached(&texts.0, "gold");
+        let gold = cached(&texts.0, "gold");
+        let max_g = gold.ability_effects().ordinary_load_g.get();
+        let overburdened_pm: u32 = texts
+            .3
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("burden\toverburdened\t")?
+                    .split('\t')
+                    .next()?
+                    .parse()
+                    .ok()
+            })
+            .unwrap();
+        let threshold_g = (u64::from(max_g) * u64::from(overburdened_pm)).div_ceil(1000) as u32;
+        let scroll_g = crate::explore::items::shipped::def_item_weight(&gold, "scroll_identify");
+        let ration_g = crate::explore::items::shipped::def_item_weight(&gold, "travel_ration");
+        let departure_g = crate::explore::items::shipped::def_departure_weight(&gold, None);
+        let stone_g = threshold_g + scroll_g + ration_g + 150 - departure_g;
+        texts.0 = edited(
+            &gold,
+            Kind::Item,
+            Some("stone_chunk"),
+            [("/base_weight_grams", stone_g)],
+        );
         texts
     }
 
@@ -575,5 +601,162 @@ mod expedition {
             ));
         }
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+}
+
+mod houses {
+    use super::*;
+    use crate::explore::area::{Misfit, covered, level_town};
+    use crate::explore::definitions::Value;
+    use goccha_map::{Building, Facing};
+
+    /// Three buildings in a row on level grass, apart from each other, each with its place.
+    fn row(role: BuildingRole, front: Facing, draw: u64) -> (Area, Vec<(EntityId, Building)>) {
+        let houses = [0, 1, 2].map(|n| {
+            let at = Cell::new(3 + 18 * n, 3);
+            (role, at, front, draw + n as u64)
+        });
+        level_town((60, 24), &houses)
+    }
+
+    fn roles() -> impl Iterator<Item = BuildingRole> {
+        use BuildingRole::*;
+        use Livelihood::*;
+        let work = [Farming, Fishing, Forestry, Mining, Trade].map(Workshop);
+        [GeneralStore, TavernInn, TownHall, Chapel, House]
+            .into_iter()
+            .chain(work)
+    }
+
+    #[test]
+    fn every_building_stands_after_a_load_as_it_did_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("house.save");
+        for role in roles() {
+            for front in [Facing::South, Facing::East, Facing::North, Facing::West] {
+                for draw in 0..4 {
+                    let (mut area, all) = row(role, front, 3 * draw);
+                    area.raise(all.clone()).unwrap();
+                    let world = World::from_surface(area, 0, SurfaceTuning::STANDARD);
+                    world.save(&file).unwrap();
+                    let again = World::resume(&file).unwrap();
+                    assert_eq!(again.area, world.area);
+                    assert!(again.area.built().eq(all.iter().map(|(id, b)| (*id, b))));
+                    std::fs::remove_file(&file).unwrap();
+                }
+            }
+        }
+    }
+
+    /// A save whose buildings do not fit its land, and whether it is refused as another build's or
+    /// as damaged.
+    #[test]
+    fn a_building_that_contradicts_its_land_is_refused() {
+        type Change = fn(&mut WorldState);
+        fn edit(state: &mut WorldState, change: impl Fn(&mut Value)) {
+            let mut building = state.buildings[0].1.parse().unwrap();
+            change(&mut building);
+            state.buildings[0].1 = building.to_string();
+        }
+        let (mut area, all) = row(BuildingRole::GeneralStore, Facing::South, 0);
+        area.raise(all).unwrap();
+        let world = World::from_surface(area, 0, SurfaceTuning::STANDARD);
+        let told = |change: Change| {
+            let mut state = world.save_state();
+            change(&mut state);
+            let bytes = encode(&state, None, None, None, None, None).unwrap();
+            check(&bytes, &Expected::new(Definitions::default())).map(|_| ())
+        };
+        assert!(told(|_| ()).is_ok());
+        let foreign: [Change; 3] = [
+            |s| edit(s, |b| b["use"] = json!("house")),
+            |s| edit(s, |b| b["use"] = json!("observatory")),
+            |s| edit(s, |b| b["look"]["form"] = json!("onion")),
+        ];
+        for (n, change) in foreign.into_iter().enumerate() {
+            let told = told(change);
+            assert!(
+                matches!(told, Err(SaveError::IncompatibleDefinitions)),
+                "{n}: {told:?}"
+            );
+        }
+        let damaged: [Change; 9] = [
+            |s| edit(s, |b| b["at"] = json!([4, 3])),
+            |s| edit(s, |b| b["at"] = json!([-4, 3])),
+            |s| {
+                edit(s, |b| {
+                    b["storeys"] = json!([{ "rows": ["###", "#.#", "#d#"] }])
+                })
+            },
+            |s| edit(s, |b| b["storeys"] = json!([])),
+            |s| s.buildings[0].1.truncate(20),
+            |s| s.buildings[0].0 = EntityId(9),
+            |s| s.buildings[1].0 = EntityId(1),
+            |s| s.buildings[1] = s.buildings[0].clone(),
+            |s| drop(s.buildings.pop()),
+        ];
+        for (n, change) in damaged.into_iter().enumerate() {
+            let told = told(change);
+            assert!(matches!(told, Err(SaveError::Invalid)), "{n}: {told:?}");
+        }
+    }
+
+    #[test]
+    fn no_building_goes_up_on_a_slope_or_where_the_land_has_none() {
+        let (area, all) = row(BuildingRole::House, Facing::East, 1);
+        let cells: Vec<_> = covered(&all[0].1).collect();
+        for &cell in &cells {
+            let mut bare = area.clone();
+            let (ground, feature) = (Ground::Grass, None);
+            bare.set_tile(cell, Tile { ground, feature });
+            assert_eq!(bare.raise(all.clone()), Err(Misfit::Place));
+            for corner in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let mut slope = area.clone();
+                slope.set_height(Cell::new(cell.x + corner.0, cell.y + corner.1), 5);
+                assert_eq!(slope.raise(all.clone()), Err(Misfit::Place));
+            }
+        }
+    }
+
+    #[test]
+    fn building_at_near_i32_limits_is_refused_without_overflow() {
+        let (area, all) = row(BuildingRole::House, Facing::South, 0);
+        let mut valid = area.clone();
+        valid.raise(all.clone()).unwrap();
+        let world = World::from_surface(valid, 0, SurfaceTuning::STANDARD);
+        let extremes = [
+            i32::MAX,
+            i32::MAX - 1,
+            i32::MAX - 2,
+            i32::MAX - 4,
+            i32::MAX - 16,
+            i32::MIN,
+            i32::MIN + 1,
+            -1,
+        ];
+        let mut tested = 0;
+        for &x in &extremes {
+            for &y in &[3, i32::MAX, i32::MAX - 2, i32::MIN] {
+                let mut shifted = all.clone();
+                shifted[0].1.at = Cell::new(x, y);
+                assert_eq!(
+                    area.clone().raise(shifted),
+                    Err(Misfit::Place),
+                    "raise at ({x}, {y})"
+                );
+                let mut state = world.save_state();
+                let mut value: Value = state.buildings[0].1.parse().unwrap();
+                value["at"] = json!([x, y]);
+                state.buildings[0].1 = value.to_string();
+                let bytes = encode(&state, None, None, None, None, None).unwrap();
+                let res = check(&bytes, &Expected::new(Definitions::default())).map(|_| ());
+                assert!(
+                    matches!(res, Err(SaveError::Invalid)),
+                    "save check at ({x}, {y}): {res:?}"
+                );
+                tested += 1;
+            }
+        }
+        assert!(tested >= 32);
     }
 }

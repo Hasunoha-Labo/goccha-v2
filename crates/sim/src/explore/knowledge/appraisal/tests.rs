@@ -5,7 +5,7 @@ use crate::explore::{
     appraisal::{KnowledgeSource, OWN_TABLE},
     fixture,
     identity::Control,
-    items::shipped::{CONTENT, circulating, unweighed},
+    items::shipped::{OWN, circulating, def_gear_weight, def_hardness, def_plate_depth, unweighed},
     step,
 };
 use std::path::Path;
@@ -24,7 +24,7 @@ fn born(w: &mut World, change: impl FnOnce(&mut Able)) {
         intellect: 11,
     };
     change(&mut born);
-    let effects = *CONTENT.ability_effects();
+    let effects = *OWN.ability_effects();
     w.individuals
         .give_abilities(w.control.0, Abilities { born, effects });
 }
@@ -33,16 +33,18 @@ fn scene(text: &str, material: &str, broken: bool) -> World {
     let mut w = World::new(fixture::frontier(), 11);
     born(&mut w, |_| ());
     let at = w.observe().player.position;
-    let catalog = crate::explore::catalog(&CONTENT);
+    let catalog = crate::explore::catalog(&OWN);
     let mut armor = catalog.equipment("scale_armor", material).unwrap();
+    let mut spare = catalog.equipment("vest", material).unwrap();
     if broken {
         armor.damage(u32::MAX);
+        spare.damage(u32::MAX);
     }
     step::populate(
         &mut w.individuals,
         &w.area,
         w.tuning,
-        [(1, (at, armor.clone())), (2, (at, armor))].into(),
+        [(1, (at, armor)), (2, (at, spare))].into(),
         [(
             1,
             (
@@ -98,28 +100,28 @@ fn conceals(material: &str) {
     let (shown, other) = (a.objects(), b.objects());
     assert_eq!(unweighed(shown), unweighed(other));
     // Each shows its own weight and nothing else of its own.
+    let iron_armor_g = def_gear_weight(&OWN, "scale_armor", "iron");
     let row = &a.objects().bag.items[0];
-    assert_eq!((row.name.as_str(), row.weight_g), ("未鑑定の鱗鎧", 6200));
+    assert_eq!(
+        (row.name.as_str(), row.weight_g),
+        ("未鑑定の鱗鎧", iron_armor_g)
+    );
     assert_eq!(row.gear_stats, None);
     assert!(
         row.actions.contains(&crate::explore::ItemAction::Equip),
         "broken state stays hidden"
     );
-    let catalog = crate::explore::catalog(&crate::explore::items::shipped::CONTENT);
-    let real = catalog
-        .equipment("scale_armor", material)
-        .unwrap()
-        .weight_g();
+    let real = def_gear_weight(&OWN, "scale_armor", material);
     let bag = b.objects().bag;
     assert_eq!((bag.items[0].weight_g, bag.weight_g), (real, real));
     assert_eq!(a.identify(id).unwrap().material.as_deref(), Some("iron"));
-    assert_eq!(a.objects().bag.weight_g, 6200);
+    assert_eq!(a.objects().bag.weight_g, iron_armor_g);
     assert_eq!(a.objects().bag.items[0].name, "鉄製の鱗鎧");
     assert_eq!(
         a.objects().bag.items[0].gear_stats,
         Some(crate::explore::GearStats::Armor {
-            thickness: 219,
-            hardness: 60,
+            thickness: def_plate_depth(&OWN, "scale_armor"),
+            hardness: def_hardness(&OWN, "iron"),
         })
     );
     let broken = b.clone();
@@ -385,7 +387,7 @@ mod checkpoint {
         .unwrap();
         born(&mut w, |_| ());
         let at = w.observe().player.position;
-        let catalog = crate::explore::catalog(&CONTENT);
+        let catalog = crate::explore::catalog(&OWN);
         let mut broken = catalog.equipment("scale_armor", "iron").unwrap();
         broken.damage(u32::MAX);
         let fine = catalog.equipment("scale_armor", "adamantite").unwrap();
@@ -498,7 +500,7 @@ mod checkpoint {
         use std::panic::{AssertUnwindSafe, catch_unwind};
         let dir = tempfile::tempdir().unwrap();
         let (slot, damaged) = (dir.path().join("journey"), dir.path().join("damaged"));
-        let items = &*CONTENT;
+        let items = &*OWN;
         let defaults = rules();
         let defs = with(items, Some(&defaults));
         let (w, _) = practiced();
@@ -545,7 +547,7 @@ mod checkpoint {
 
     #[test]
     fn progress_continues_after_the_writer_exits() {
-        let items = &*CONTENT;
+        let items = &*OWN;
         if let Some(dir) = std::env::var_os(SLOT) {
             let dir = Path::new(&dir);
             let defaults = rules();
@@ -633,7 +635,7 @@ mod checkpoint {
     fn other_or_missing_definitions_never_load_or_replace_progress() {
         let dir = tempfile::tempdir().unwrap();
         let slot = dir.path().join("journey");
-        let items = &*CONTENT;
+        let items = &*OWN;
         let defaults = rules();
         let (w, ids) = practiced();
         w.save_with(&slot, with(items, Some(&defaults))).unwrap();

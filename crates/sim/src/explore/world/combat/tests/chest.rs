@@ -338,8 +338,12 @@ fn two_unidentified_pieces_tell_neither_their_materials_nor_whether_they_differ(
         ["silver", "silver"],
         ["cloth", "bronze"],
     ];
+    let expected = shipped::def_gear_weight(&OWN, "sword", pairs[0][0]);
     let weights = pairs.as_flattened().iter();
-    assert!(weights.clone().all(|m| gear("sword", m).weight_g() == 3240));
+    assert!(weights.clone().all(|m| {
+        let g = gear("sword", m).weight_g();
+        g == shipped::def_gear_weight(&OWN, "sword", m) && g == expected
+    }));
     let alike = swords_everywhere(["bronze", "bronze"], false);
     for told in &alike {
         assert_eq!(materials(told), [const { [None, None] }; 5]);

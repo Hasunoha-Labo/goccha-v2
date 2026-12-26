@@ -153,7 +153,7 @@ impl Audit {
             now.individuals.admit(&mut self.census, &new);
             self.made.extend(new);
         }
-        let found = now.individuals.audit(&now.area, &self.census);
+        let found = now.individuals.audit(&now.area, &self.census, now.tick);
         found.map_err(|flaw| self.breach(flaw))
     }
 
@@ -183,7 +183,7 @@ impl Audit {
         let mut eligible = permit.eligible.into_iter();
         let found = match eligible.find(|&id| !now.individuals.alive(id)) {
             Some(gone) => {
-                let sound = |census: &Census| now.individuals.audit(&now.area, census);
+                let sound = |census: &Census| now.individuals.audit(&now.area, census, now.tick);
                 self.census.forget(gone, sound)
             }
             None => Err(Flaw::Unspent),

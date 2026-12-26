@@ -3,8 +3,8 @@ extends SceneTree
 ## just pixels:
 ## In the seeded region as a new game opens it, each hour is drawn twice from one camera, once
 ## with the memory filter on everything perceived and once without, so only the filter differs.
-## The hour is set on the light alone; the world does not move. fog.gd's rule holds for each
-## surface but DARK: remembered stays under 0.8 of what it was in sight. The ground, trees and
+## The hour is set on the light alone; the world does not move. fog.gd's rule holds for every
+## surface: remembered stays under 0.8 of what it was in sight. The ground, trees and
 ## rock carry no filter. It needs real pixels, so smoke cannot run it; daylight_test.gd checks what it can.
 
 const Driver := preload("res://explore/tests/driver.gd")
@@ -12,18 +12,12 @@ const Daylight := preload("res://explore/daylight.gd")
 const LandView := preload("res://explore/land_view.gd")
 const LUMA := Vector3(0.2126, 0.7152, 0.0722)
 const LIMIT := 0.8
-## The one surface let off LIMIT, and only as far as it goes at noon. A gap older than the light
-## by the hour: main at 98252b57, with its one fixed light, draws it at 0.848 (18805 pixels).
-const DARK := "house dark"
-## Between two readings of one light.
-const SLACK := 0.005
 const STEP := 2
 ## A surface with fewer sampled pixels says more about its edges than about itself.
 const LEAST := 150
 
 var drive: Driver
 var failure := ""
-var limits := {}
 
 
 func _initialize() -> void:
@@ -34,6 +28,7 @@ func _run() -> void:
 	var view: Node3D = load(Driver.SCENE).instantiate()
 	root.add_child(view)
 	view.set_process(false)
+	view.houses.synchronous = true
 	drive = Driver.new(self, null, null, view)
 	drive.frame()
 	view.get_node("Hud").hide()
@@ -47,7 +42,6 @@ func _run() -> void:
 	var times := hours.keys()
 	times.sort()
 	print("time\t%s" % "\t".join(surfaces.keys()))
-	await _compare("noon", Daylight.look(12 * 60, false), surfaces)
 	for at: int in times:
 		await _compare("%02d:%02d" % [at / 60, at % 60], Daylight.look(at, false), surfaces)
 	print("sampled pixels\t%s" % "\t".join(surfaces.values().map(func(p: Array) -> String: return str(p.size()))))
@@ -74,18 +68,26 @@ func _compare(time: String, look: Dictionary, surfaces: Dictionary) -> void:
 	for surface: String in surfaces:
 		var before := _mean(seen, surfaces[surface])
 		var after := _mean(remembered, surfaces[surface])
-		row.append("%.3f/%.3f=%.2f" % [after, before, after / before])
-		if time == "noon":
-			limits[surface] = maxf(LIMIT, after / before + SLACK) if surface == DARK else LIMIT
-		if after >= limits[surface] * before and failure == "":
-			failure = "%s is %.2f as bright remembered as in sight at %s" % [surface, after / before, time]
+		row.append("%.3f/%.3f=%.4f" % [after, before, after / before])
+		if after >= LIMIT * before and failure == "":
+			failure = "%s is %.4f as bright remembered as in sight at %s" % [surface, after / before, time]
 	print("\t".join(row))
 
 
-func _picture(overlay: Material) -> Image:
+func _drawn() -> Array[MeshInstance3D]:
+	var found: Array[MeshInstance3D] = []
 	for node: Node in drive.view.land.get_children():
 		if node is MeshInstance3D:
-			node.material_overlay = overlay
+			found.append(node)
+	for house: Node in drive.view.houses.get_children():
+		for body: MeshInstance3D in house.outside.bodies:
+			found.append(body)
+	return found
+
+
+func _picture(overlay: Material) -> Image:
+	for node in _drawn():
+		node.material_overlay = overlay
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 	return root.get_texture().get_image()
@@ -123,6 +125,8 @@ func _surfaces() -> Dictionary:
 		if node is MeshInstance3D and node.has_meta("cell"):
 			var kind: String = known[node.get_meta("cell")].feature
 			kinds.get_or_add(kind if kind != "" else "site", []).append(node)
+	for house: Node in drive.view.houses.get_children():
+		kinds.get_or_add("house", []).append_array(house.outside.bodies)
 	var plain := await _picture(black)
 	var found := {}
 	for kind: String in kinds:

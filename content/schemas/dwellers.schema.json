@@ -27,7 +27,7 @@
   ],
   "$defs": {
     "Dweller": {
-      "description": "All of one entry wait together, in a room that nobody sees from the arrival and that leaves a\nway past to what the floor holds. A floor without such a room goes without.",
+      "description": "All of one entry wait together, in a room that nobody sees from the arrival and that leaves a\nway past to what the floor holds. A floor without such a room goes without. Two entries of one\ncreature are two who live apart.",
       "type": "object",
       "properties": {
         "count": {

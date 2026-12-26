@@ -154,20 +154,19 @@ fn a_body_is_noticed_by_its_size_along_a_clear_line_and_named_only_near() {
     let reach = f64::from(longest * 73).clamp(8.0 * 1024.0, 160.0 * 1024.0);
     let (mut mouths_seen, mut mouths_missed, mut mouths_near) = (0, 0, 0);
     for i in 0..80 {
-        let mut at = Cell::new(draw.from(8, 180), draw.from(2, 58));
+        let mut at = Cell::new(draw.from(8, 198), draw.from(2, 58));
         if i % 2 == 0 {
             let target = if i % 8 == 0 { 8.0 } else { reach / 1024.0 };
-            let dir = apart(at.center(), from).max(1.0);
-            let scale = (target * 1024.0 + f64::from(draw.from(-2 * M, 2 * M))) / dir;
-            at = Cell::new(
-                (4 + (f64::from(at.x - 4) * scale) as i32).clamp(8, 180),
-                (30 + (f64::from(at.y - 30) * scale) as i32).clamp(2, 58),
-            );
+            let want = target + f64::from(draw.from(-4, 4));
+            let lim = ((target as i32) / 2).clamp(2, 20);
+            let dy = draw.from(-lim, lim);
+            let dx = (want * want - f64::from(dy * dy)).max(16.0).sqrt() as i32;
+            at = Cell::new((4 + dx).clamp(8, 198), (30 + dy).clamp(2, 58));
         }
         let dist = apart(at.center(), from);
         for (blocked, meadow) in [(false, &mut open), (true, &mut walled)] {
             let mut area = meadow.w.area.clone();
-            area.open_entrances(vec![at], SiteRole::Entrance(EntranceKind::RockCave));
+            area.open_entrances(vec![at], SiteRole::Entrance(EntranceKind::RockCave), &[]);
             let w = World::new(area, 7);
             let tile = w.land_at(at);
             let place = w.observe().entities.into_iter().find(|e| e.cell == at);
@@ -186,6 +185,11 @@ fn a_body_is_noticed_by_its_size_along_a_clear_line_and_named_only_near() {
                     near.then_some(SiteRole::Entrance(EntranceKind::RockCave)),
                     "cave mouth role leaked at {at:?} ({dist})"
                 );
+                assert_eq!(
+                    w.observed_walk_steps(place.id).is_some(),
+                    near,
+                    "cave mouth walk_steps leaked at {at:?} ({dist})"
+                );
                 assert_eq!(w.land_is_near(at), near, "afar flag at {at:?}");
                 assert_eq!(w.land_afar().contains(&at), !near, "land_afar at {at:?}");
                 let resumed = w.save_state().rebuild().unwrap();
@@ -202,6 +206,90 @@ fn a_body_is_noticed_by_its_size_along_a_clear_line_and_named_only_near() {
     assert!(
         mouths_seen > 15 && mouths_missed > 15 && mouths_near > 2,
         "{mouths_seen} {mouths_missed} {mouths_near}"
+    );
+    // Real 3x3 rock outcrop cave mouths: the 8 surrounding Ground::Rock cells are terrain (never
+    // noticed from afar and block sight from behind/sides), while from the open south side the
+    // mouth follows the size rule without leaking RockCave or walk_steps beyond 8 m.
+    let outcrop = crate::explore::surface::mouths::OUTCROP;
+    let mouth_at = Cell::new(30, 30);
+    let mut area = open.w.area.clone();
+    area.open_entrances(
+        vec![mouth_at],
+        SiteRole::Entrance(EntranceKind::RockCave),
+        &outcrop,
+    );
+    let mut base = World::new(area, 7);
+    let mut south_afar = 0;
+    let mut south_near = 0;
+    let mut hidden_behind = 0;
+    for (dx, dy) in [
+        (0, 4),
+        (0, 7),
+        (0, 12),
+        (0, 24),
+        (-3, 18),
+        (4, 20),
+        (0, -4),
+        (0, -6),
+        (-4, -1),
+        (4, -1),
+        (-3, 0),
+        (3, 0),
+    ] {
+        let eye = Cell::new(mouth_at.x + dx, mouth_at.y + dy);
+        let mut w = base.clone();
+        w.individuals.move_character(w.control.0, |p, _, _| {
+            *p = eye.center();
+        });
+        w.individuals.remember(w.control.0, Default::default());
+        w.advance(TICK_MICROS);
+        let tile = w.land_at(mouth_at);
+        let place = w
+            .observe()
+            .entities
+            .into_iter()
+            .find(|e| e.cell == mouth_at);
+        if dy <= 0 {
+            assert_eq!(tile, None, "mouth leaked behind rock from ({dx},{dy})");
+            assert_eq!(
+                place, None,
+                "mouth entity leaked behind rock from ({dx},{dy})"
+            );
+            hidden_behind += 1;
+        } else {
+            let dist = apart(mouth_at.center(), eye.center());
+            let near = dist <= 8.0 * 1024.0;
+            assert!(tile.is_some(), "mouth unseen from south ({dx},{dy})");
+            let place = place.expect("mouth entity from south");
+            assert_eq!(
+                place.detail,
+                near.then_some(SiteRole::Entrance(EntranceKind::RockCave)),
+                "detail leaked from south ({dx},{dy})"
+            );
+            assert_eq!(
+                w.observed_walk_steps(place.id).is_some(),
+                near,
+                "walk_steps leaked from south ({dx},{dy})"
+            );
+            if !near {
+                for &(ox, oy) in &outcrop {
+                    let rc = Cell::new(mouth_at.x + ox, mouth_at.y + oy);
+                    assert_eq!(
+                        w.land_at(rc),
+                        None,
+                        "outcrop rock {rc:?} reported from afar at ({dx},{dy})"
+                    );
+                }
+                south_afar += 1;
+            } else {
+                south_near += 1;
+            }
+        }
+    }
+    let _ = &mut base;
+    assert!(
+        south_afar >= 4 && south_near >= 2 && hidden_behind >= 6,
+        "{south_afar} {south_near} {hidden_behind}"
     );
 }
 

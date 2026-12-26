@@ -1,11 +1,13 @@
 extends SceneTree
 ## Real equipping in the real world: the departure's gear is picked up, worn, swapped and taken
 ## off through the bridge, and the protagonist on screen shows what the public rows say after
-## each command, on the next frame, paused or not.
+## each command, on the next frame, paused or not. In a game that is played, armour never worn before
+## comes some frames later and holds nothing up (worn_wait_test.gd has every way that goes).
 
 const Driver := preload("res://explore/tests/driver.gd")
 const Cases := preload("res://explore/tests/case_runner.gd")
 const ItemLook := preload("res://explore/item_look.gd")
+const PersonView := preload("res://explore/person_view.gd")
 const WorldPort := preload("res://explore/world_port.gd")
 
 var drive: Driver
@@ -22,7 +24,7 @@ func _run() -> void:
 	var world: GocchaExplore = GocchaExplore.expedition(7, 64, texts[0], texts[1], texts[2], texts[3], texts[4]).world
 	drive = Driver.new(self, world)
 	view = drive.view
-	await Cases.run(self, [_starts_bare, _wears_and_swaps, _changes_while_paused, _takes_off],
+	await Cases.run(self, [_starts_bare, _wears_and_swaps, _changes_while_paused, _takes_off, _new_armour_comes_when_it_is_worked_out],
 			drive.dispose, func(count: int) -> String: return "worn gear in the world: %d cases" % count)
 
 
@@ -80,6 +82,30 @@ func _takes_off() -> String:
 		if failure != "":
 			return "taking off %s: %s" % [step[0], failure]
 	return ""
+
+
+func _new_armour_comes_when_it_is_worked_out() -> String:
+	PersonView.at_once = false
+	# As if nobody had worn any: looks are kept by the rig's name.
+	view.player.body().identity = "worn gear"
+	view.player.body().redraw()
+	drive.frame()
+	bare = view.player.body_mesh().mesh
+	for step: Array in [["vest", ""], ["sword", "sword"]]:
+		var failure := _command(step[0], BagContract.EQUIP)
+		if failure == "":
+			drive.frame()
+			failure = "" if view.player.worn().hand == step[1] else "the hand has '%s'" % view.player.worn().hand
+		if failure != "":
+			return "equipping %s: %s" % [step[0], failure]
+		if step[0] == "vest" and view.player.body_mesh().mesh != bare:
+			return "the vest was worked out while the frame waited"
+	var told := Time.get_ticks_msec()
+	while view.player.worn().body != "vest" and Time.get_ticks_msec() - told < 20000:
+		await process_frame
+		drive.frame()
+	PersonView.at_once = true
+	return _shows("sword", "vest")
 
 
 ## Gives the bag command for the carried piece that looks like `key`, picking it up first.

@@ -1,14 +1,14 @@
 extends "res://explore/tests/glass_shot.gd"
 ## Holds that nothing of what is seen through is left on a body once the view is as near as in a
 ## talk, whichever way it is turned: below ground, where the eye then stands in a wall, and behind a
-## house and a tree. The picture of the player and of somebody beside them is the same to the last
+## tower and a tree. The picture of the player and of somebody beside them is the same to the last
 ## pixel as with the see-through parts taken away, in the light and with the finish of the game.
 ## Through tools/offscreen/run.sh.
 ## just pixels:
 
 const Below := preload("res://explore/tests/below_world.gd")
 const Wood := preload("res://explore/tests/wood_world.gd")
-const PLACES: Array[String] = ["abandoned_mine", "crypt", "house", "tree"]
+const PLACES: Array[String] = ["abandoned_mine", "crypt", "landmark", "tree"]
 ## The nearest a talk comes, where it begins, and up to where nothing shows. And where people play,
 ## at which something has to be on the bodies, or the check proves nothing.
 const NEAR_VIEWS: Array[float] = [1.8, 2.75, 4.0, 4.9]
@@ -74,8 +74,6 @@ func _look(drive: Driver, turn: float, far: float) -> void:
 
 ## How many of the pixels looked at on the bodies the see-through parts change, and how many there are.
 func _left_on_bodies(drive: Driver, title: String) -> Array[int]:
-	# Hold wind still while taking the paired frames so a swaying tree's shadow cannot drift between them.
-	Engine.time_scale = 0.0
 	var with := await _shot()
 	with.save_png("/out/%s.png" % title)
 	_show(drive.view, false)
@@ -90,7 +88,6 @@ func _left_on_bodies(drive: Driver, title: String) -> Array[int]:
 	for part: MeshInstance3D in parts:
 		part.layers = 1
 	_show(drive.view, true)
-	Engine.time_scale = 1.0
 	var data: Array[PackedByteArray] = []
 	for picture: Image in [with, without, empty]:
 		picture.convert(Image.FORMAT_RGB8)

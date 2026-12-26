@@ -102,6 +102,9 @@ func _the_fallen_opponents_armour_is_lit_once() -> String:
 	var port: RefCounted = view.port
 	var objects: Node3D = view.objects
 	var dt: float = 1.0 / port.ticks_per_second()
+	var rows: Array = port.objects.combatants
+	if rows.size() > 1:
+		drive.face(Vector2(rows[1].position - rows[0].position))
 	var fall := _fell()
 	if fall.failure != "":
 		return fall.failure

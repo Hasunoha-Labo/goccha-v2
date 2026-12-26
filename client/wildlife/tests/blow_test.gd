@@ -3,7 +3,7 @@ extends SceneTree
 ## tick the rules choose, it strikes at that one and at none before, all the time before it lets go it goes on at one speed, and it strikes as
 ## quickly as in its file. The kinds of the list are judged by ``just wildlife check``, not here.
 
-const Blow := preload("res://wildlife/tests/blow.gd")
+const Blow := preload("res://wildlife/blow.gd")
 const FRAME := 1.0 / 30.0
 const TICK := 1.0 / 64.0
 const NEAR := 1e-5

@@ -34,7 +34,8 @@ fn loot<V: Into<Value>, const N: usize>(content: &Content, fields: [(&str, V); N
     edited(content, Kind::Loot, None, fields)
 }
 
-/// What each creature that wears anything wears, by the kind of entrance it lives under.
+/// What each creature that wears anything wears, by the kind of entrance it lives under, above
+/// ground and on the first floors below.
 fn armors(w: &World) -> Vec<(Option<EntranceKind>, String)> {
     let kind = |plane: Plane| match w.area.role(plane.exit(&w.area)?.id)? {
         SiteRole::Entrance(kind) => Some(kind),
@@ -46,7 +47,12 @@ fn armors(w: &World) -> Vec<(Option<EntranceKind>, String)> {
         let material = item.source().unwrap().material.clone();
         Some((kind(w.individuals.plane(id)), material))
     };
-    creatures(w).into_iter().filter_map(of).collect()
+    let first = |id: &PersistentId| w.individuals.plane(*id).floor >= -1;
+    creatures(w)
+        .into_iter()
+        .filter(first)
+        .filter_map(of)
+        .collect()
 }
 
 fn definitions(items: &Content) -> Definitions<'_> {
@@ -66,10 +72,10 @@ fn one_journey_always_meets_the_same_materials() {
     use EntranceKind::*;
     let shipped = [
         (None, "iron"),
-        (Some(Ruins), "iron"),
-        (Some(Crypt), "copper"),
+        (Some(Ruins), "steel"),
+        (Some(Crypt), "sulfur"),
         (Some(AbandonedMine), "iron"),
-        (Some(Watchtower), "cursed_iron"),
+        (Some(Watchtower), "iron"),
     ]
     .map(|(kind, material)| (kind, material.to_owned()));
     let mut w = journey(7, None, &CLAD).with_foe_ahead();

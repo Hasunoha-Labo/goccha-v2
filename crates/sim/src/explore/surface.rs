@@ -49,23 +49,18 @@ impl SurfaceTuning {
     pub const HAMLETS: (usize, usize) = (2, 4);
     pub const HAMLET_HOUSES: (usize, usize) = (1, 2);
 
-    // Provisional lot and district dimensions in one-metre cells.
-    /// From one house to the next along a street.
-    const HOUSE_PITCH: i32 = 3;
-    /// How many more houses down a hamlet's street are tried after the first.
-    const HAMLET_LOTS: i32 = 3;
+    // Provisional district dimensions in one-metre cells.
     /// How far a branch leaves its road before it bends.
     const ROAD_LEAD: i32 = 3;
     /// From the water to what is built beside it.
     const BANK_GAP: i32 = 3;
     /// Every such row of a field is left unploughed.
     const FIELD_ROWS: i32 = 3;
-    const STREET_OFFSET: i32 = 2;
     const DISTRICT_RADIUS_DIVISOR: i32 = 5;
     const DISTRICT_JITTER_DIVISOR: i32 = 16;
     const BANK_RADIUS_PERCENT: i32 = 78;
-    // Below this size the connected village districts no longer fit.
-    pub const MIN_RADIUS_M: i32 = 16;
+    // Below this size a town of houses and its hamlets no longer fit.
+    pub const MIN_RADIUS_M: i32 = 64;
     // Budget a third each for crossing a district, turns and detours.
     const DETOUR_FACTOR: i32 = 3;
     const CLIFF_RISE: i32 = 3; // v1 ground_relief.gd maximum outcrop
@@ -107,14 +102,11 @@ impl SurfaceTuning {
     /// values never pass through this constructor.
     pub fn for_radius(radius_m: i32) -> Self {
         let standard = Self::STANDARD;
-        // Provisional walking-time profiles for the 16 m and 64 m
-        // regions. Radii are unrelated to the camera's sight range.
-        const SMALL_REGION_M: i32 = 64;
-        const VILLAGE_SECONDS: u32 = 3;
+        // Provisional walking-time profile. Radii are unrelated to the
+        // camera's sight range.
+        const SMALL_REGION_M: i32 = 128;
         const SMALL_REGION_SECONDS: u32 = 15;
         let min_spacing_seconds = if radius_m < SMALL_REGION_M {
-            VILLAGE_SECONDS
-        } else if radius_m < 2 * SMALL_REGION_M {
             SMALL_REGION_SECONDS
         } else {
             standard.min_spacing_seconds

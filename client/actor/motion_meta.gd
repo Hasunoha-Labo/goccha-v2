@@ -164,3 +164,7 @@ func fist_bone(side: String) -> String:
 func leg_extension_cells() -> float:
 	var contract: Dictionary = data.get("wearable_skin_contract", {})
 	return float(contract.get("leg_extension_cells", 0.0))
+
+
+func mouth() -> Dictionary:
+	return data.get("mouth", {})

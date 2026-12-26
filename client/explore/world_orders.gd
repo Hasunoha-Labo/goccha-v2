@@ -49,8 +49,6 @@ const BESIDE := 1.25
 ## shopkeeper on their way is no more ready. Nearer than this the walk holds meanwhile, so it does
 ## not run into either [tiles].
 const HOLD := 0.9
-## The stairs' own reach, as the world's passage rule has it [tiles].
-const STAIR_REACH := 1.0
 ## The walk up to a thing ends this much of `take_within` from it, on the side the character
 ## comes from: the hand takes it from the first place seen within `take_within`, which no
 ## step of the walk, however long, then carries past.
@@ -247,7 +245,7 @@ func _front() -> Vector3:
 
 ## Whether the stairs the world offers now are these.
 func at_stairs(target: Dictionary) -> bool:
-	return _port.stairs.available and _near(target.point, STAIR_REACH)
+	return _port.stairs.available and _near(target.point, _port.stairs_reach())
 
 
 func _finish() -> void:

@@ -21,6 +21,7 @@ extends Node
 
 const CombatAudio := preload("res://actor/combat_audio.gd")
 const DistantSounds := preload("res://actor/distant_sounds.gd")
+const WorldPort := preload("res://explore/world_port.gd")
 const DIR := "res://assets/v1/audio/"
 
 ## v1 audio manifest sfx cues, with the walking trim of v1 sound_engine.gd:
@@ -44,17 +45,14 @@ const DIED_DB := -40.0
 ## Stand-in, not v1's choice: v1 walked on stone with step_stone, its own mix, whose
 ## terms provenance/p1 does not admit. #142 tracks the rights; name the cue here then.
 const HARD_GROUND := "step_dirt"
-## The world's ground to a cue, after v1 STEP_SOUNDS. Other ground is silent, as in v1.
-## Water is only walked on stepping stones, v1's stone_bridge.
-const STEP_SOUNDS := {
-	"grass": "step_grass",
-	"dirt": "step_dirt",
-	"road": HARD_GROUND,
-	"stone": HARD_GROUND,
-	"cartway": HARD_GROUND,
-	"footway": HARD_GROUND,
-	"water": HARD_GROUND,
-}
+## Ground that rings (WorldPort.ground_rings) less than SOFT_RING sounds like turf, from HARD_RING on
+## like hard ground, and between them like soil.
+const SOFT_RING := 400
+const HARD_RING := 2500
+
+## How the grounds ring by the rules under this folder.
+static var _rings := {}
+static var _rings_under := ""
 
 ## v1 audio manifest sfx cues of things in the world: [volume_db, pitch_jitter, variant numbers].
 ## A chest's first variant is under CC BY, which provenance/p1 does not admit; these are CC0.
@@ -219,12 +217,25 @@ func follow(figure: Node) -> void:
 	figure.footstep.connect(step)
 
 
+## The cue of a step on ground that rings like this.
+static func cue_for_ring(ring: int) -> String:
+	return "step_grass" if ring < SOFT_RING else (HARD_GROUND if ring >= HARD_RING else "step_dirt")
+
+
+## The cue of a step on `ground`, or "" where the rules know no such ground.
+static func step_cue(ground: String) -> String:
+	if _rings_under != WorldPort.content_root:
+		_rings_under = WorldPort.content_root
+		_rings = WorldPort.ground_rings()
+	return cue_for_ring(_rings[ground]) if _rings.has(ground) else ""
+
+
 ## One footstep on the ground last reported; `foot` is &"foot_l" or &"foot_r" (both sound
 ## alike in v1).
 func step(_foot: StringName = &"") -> void:
-	if not STEP_SOUNDS.has(_ground):
+	var cue := step_cue(_ground)
+	if cue == "":
 		return
-	var cue: String = STEP_SOUNDS[_ground]
 	var level: Array = STEP_CUES[cue]
 	var index := _pick(_steps[cue])
 	var sway := _rng.randf_range(-WALK_SWAY_DB, WALK_SWAY_DB)

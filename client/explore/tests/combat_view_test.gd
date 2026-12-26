@@ -5,7 +5,6 @@ const Driver := preload("res://explore/tests/driver.gd")
 const World := preload("res://explore/tests/scripted_world.gd")
 const RecoilTrack := preload("res://actor/tests/recoil_track.gd")
 const Cases := preload("res://explore/tests/case_runner.gd")
-const Effects := preload("res://explore/combat_effects.gd")
 const Bodies := preload("res://actor/creature_bodies.gd")
 const Probe := preload("res://actor/tests/body_probe.gd")
 const EnemyRecord := preload("res://actor/tests/enemy_record.gd")
@@ -25,6 +24,8 @@ const REACH := 980.0 / 1024.0
 const WINDUP := 48
 ## A horn this far short of the hero still reads as a touch [m].
 const TOUCH := 0.1
+## What the scripted bodies are of on the outside, if not of flesh.
+const OUTSIDES := {"iron_beetle": "chitin"}
 
 class Encounter extends World:
 	var rows := {}
@@ -91,6 +92,10 @@ class Encounter extends World:
 				cues[-1].weapon = row.weapon
 			elif cue == "block":
 				cues[-1].through = through if "hurt" in events else 0
+			if cue in ["block", "hurt"]:
+				cues[-1].outside = OUTSIDES.get(row.kind, "flesh")
+				if cue == "block" and row.armor != "":
+					cues[-1].merge({"outside": "iron", "worn": row.armor}, true)
 
 
 var world: Encounter
@@ -108,6 +113,7 @@ func _run() -> void:
 	_reset_rows()
 	drive = Driver.new(self, world)
 	view = drive.view
+	await _drawn_once()
 	await Cases.run(self, [_anticipation, _sidestep, _contact, _edge_of_reach, _recoil_sides, _recoil_unknown, _crouch_in_combat,
 			_recoil_pause_and_return, _deflect, _partial, _shares, _breaks, _sways_and_strikes, _once, _change_gear,
 			_unknown_gear, _collapse, _second_body, _felled_beside_another, _nearest_of_several, _from_afar, _default_zoom, _malformed, _flash_reset, _legacy, _boundaries],
@@ -187,8 +193,22 @@ func _landings_shown() -> int:
 	return _of("landing").filter(func(e: Dictionary) -> bool: return e.node.visible).size()
 
 
-func _sparks() -> Array[Dictionary]:
-	return view.combat.effects._effects.filter(func(e: Dictionary) -> bool: return e.kind == "spark")
+## The pieces are drawn once without any size, before the first blow (struck_pieces.gd).
+func _drawn_once() -> void:
+	for i in 5:
+		await process_frame
+
+
+func _pieces() -> Array[Dictionary]:
+	return view.combat.effects.pieces._ring
+
+
+static func _draws(effects: Node3D) -> bool:
+	return effects.find_children("*", "VisualInstance3D", true, false).any(func(one: Node3D) -> bool: return one.visible)
+
+
+func _sheds_only(kind: String) -> bool:
+	return not _pieces().is_empty() and _pieces().all(func(piece: Dictionary) -> bool: return piece.kind == kind)
 
 
 func _of(kind: String) -> Array[Dictionary]:
@@ -221,7 +241,7 @@ func _anticipation() -> String:
 		drive.frame(FRAME)
 	# Two thirds in: still braced, head down, eyes hot. The body alone announces the blow:
 	# nothing is drawn on the ground (owner decision, #136).
-	if not view.combat.effects.find_children("*", "VisualInstance3D", true, false).is_empty():
+	if _draws(view.combat.effects):
 		return "the windup drew a warning beside the body"
 	if enemy.observe().clip != "Attack_HornToss" or enemy.observe().at < 0.5 * enemy._markers.telegraph_hold:
 		return "windup did not draw back into the horn toss's telegraph"
@@ -274,7 +294,7 @@ func _sidestep() -> String:
 	var enemy: Node3D = view.combat.creatures[7]
 	if not _played("swing_heavy") or not _played("miss"):
 		return "missing swing or whoosh"
-	if not _sparks().is_empty() or view.combat.effects.flash_strength(0) > 0 or _played("hurt"):
+	if not _pieces().is_empty() or view.combat.effects.flash_strength(0) > 0 or _played("hurt"):
 		return "a miss showed contact"
 	var toss: float = enemy.observe().at
 	drive.frame(DT * 2)
@@ -296,13 +316,15 @@ func _contact() -> String:
 	world.pose(0, "hurt", 10, ["hurt"])
 	drive.frame(DT)
 	var enemy: Node3D = view.combat.creatures[7]
-	if view.combat.effects.flash_strength(0) < 0.9 or _sparks().size() != Effects.LOOKS.hurt.sparks:
-		return "hit did not flash or spark at contact"
+	if view.combat.effects.flash_strength(0) < 0.9 or not _sheds_only("grains"):
+		return "hit did not flash or shed at contact"
 	if not _played("swing_heavy") or not _played("hurt") or _played("miss"):
 		return "wrong hit sounds"
-	var spark: Vector3 = _sparks()[0].from
-	if spark.distance_to(view.player.position + Vector3.UP * 0.95) > 0.4:
-		return "sparks away from the struck body"
+	var from: Vector3 = _pieces()[0].arcs[0][1]
+	var bones: Skeleton3D = view.player.skeleton()
+	var trunk := bones.global_transform * bones.get_bone_global_pose(bones.find_bone("chest")).origin
+	if from.distance_to(trunk) > 0.3:
+		return "pieces %.2f m away from the struck chest" % from.distance_to(trunk)
 	var held := Probe.bones(enemy.skeleton)
 	drive.frame(DT)
 	if Probe.bones(enemy.skeleton) != held:
@@ -325,7 +347,7 @@ func _contact() -> String:
 	_settle()
 	if not _silent():
 		return "the blow is still heard long after it"
-	if view.combat.effects.flash_strength(0) > 0 or not _sparks().is_empty():
+	if view.combat.effects.flash_strength(0) > 0 or not _pieces().is_empty():
 		return "hit effects persisted"
 	return ""
 
@@ -562,15 +584,15 @@ func _crouch_in_combat() -> String:
 	return ""
 
 
-## Armour turns the whole blow: cold steel sparks and a clank, no sway, no stop.
+## The shell turns the whole blow: a cold flash, a few chips and a clank, no sway, no stop.
 func _deflect() -> String:
 	_hush()
 	world.pose(0, "strike", 6, ["swing"])
 	world.pose(7, "idle", 0, ["block"])
 	drive.frame(DT)
 	var flash: Dictionary = view.combat.effects._flashes.get(7, {})
-	if _sparks().size() != Effects.LOOKS.deflect.sparks or flash.is_empty() or flash.color.b <= flash.color.r:
-		return "deflection did not throw cold sparks"
+	if not _sheds_only("chips") or flash.is_empty() or flash.color.b <= flash.color.r:
+		return "deflection did not flash cold and chip the shell"
 	if not _played("block_shield") or _played("hit") or _played("hurt"):
 		return "wrong deflection sounds"
 	if view.combat._holds.has(7) or view.combat._holds.has(0):
@@ -805,7 +827,7 @@ func _collapse() -> String:
 	if view.combat.effects.flash_strength(7) < 0.9:
 		return "killing blow did not flash"
 	# Nothing comes off the body, and what it leaves lies there from the start.
-	if not _lies(21) or view.combat.effects._effects.any(func(e: Dictionary) -> bool: return not e.kind in ["spark", "light", "landing"]):
+	if not _lies(21) or view.combat.effects._effects.any(func(e: Dictionary) -> bool: return e.kind != "landing"):
 		return "the loot was not on the ground at once and alone"
 	# Thrown over in the air, it lands on its back half a second in, rocks there and lies still.
 	for i in 6:
@@ -1007,7 +1029,7 @@ func _default_zoom() -> String:
 	var screen: Vector2 = view.get_viewport().get_visible_rect().size
 	if not Rect2(Vector2.ZERO, screen).has_point(view.camera.unproject_position(enemy.global_position)):
 		return "the winding-up beetle is off screen at the default zoom"
-	if not view.combat.effects.find_children("*", "VisualInstance3D", true, false).is_empty():
+	if _draws(view.combat.effects):
 		return "the windup drew a warning beside the body"
 	if not await _still("11-default-zoom"):
 		return "default zoom capture failed"
@@ -1039,7 +1061,8 @@ func _malformed() -> String:
 			return "accepted malformed row %s" % patch
 		world.rows[patch.observed_id] = row
 	var starts: int = view.sounds._next_combat
-	for wrong: Dictionary in [{"cue": "explode"}, {"cue": "block"}, {"cue": "block", "through": 101}]:
+	for wrong: Dictionary in [{"cue": "explode"}, {"cue": "block"}, {"cue": "block", "through": 101},
+			{"cue": "hurt", "outside": 3}, {"cue": "block", "through": 0, "outside": "iron", "worn": null}]:
 		world.cues.append(wrong.merged({"kind": "combat", "tick": world._tick + 1, "observed_id": 7}))
 	drive.frame(FRAME)
 	if view.combat.creatures.size() != 1 or not view.combat.creatures.has(7) or view.sounds._next_combat != starts:
@@ -1074,10 +1097,11 @@ func _legacy() -> String:
 	var other := Driver.new(self, old)
 	for i in 6:
 		other.frame(FRAME)
+	await _drawn_once()
 	var failure := ""
 	if other.view.player.weapon() != null or other.view.player.worn().body != "":
 		failure = "legacy world showed gear no row shows: %s" % other.view.player.worn()
-	elif not other.view.combat.creatures.is_empty() or other.view.combat.effects.get_child_count() != 0:
+	elif not other.view.combat.creatures.is_empty() or _draws(other.view.combat.effects):
 		failure = "legacy world drew combat"
 	await other.dispose()
 	return failure
@@ -1108,9 +1132,9 @@ func _boundaries() -> String:
 			return "stale identity, sound or pose after " + change
 		if view.player.weapon() != null or view.player.worn().body != "":
 			return "old gear visible after %s: %s" % [change, view.player.worn()]
-		# Hiding keeps sparks already thrown, but nothing stays bound to the unseen body.
+		# Hiding keeps pieces already thrown, but nothing stays bound to the unseen body.
 		var effects: Node3D = view.combat.effects
-		if change != "hidden" and effects.get_child_count() != 0 or effects.flash_strength(7) > 0:
+		if change != "hidden" and (_draws(effects) or not _pieces().is_empty()) or effects.flash_strength(7) > 0:
 			return "old effects after " + change
 		if not _silent():
 			return "old sound after " + change
@@ -1125,6 +1149,6 @@ func _boundaries() -> String:
 	world.rows.clear()
 	world.floor_id += 1
 	drive.frame(0)
-	if view.combat.get_child_count() != 1 or view.combat.effects.get_child_count() != 0:
+	if view.combat.get_child_count() != 1 or _draws(view.combat.effects):
 		return "floor switch retained absent combatants"
 	return _textless()

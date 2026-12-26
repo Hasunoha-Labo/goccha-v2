@@ -29,7 +29,7 @@ and names the fight and the tick instead of printing a table.
 --region     the seed of the land the fights take place on, on the surface; default the game's own
 --items      a JSON file with a list of changes to the definitions under content/, for every
              comparison of the run: [{\"kind\": \"item\", \"id\": \"sword\", \"field\":
-             \"/kind/weapon/striking_grams\", \"value\": 2100}]. kind is material, substance,
+             \"/kind/weapon/strikes_at_units\", \"value\": 250}]. kind is material, substance,
              item, enemy, dwellers, chests, loot, departure, shopkeeper, prices or shop; id is null for the last
              seven; an empty field is the whole record, which may be a new one. A field written
              twice in a value counts as its last

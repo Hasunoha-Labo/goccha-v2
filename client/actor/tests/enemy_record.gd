@@ -21,18 +21,20 @@ static func ids() -> Array[String]:
 
 
 ## The `tell` of an observed windup of it, or {} for a body that is in no world yet.
-static func tell(id: String) -> Dictionary:
+static func tell(id: String, ramming := false) -> Dictionary:
 	var record := of(id)
 	if record.is_empty():
 		return {}
 	var contact: Dictionary = record.attack.contact
+	var rush := int(record.ram.duration_ticks) if ramming and record.ram != null else 0
 	return {"near": int(contact.near_units), "near_half": int(contact.near_half_width_units),
-		"far": int(contact.far_units), "far_half": int(contact.far_half_width_units), "reach": int(record.attack.reach_units)}
+		"far": int(contact.far_units), "far_half": int(contact.far_half_width_units), "reach": int(record.attack.reach_units),
+		"rush_ticks": rush}
 
 
 ## `row` as the world tells it of a creature of this kind: with its tell while it winds up.
-static func told(row: Dictionary, id: String) -> Dictionary:
-	var ground := tell(id) if row.phase == "windup" else {}
+static func told(row: Dictionary, id: String, ramming := false) -> Dictionary:
+	var ground := tell(id, ramming) if row.phase == "windup" else {}
 	return row if ground.is_empty() else row.merged({"tell": ground})
 
 
@@ -49,7 +51,9 @@ static func blows() -> Array[Array]:
 static func wielded(weapon: String) -> Array:
 	for record: Dictionary in _records("items/items.json"):
 		if record.id == weapon:
-			return _blow(record.kind.weapon)
+			# As crates/sim/items/src/swing.rs has it (REAL_SCALE = 2): here only to try blows as long as they are.
+			var load := float(record.base_weight_grams) * pow(record.kind.weapon.swing_radius_units * 2.0, 2)
+			return [roundi(sqrt(8265e-10 / 4.0 * (load + 277333333.0))), _strike_ticks(), roundi(sqrt(8808e-10 / 4.0 * (load + 956e6)))]
 	return []
 
 

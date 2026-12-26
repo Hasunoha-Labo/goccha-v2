@@ -6,6 +6,7 @@ extends SceneTree
 const Card := preload("res://explore/inventory/item_card.gd")
 const Driver := preload("res://explore/tests/driver.gd")
 const HeavyCache := preload("res://explore/tests/heavy_cache.gd")
+const OwnNumbers := preload("res://explore/tests/own_numbers.gd")
 const WorldPort := preload("res://explore/world_port.gd")
 const NoticeLayout := preload("res://explore/tests/notice_layout.gd")
 const EncumbranceView := preload("res://explore/ui/encumbrance_view.gd")
@@ -31,7 +32,9 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var dir := DirAccess.create_temp("vitals")
-	var failure := HeavyCache.put(dir.get_current_dir())
+	var failure := OwnNumbers.put(dir.get_current_dir().path_join("own"))
+	if failure == "":
+		failure = HeavyCache.put(dir.get_current_dir())
 	if failure == "":
 		failure = await _story(dir.get_current_dir())
 	if current_scene != null:
@@ -123,9 +126,11 @@ func _play(path: String) -> String:
 		return "the departure kit was not picked up whole: %s" % [port.objects]
 	if port.snapshot.vitals.burden_tier != "overburdened":
 		return "the unknown sword's weight does not burden: %s" % [port.snapshot.vitals]
+	var expected_before := "24.9s / 29.0s"
+	var expected_after := "24.8s / 29.0s"
 	failure = _hud(scene)
-	if failure != "" or scene.status_panel.weight_value.text != "26.5s / 29.0s":
-		return "before identifying: %s %s" % [failure, scene.status_panel.weight_value.text]
+	if failure != "" or scene.status_panel.weight_value.text != expected_before:
+		return "before identifying: %s %s (expected %s)" % [failure, scene.status_panel.weight_value.text, expected_before]
 	drive.tap(KEY_TAB)
 	var folio := _folio(drive)
 	failure = await _menu(drive, "未鑑定の剣")
@@ -159,8 +164,8 @@ func _play(path: String) -> String:
 	failure = _hud(scene)
 	if failure != "":
 		return "after identifying: " + failure
-	if scene.status_panel.weight_value.text != "26.4s / 29.0s":
-		return "the heavy kit reads %s" % scene.status_panel.weight_value.text
+	if scene.status_panel.weight_value.text != expected_after:
+		return "the heavy kit reads %s (expected %s)" % [scene.status_panel.weight_value.text, expected_after]
 
 	# Half a point of satiety in strides, then a pause that costs nothing.
 	var walk := _walk(drive, POINT_TICKS / 2)

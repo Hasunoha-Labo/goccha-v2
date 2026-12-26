@@ -5,8 +5,6 @@ extends RefCounted
 ## whatever is left is closed.
 
 const ItemLook := preload("res://explore/item_look.gd")
-## The cells v1's models are made of, in metres: half a voxel, on which every edge but a bevel lies.
-const CELL := ItemLook.PITCH / 2.0
 ## A piece this many times as long as it is wide or deep is long, held at its low end.
 const LONG := 2.0
 ## How much of a long piece is left, and how many voxels more stand in each half-voxel column.
@@ -39,32 +37,33 @@ static func lost(at: Vector3, box: AABB) -> bool:
 	return BITES[row][clampi(floori(share.x * BITES[row].length()), 0, BITES[row].length() - 1)] == "#"
 
 
-## `whole`, a model of v1's, without what breaks off, about the same origin.
-static func cut(whole: Mesh) -> ArrayMesh:
+## `whole`, a model made of cells this many metres wide (ItemLook.cell()), without what breaks off,
+## about the same origin.
+static func cut(whole: Mesh, wide: float) -> ArrayMesh:
 	var paints := {}
 	for surface in whole.get_surface_count():
 		paints[surface] = whole.surface_get_material(surface)
-	return ItemLook.voxels(left(whole), Vector3.ZERO, CELL, paints)
+	return ItemLook.voxels(left(whole, wide), Vector3.ZERO, wide, paints)
 
 
 ## The cells() of `whole` that do not break off.
-static func left(whole: Mesh) -> Dictionary:
+static func left(whole: Mesh, wide: float) -> Dictionary:
 	var bounds := whole.get_aabb()
 	var box := AABB(bounds.position / ItemLook.PITCH, bounds.size / ItemLook.PITCH)
-	var kept := cells(whole)
+	var kept := cells(whole, wide)
 	for cell: Vector3i in kept.keys():
-		if lost((Vector3(cell) + Vector3.ONE * 0.5) * 0.5, box):
+		if lost((Vector3(cell) + Vector3.ONE * 0.5) * wide / ItemLook.PITCH, box):
 			kept.erase(cell)
 	return kept
 
 
 ## The cells `model` fills, each with the surface nearest to it: between where a ray along each line of
 ## cells enters the model and where it leaves.
-static func cells(model: Mesh) -> Dictionary:
+static func cells(model: Mesh, wide: float) -> Dictionary:
 	var filled := {}
 	var depths := {}
 	for axis in 3:
-		var lines := _crossings(model, axis)
+		var lines := _crossings(model, axis, wide)
 		for line: Vector2i in lines:
 			var crossed: Array = lines[line]
 			crossed.sort()
@@ -90,16 +89,16 @@ static func cells(model: Mesh) -> Dictionary:
 
 ## Where the lines of cells along `axis` cross the triangles: line -> [[depth, 1 into the model or -1
 ## out of it, surface]].
-static func _crossings(model: Mesh, axis: int) -> Dictionary:
+static func _crossings(model: Mesh, axis: int, wide: float) -> Dictionary:
 	var lines := {}
 	for surface in model.get_surface_count():
 		var arrays := model.surface_get_arrays(surface)
 		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 		for i in range(0, order.size(), 3):
-			var a := points[order[i]] / CELL
-			var b := points[order[i + 1]] / CELL
-			var c := points[order[i + 2]] / CELL
+			var a := points[order[i]] / wide
+			var b := points[order[i + 1]] / wide
+			var c := points[order[i + 2]] / wide
 			var flat: Array[Vector2] = []
 			for point: Vector3 in [a, b, c]:
 				flat.append(Vector2(point[(axis + 1) % 3], point[(axis + 2) % 3]))

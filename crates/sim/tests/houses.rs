@@ -2,7 +2,7 @@
 //! definition may give, on all four sides.
 use goccha_definitions::house::{House, Houses, Kind};
 use goccha_definitions::{Value, json, read};
-use goccha_sim::explore::house::{Rows, build, rows};
+use goccha_sim::explore::house::{Rows, build, outside, rows};
 use goccha_sim::explore::map::{Barrier, Building, Catalogue, Cell, Facing, MAX_SIDE, Plan, Walls};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -149,7 +149,7 @@ fn house(size: (i32, i32), back: Option<u32>, annex: &Value) -> Option<House> {
         json!("hearth")
     };
     let house = json!({
-        "kind": "house", "exteriors": ["house"],
+        "kind": "house", "visitors_per_day": 0, "exteriors": ["house"],
         "sizes": [{ "width_cells": size.0, "depth_cells": size.1 }],
         "storeys": 2, "back_room_cells": back, "annex": annex, "fire": fire,
     });
@@ -408,8 +408,8 @@ fn the_drawing_is_tried_on_these_houses() {
         for draw in 0..count {
             let front = FRONTS[draw as usize % 4];
             let built = build(house, Cell::new(0, 0), front, draw, &known).unwrap();
-            let rows = rows(house, front, draw).storeys;
-            let storeys: Vec<_> = rows.iter().map(|rows| json!({ "rows": rows })).collect();
+            let storeys = built.storeys.iter().map(|storey| outside(&storey.plan));
+            let storeys: Vec<_> = storeys.map(|rows| json!({ "rows": rows })).collect();
             let fires = built.storeys[0].things.iter();
             let fires: Vec<_> = fires.map(|fire| [fire.at.x, fire.at.y]).collect();
             let kind = goccha_definitions::to_value(kind).unwrap();

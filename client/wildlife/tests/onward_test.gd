@@ -4,7 +4,7 @@ extends SceneTree
 ## seen from the very next frame. The kinds of the list are judged by ``just wildlife check``, not here.
 
 const Wildlife := preload("res://wildlife/wildlife.gd")
-const Onward := preload("res://wildlife/tests/onward.gd")
+const Onward := preload("res://wildlife/onward.gd")
 const Film := preload("res://wildlife/tests/onward_film.gd")
 const BODIES := ["fox"]
 ## The limits of tools/art/wildlife/limits.py: a foot that stands [m], and what a change may add to the quickest a point goes by itself [m in 1/60 s].
@@ -222,7 +222,7 @@ func _carried(id: String, row: Dictionary) -> void:
 				var stands := goes.length() <= Onward.STANDS
 				if not stands:
 					faces = atan2(goes.x, goes.z)
-				one.show(1.0 / rate, goes.length(), faces, order[3] if order.size() > 3 and (stands != (order[3] == "stalk")) else "", now)
+				one.show(1.0 / rate, goes.length(), faces, order[3] if order.size() > 3 and (stands != (order[3] in ["stalk", "low"])) else "", now)
 				var trunk := one.bones.get_bone_global_pose(0)
 				highs = highs.slice(-2) + [trunk.origin.y]
 				added = added.slice(-2) + [trunk.origin.y - one.asked_height()]
@@ -288,7 +288,7 @@ func _trod(id: String, row: Dictionary, course: Array, rate: int, steady: bool) 
 				faces = atan2(goes.x, goes.z)
 			at += goes / rate
 			node.transform = Transform3D(Basis(Vector3.UP, faces), at)
-			one.show(1.0 / rate, goes.length(), faces, order[3] if order.size() > 3 and (stands != (order[3] == "stalk")) else "", now)
+			one.show(1.0 / rate, goes.length(), faces, order[3] if order.size() > 3 and (stands != (order[3] in ["stalk", "low"])) else "", now)
 			if steady and now < 0.5:
 				continue
 			var when := "%.2f s, %s, %.1f m/s" % [now, one.clip, goes.length()]
@@ -459,11 +459,11 @@ func _quickest(id: String, row: Dictionary, orders: Array, rate: int, own: Dicti
 			goes = goes.move_toward(wants, Film.GRIP[id] / rate) if holds else wants
 			var stands := goes.length() <= Onward.STANDS
 			faces = heading if not holds else faces if stands else rotate_toward(faces, atan2(goes.x, goes.z), deg_to_rad(TURNS[-1]) / rate)
-			one.show(1.0 / rate, goes.length(), faces, order[3] if stands != (order[3] == "stalk") else "", now)
+			one.show(1.0 / rate, goes.length(), faces, order[3] if stands != (order[3] in ["stalk", "low"]) else "", now)
 			var meant: String = (
 				order[3] if order[1] <= 0.0 and order[3] in row.motions and order[3] not in Onward.GOES
 				else "run" if order[1] >= float(row.motions.run.fits_mps[0])
-				else "stalk" if order[1] > 0.0 and order[3] == "stalk" and "stalk" in row.motions
+				else "stalk" if order[1] > 0.0 and order[3] in ["stalk", "low"] and "stalk" in row.motions
 				else "move" if order[1] > 0.0
 				else "rest"
 			)
@@ -493,7 +493,8 @@ func _quickest(id: String, row: Dictionary, orders: Array, rate: int, own: Dicti
 	return out
 
 
-## A running bite snaps shut at the chosen tick while the legs keep running without sliding.
+## A running bite opens before contact (and closes at contact on clip-driven jaws, or stays widest
+## at contact and snaps shut right after on shared-mouth jaws) while the legs keep running without sliding.
 func _bites(id: String, row: Dictionary) -> void:
 	const rate := 120
 	var speed: float = row.motions.run.fits_mps[1]
@@ -504,14 +505,18 @@ func _bites(id: String, row: Dictionary) -> void:
 		var one := Onward.new(row, node, 7)
 		var soles := _soles_of(id, node, one.bones)
 		var jaw := one.bones.find_bone("jaw")
+		var shared_mouth := one.mouth != null
 		var trod := {}
 		var slip := 0.0
 		var widest := 0.0
 		var at_hit := 999.0
+		var after_snap := 999.0
 		var at := Vector3.ZERO
 		var start := rate / 2
 		var hit_step := start + roundi(ticks / 64.0 * rate)
-		for i in start + rate:
+		var snap_step := hit_step + ceili((Onward.Mouth.CLOSE_SEC + 0.01) * rate)
+		var total_steps := maxi(start + rate, snap_step + 4)
+		for i in total_steps:
 			if i == start:
 				one.bite(ticks)
 			at += Vector3.BACK * speed / rate
@@ -519,10 +524,12 @@ func _bites(id: String, row: Dictionary) -> void:
 			node.transform = Transform3D(Basis.IDENTITY, at)
 			if i >= start and jaw >= 0:
 				var deg := rad_to_deg(one.bones.get_bone_pose_rotation(jaw).get_angle())
-				if i < hit_step:
+				if i <= hit_step:
 					widest = maxf(widest, deg)
-				elif i == hit_step:
+				if i == hit_step:
 					at_hit = deg
+				if i == snap_step:
+					after_snap = deg
 			if i >= start:
 				for said: Dictionary in row.motions.run.contacts:
 					if fposmod(one.strides() - float(said.start), 1.0) > float(said.share):
@@ -539,7 +546,11 @@ func _bites(id: String, row: Dictionary) -> void:
 		_expect(slip <= SLIP, "%s bite (%d ticks): a foot slides %.4f m while biting in the run" % [id, ticks, slip])
 		if jaw >= 0:
 			_expect(widest >= 40.0, "%s bite (%d ticks): jaw opens only %.1f deg" % [id, ticks, widest])
-			_expect(at_hit <= 8.0, "%s bite (%d ticks): jaw is still %.1f deg open at contact" % [id, ticks, at_hit])
+			if shared_mouth:
+				_expect(at_hit >= 40.0, "%s bite (%d ticks): shared mouth is only %.1f deg open at contact" % [id, ticks, at_hit])
+				_expect(after_snap <= 8.0, "%s bite (%d ticks): shared mouth is still %.1f deg open after miss snap" % [id, ticks, after_snap])
+			else:
+				_expect(at_hit <= 8.0, "%s bite (%d ticks): jaw is still %.1f deg open at contact" % [id, ticks, at_hit])
 
 
 func _soles_of(id: String, node: Node3D, bones: Skeleton3D) -> Dictionary:

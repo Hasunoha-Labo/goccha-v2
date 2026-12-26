@@ -43,8 +43,9 @@ const FRONT_HI_LIMIT := 1.50
 
 
 func _check() -> void:
-	for place: String in Look.PLACES:
-		if Look.PLACES[place].stone == Look.BUILT:
+	var places := Look.places()
+	for place: String in places:
+		if places[place].stone == Look.BUILT:
 			await _stone_is_as_elsewhere(place)
 			await _plain_masonry_keeps_brightness(place)
 

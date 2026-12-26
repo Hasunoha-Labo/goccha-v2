@@ -1,10 +1,10 @@
 extends "res://explore/tests/glass_shot.gd"
-## Holds what the water really shows, pixel by pixel: through a pine or a house at rest before it
+## Holds what the water really shows, pixel by pixel: through a pine or a tower at rest before it
 ## the water still shows, and through a pine every kind of body on it, from all four quarters. Half
 ## gone they let less of it through, and a wall nothing; by day and by night what is out of sight
 ## stands still while the water in sight runs, and what the traveller does not know leaves the
 ## picture as it is to the last pixel. Through tools/offscreen/run.sh.
-## After `--`, `--only sight`, `--only house` or `--only 0`, a quarter, checks a part.
+## After `--`, `--only sight`, `--only landmark` or `--only 0`, a quarter, checks a part.
 ## just pixels:
 
 const Wood := preload("res://explore/tests/wood_world.gd")
@@ -18,8 +18,8 @@ func _check() -> void:
 	for quarter in 4:
 		if only in ["", str(quarter)]:
 			await _behind("tree", quarter)
-	if only in ["", "house"]:
-		await _behind("house", 0)
+	if only in ["", "landmark"]:
+		await _behind("landmark", 0)
 	if only in ["", "sight"]:
 		for hour: int in [12, 0]:
 			await _what_is_out_of_sight_stands(hour)
@@ -68,13 +68,13 @@ func _faces(view: Node3D, shown: bool) -> void:
 func _behind(feature: String, quarter: int) -> void:
 	var name := "water_%s_%d" % [feature, quarter]
 	var middle := Vector2(ROOT) + Vector2(0.5, 0.5)
-	# How far behind its middle there is water to see: a house fills more of its tile.
+	# How far behind its middle there is water to see: a tower fills more of its tile.
 	var behind := 0.9 if feature == "tree" else 1.15
 	var world := _flooded(feature, Rect2i(ROOT, Vector2i.ONE), middle + Vector2(1.0, 0.0))
 	var drive := _drive(world, quarter)
 	var eye: Vector3 = drive.view.camera.global_position - drive.view.player.position
 	var away := -Vector2(eye.x, eye.z).normalized()
-	# How bodies show through a house is thin_glass_shot.gd's; dust there is held against what lies
+	# How bodies show through a tower is thin_glass_shot.gd's; dust there is held against what lies
 	# under it, which water changes.
 	if feature == "tree":
 		await _bodies_show(name, world, drive, middle + away * (behind - 0.05), away)

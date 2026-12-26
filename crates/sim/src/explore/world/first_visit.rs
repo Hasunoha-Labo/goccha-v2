@@ -70,11 +70,9 @@ impl World {
         laws.dig(&mut self.area, self.seed, entrance, beasts.guard());
         let kind = laws.of(&self.area, entrance).expect("dug by them");
         let plane = Plane::below(entrance);
-        let made = self.post(plane, beasts).and_then(|posted| {
-            let dwellers = kind.dwellers.iter();
-            let dwellers = dwellers.map(|(id, count)| (id.as_str(), count.get() as usize));
-            self.settle(plane, posted, dwellers, beasts)
-        });
+        let dwellers = kind.dwellers.iter();
+        let dwellers = dwellers.map(|(id, count)| (id.as_str(), count.get() as usize));
+        let made = self.settle(plane, dwellers, beasts);
         made.expect("every creature is one the journey knows");
     }
 

@@ -1,6 +1,6 @@
 extends SceneTree
 ## From any motion of a body on many legs into any other, at whatever moment: no part of it, nor any joint,
-## changes its pace suddenly, and no foot that stands goes along.
+## changes its pace suddenly, and no foot that stands goes along. A foot in the air goes on as in its walk.
 
 const Body := preload("res://actor/tests/many_legs_body.gd")
 const Shares := preload("res://actor/tests/shares.gd")
@@ -27,6 +27,10 @@ const JUMPS := 0.1
 const STRUCK := 0.125
 const KINKS := 1.0
 const SLIPS := 0.003
+## How many walks of any pace, turn and way are broken off by a clip, and how much of its pace a foot in the air may
+## lose with that in a tick, where the walk would have had it keep it: half of what the trunk may [m a tick].
+const WALKS := 48
+const STOPS := 0.5 * JUMPS
 const STANDS := 0.004
 
 
@@ -35,7 +39,7 @@ func _initialize() -> void:
 
 
 static func bodies() -> Array:
-	return Body.kinds().filter(func(kind: String) -> bool: return kind != "iron_beetle")
+	return Body.kinds()
 
 
 func _run() -> void:
@@ -43,7 +47,7 @@ func _run() -> void:
 
 
 func _trial(kind: String) -> String:
-	var worst := {"jump": [0.0, ""], "struck": [0.0, ""], "kink": [0.0, ""], "slip": [0.0, ""]}
+	var worst := {"jump": [0.0, ""], "struck": [0.0, ""], "kink": [0.0, ""], "slip": [0.0, ""], "stop": [0.0, ""]}
 	var chance := RandomNumberGenerator.new()
 	chance.seed = 229
 	var joined := 0
@@ -63,12 +67,59 @@ func _trial(kind: String) -> String:
 				var before: Array = {"strike": [["windup", 48]], "recover": [["windup", 48], ["strike", 6]]}.get(one, [["idle", 12 + moment * 31]])
 				_watch(kind, before + [first, second], "%s broken off after %d ticks by %s" % [one, after, other], worst)
 				joined += 1
+	var swung := 0
+	for walk in WALKS:
+		var into: String = ["notice", "windup"][walk % 2]
+		var goes := [chance.randf_range(0.3, fastest), chance.randf_range(-1.0, 1.0), chance.randf_range(-0.4, 0.4), 0]
+		var after := chance.randi_range(8, 60)
+		var before: Array = [["idle", 13], ["move", 100] + goes + [after]]
+		var told_as := "walk at %.2f m/s, turning %.2f rad/s, %.2f rad aside, broken off after %d ticks by %s" % (goes.slice(0, 3) + [after, into])
+		_watch(kind, before + [MOTIONS[into]], told_as, worst)
+		swung += _goes_on(kind, before, MOTIONS[into], told_as, worst)
+		joined += 1
+	if swung < WALKS:
+		return "only %d feet were in the air" % swung
+	print("%s: %d feet in the air as a clip took over lost at most %.4f m a tick that their walk had them keep (%s)" % [
+		kind, swung, worst.stop[0], worst.stop[1]])
 	print("%s: over %d joins a part changes pace by %.3f m a tick at most (%s) and %.3f as it is struck (%s), a joint of a leg turns %.2f rad (%s), a foot that stands goes %.4f m (%s)" % [
 		kind, joined, worst.jump[0], worst.jump[1], worst.struck[0], worst.struck[1], worst.kink[0], worst.kink[1], worst.slip[0], worst.slip[1]])
-	for row: Array in [["jump", JUMPS], ["struck", STRUCK], ["kink", KINKS], ["slip", SLIPS]]:
+	for row: Array in [["jump", JUMPS], ["struck", STRUCK], ["kink", KINKS], ["slip", SLIPS], ["stop", STOPS]]:
 		if worst[row[0]][0] > row[1]:
 			return "%s of %.4f: %s" % [row[0], worst[row[0]][0], worst[row[0]][1]]
 	return ""
+
+
+## Compares a body whose walk `before` ends in `clip` with one that walks on. How many feet were in the air.
+func _goes_on(kind: String, before: Array, clip: Array, told: String, worst: Dictionary) -> int:
+	var walks := before.duplicate(true)
+	walks[-1][-1] += 2
+	var on := Body.new(root, kind)
+	var off := Body.new(root, kind)
+	var rows := [on.ticks(walks), off.ticks(before + [clip])]
+	var ends: int = before[0][1] + before[1][-1]
+	var seen: Array[PackedVector3Array] = []
+	for tick in ends + 2:
+		on.show(rows[0][tick], tick)
+		off.show(rows[1][tick], tick)
+		if tick >= ends - 1:
+			seen.append(on.soles())
+			seen.append(off.soles())
+	on.free_it()
+	off.free_it()
+	var swung := 0
+	for leg in seen[0].size():
+		if seen[1][leg].y < STANDS or seen[3][leg].y < STANDS:
+			continue
+		swung += 1
+		var went := _level(seen[3][leg] - seen[1][leg])
+		var would := _level(seen[4][leg] - seen[2][leg])
+		var goes := _level(seen[5][leg] - seen[3][leg])
+		Body.note(worst.stop, minf(went.length(), would.length()) - goes.dot(would.normalized()), "%s, leg %d" % [told, leg])
+	return swung
+
+
+static func _level(way: Vector3) -> Vector3:
+	return Vector3(way.x, 0.0, way.z)
 
 
 func _watch(kind: String, script: Array, told: String, worst: Dictionary) -> void:

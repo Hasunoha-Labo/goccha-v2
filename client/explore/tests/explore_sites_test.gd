@@ -53,7 +53,8 @@ func _default_region() -> String:
 		var found := Vector2i.MAX
 		for site: Dictionary in land.sites:
 			var at := Vector2i(site.at[0], site.at[1])
-			if site.kind == kind and (found == Vector2i.MAX
+			# Skip sites already noticed from afar at the starting gate.
+			if site.kind == kind and _entry(at).is_empty() and (found == Vector2i.MAX
 					or start.distance_squared_to(at) < start.distance_squared_to(found)):
 				found = at
 		return found

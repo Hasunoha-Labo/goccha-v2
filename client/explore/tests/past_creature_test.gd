@@ -8,6 +8,7 @@ extends SceneTree
 const Driver := preload("res://explore/tests/driver.gd")
 const CaseRunner := preload("res://explore/tests/case_runner.gd")
 const PastCreature := preload("res://explore/tests/past_creature.gd")
+const Bodies := preload("res://actor/creature_bodies.gd")
 const UNIT := GocchaExplore.UNITS_PER_TILE
 ## Two body radii, in metres. Both may move in the tick they meet, by less than a step.
 const BODIES := 0.64
@@ -46,9 +47,10 @@ func _finish() -> void:
 
 ## As last seen: a gatepost hides it for a moment on the way to it.
 func _beetle() -> Dictionary:
-	var rows: Array = drive.view.port.objects.combatants
-	if rows.size() == 2:
-		_last = rows[1]
+	for row: Dictionary in drive.view.port.objects.combatants:
+		if row.observed_id != 0 and Bodies.has(row.kind):
+			_last = row
+			break
 	return _last
 
 
@@ -106,6 +108,9 @@ func _a_click_past_it_ends_and_the_next_clicks_are_obeyed() -> String:
 	var since: int = port.snapshot.tick
 	var foe := Vector2(_beetle().position) / UNIT
 	var line := (foe - start).normalized()
+	for i in 3:
+		drive.wheel(MOUSE_BUTTON_WHEEL_DOWN)
+	drive.frame(0.0)
 	var failed := _order(foe + line * BEYOND, "unreachable")
 	if failed != "":
 		return "past it: " + failed

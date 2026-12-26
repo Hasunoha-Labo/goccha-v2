@@ -7,6 +7,7 @@ extends SceneTree
 const Bodies := preload("res://actor/creature_bodies.gd")
 const Body := preload("res://actor/tests/many_legs_body.gd")
 const Probe := preload("res://actor/tests/body_probe.gd")
+const Shares := preload("res://actor/tests/shares.gd")
 
 const VOXEL := 1.0 / 32.0
 const SCALE := 32.0
@@ -24,24 +25,16 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+static func bodies() -> Array:
+	return Body.kinds()
+
+
 func _run() -> void:
-	var checked := 0
-	for kind: String in Bodies.ROWS:
-		if not Bodies.ROWS[kind].get("gait", false):
-			continue
-		checked += 1
-		var failure := _check_body(kind)
-		if failure != "":
-			push_error("%s: %s" % [kind, failure])
-			quit(1)
-			return
-	if checked == 0:
-		push_error("no gait bodies found in creature_bodies.gd")
-		quit(1)
-		return
-	print("many_legs_solid: %d gait bodies solid and joined across all clips and live walks" % checked)
-	print("GOCCHA_TEST_OK")
-	quit()
+	Shares.run(self, _trial)
+
+
+func _trial(kind: String) -> String:
+	return _check_body(kind)
 
 
 func _check_body(kind: String) -> String:
@@ -82,10 +75,11 @@ func _check_body(kind: String) -> String:
 		if filled.is_empty():
 			body.free_it()
 			return "%s: failed to extract voxel cells" % bone
-		var parts := _face_components(filled)
+		var v2_mesh: bool = body.figure._row.glb.begins_with("res://assets/v2/")
+		var parts := _face_components(filled) if v2_mesh else _touch_components(filled)
 		if parts.size() > 1:
 			body.free_it()
-			return "%s: %d disconnected face-parts %s" % [bone, parts.size(), parts]
+			return "%s: %d disconnected %s-parts %s" % [bone, parts.size(), "face" if v2_mesh else "voxel", parts]
 		cells[bone] = filled
 		borders[bone] = _boundary(filled)
 		rest_poses[bone] = skeleton.get_bone_global_pose(i)
@@ -256,6 +250,30 @@ static func _face_components(cells: Dictionary) -> Array[int]:
 				if left.has(near):
 					left.erase(near)
 					stack.append(near)
+		sizes.append(count)
+	sizes.sort()
+	sizes.reverse()
+	return sizes
+
+
+static func _touch_components(cells: Dictionary) -> Array[int]:
+	var left := cells.duplicate()
+	var sizes: Array[int] = []
+	while not left.is_empty():
+		var seed: Vector3i = left.keys()[0]
+		left.erase(seed)
+		var stack: Array[Vector3i] = [seed]
+		var count := 0
+		while not stack.is_empty():
+			var cur: Vector3i = stack.pop_back()
+			count += 1
+			for dx in [-1, 0, 1]:
+				for dy in [-1, 0, 1]:
+					for dz in [-1, 0, 1]:
+						var near := cur + Vector3i(dx, dy, dz)
+						if left.has(near):
+							left.erase(near)
+							stack.append(near)
 		sizes.append(count)
 	sizes.sort()
 	sizes.reverse()

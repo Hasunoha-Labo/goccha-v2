@@ -168,7 +168,8 @@ impl Channel {
 
 impl Plan {
     // Use the same falloff as the raised peak. Bound
-    // it by every nearby water vertex before raising the lookout.
+    // it by every nearby water vertex and every house before raising the
+    // lookout.
     pub(super) fn raise_lookout(&mut self, c: Cell) {
         let mut rise = T::LOOKOUT_STEPS;
         if self.channel.is_some() {
@@ -190,6 +191,10 @@ impl Plan {
                     }
                 }
             }
+        }
+        for house in &self.plots {
+            let slope = land::radius(c, house.nearest(c)) * i32::from(SLOPE_LIMIT_STEPS);
+            rise = rise.min(house.level + slope - self.height(c));
         }
         self.raise(c, rise);
     }

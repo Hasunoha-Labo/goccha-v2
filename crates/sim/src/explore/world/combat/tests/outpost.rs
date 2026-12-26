@@ -23,7 +23,10 @@ fn the_first_creature_keeps_off_the_ways_of_people() {
         let start = area.start();
         let land = (0..area.height())
             .flat_map(|y| (0..area.width()).map(move |x| Cell::new(x, y)))
-            .filter(|&c| area.tile(c).is_some_and(|t| t.ground == Ground::Road));
+            .filter(|&c| {
+                let ground = area.tile(c).unwrap().ground;
+                ground.is_road() || ground == Ground::Footway
+            });
         let doors = residents::doors(&area).map(|(_, cell, _)| cell);
         let ways: Vec<_> = land.chain(doors).chain([start]).collect();
         let place = |sight| {

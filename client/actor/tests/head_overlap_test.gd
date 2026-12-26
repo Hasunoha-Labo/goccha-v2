@@ -3,16 +3,19 @@ extends SceneTree
 ## neck of worn_looks.json is as long as that takes (tools/art/wear.py NECK_RISE, NAPE_Y). Measured
 ## (head_overlap.gd) over every moment of every clip, with the head and the chest also turned as far
 ## as going into a turn takes them, in walks and runs with turns drawn at random, and struck from
-## every side. Wearers are the protagonist in every look of worn_looks.json and townspeople drawn at
-## random from the parts, every outfit among them.
+## every side. Wearers are the protagonist in both armours, who also goes through
+## every blow of their own with every weapon, and townspeople drawn at random from the parts, every
+## outfit among them.
 ##
 ## LINES hold what may show, for a body that stands, one that goes, and in all else the game has it
 ## do. A shoulder lifted with its arm does come up beside a head that is wider than the shoulders.
 ## Clips no body plays yet are measured, but only printed: whoever puts one to use finds it here.
 ## Control that must fail: the head where v1 had it.
 
+const Beat := preload("res://actor/attack_beat.gd")
 const Blow := preload("res://actor/fall_blow.gd")
 const CharacterParts := preload("res://actor/character_parts.gd")
+const CombatGear := preload("res://actor/combat_gear.gd")
 const CombatView := preload("res://explore/combat_view.gd")
 const Creature := preload("res://actor/creature_figure.gd")
 const Figure := preload("res://actor/protagonist_figure.gd")
@@ -20,6 +23,7 @@ const HeadOverlap := preload("res://actor/tests/head_overlap.gd")
 const StruckSway := preload("res://actor/struck_sway.gd")
 const WornBody := preload("res://actor/worn_body.gd")
 const MOMENTS := 9
+const BLOW: Array[String] = ["windup", "strike", "recover"]
 ## What may show of each part [cm]. With the head flat on the shoulders it was up to 3.3 of one that
 ## stands, 6.5 of one that goes and 9.5 in the rest.
 const LINES := {
@@ -49,17 +53,10 @@ func _initialize() -> void:
 func _run() -> void:
 	rng.seed = 120
 	var began := Time.get_ticks_msec()
-	for look: String in ["", "scale_armor", "vest"]:
-		var figure := _figure()
-		figure.wear({"hand": "sword", "body": look})
-		_play(figure, look if look != "" else "bare")
-	for ids in _people():
-		var figure := _figure()
-		figure.body().show_character(CharacterParts.look(ids))
-		_play(figure, "people", ids)
+	_play_all()
 	for key: String in most:
 		var part := key.get_slice(", ", 2)
-		var line: float = LINES.get(key.get_slice(", ", 1), {}).get(part, INF)
+		var line: float = _line(key.get_slice(", ", 1), part)
 		print("%s: %.1f cm (%s)" % [key, most[key][0], most[key][1]])
 		if most[key][0] > line:
 			failures.append("%s: %.1f cm shows through the head, the line is %.1f (%s)" % [key, most[key][0], line, most[key][1]])
@@ -71,6 +68,22 @@ func _run() -> void:
 		return
 	print("GOCCHA_TEST_OK")
 	quit()
+
+
+## What may show of a part [cm].
+func _line(doing: String, part: String) -> float:
+	return LINES.get(doing, {}).get(part, INF)
+
+
+func _play_all() -> void:
+	for look: String in ["", "scale_armor", "vest"]:
+		var figure := _figure()
+		figure.wear({"hand": "sword", "body": look})
+		_play(figure, look if look != "" else "bare")
+	for ids in _people():
+		var figure := _figure()
+		figure.body().show_character(CharacterParts.look(ids))
+		_play(figure, "people", ids)
 
 
 func _the_old_neck_is_caught() -> void:
@@ -133,6 +146,8 @@ func _play(figure: Node3D, who: String, ids := []) -> void:
 			figure.advance(1.0 / 60.0)
 			if i % EVERY == 0:
 				_see(figure, probe, who, "goes", "%.1f m/s, frame %d, turning %.1f rad/s" % [pace, i, turn], ids)
+	if ids.is_empty():
+		_strike(figure, probe, who)
 	var striker: Node3D = Creature.new("cave_bat", 0)
 	root.add_child(striker)
 	var blow: Blow = Blow.landed(striker.own_blow(), Transform3D.IDENTITY, Vector3.BACK, CombatView.HERO_GIRTH, CombatView.HERO_LOW, CombatView.HERO_CHEST)
@@ -151,6 +166,19 @@ func _play(figure: Node3D, who: String, ids := []) -> void:
 				_see(figure, probe, who, "acts", "struck from %d, tick %d" % [side * 45, tick], ids)
 		figure.struck = null
 	figure.free()
+
+
+## Every move of what one hand holds and of what both do, each after the one before it.
+func _strike(figure: Node3D, probe: HeadOverlap, who: String) -> void:
+	var worn: Dictionary = figure.worn()
+	for weapon: String in CombatGear.weapon_keys():
+		figure.wear({"hand": weapon, "body": worn.body})
+		for turn in Beat.moves(figure._gear.parts, figure._gear.is_in_both_hands()).size() + 1:
+			for i in BLOW.size() * MOMENTS:
+				var phase := BLOW[i / MOMENTS]
+				figure.present_combat({"observed_id": 0, "heading": 0.0, "phase": phase, "phase_start_tick": turn * 10 + i / MOMENTS}, float(i % MOMENTS) / (MOMENTS - 1), turn + i == 0)
+				_see(figure, probe, who, "acts", "%s, %s %s %d/%d" % [weapon, figure._last_move, phase, i % MOMENTS, MOMENTS - 1], [])
+	figure.wear(worn)
 
 
 func _see(figure: Node3D, probe: HeadOverlap, who: String, doing: String, label: String, ids: Array) -> void:

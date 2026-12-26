@@ -6,7 +6,7 @@ const FEATURES := ["stones", "house", "fence", "landmark", "entrance", "shaft", 
 
 
 func _initialize() -> void:
-	Runner.run(self, [_perceived, _terrain], func() -> void: pass,
+	Runner.run(self, [_perceived, _stones_are_where_they_are_drawn, _terrain], func() -> void: pass,
 			func(n: int) -> String: return "v1 features: %d cases" % n)
 
 
@@ -24,7 +24,9 @@ func _perceived() -> String:
 			if not mesh or mesh.get_surface_count() == 0:
 				return "missing " + kind
 			var box := mesh.get_aabb()
-			if box.position.x < 0 or box.position.z < 0 or box.end.x > 1.00001 or box.end.z > 1.00001:
+			var max_lo := Vector2(-1.00001, -2.00001) if kind == "cave_mouth" else Vector2.ZERO
+			var max_hi := Vector2(2.00001, 1.00001) if kind == "cave_mouth" else Vector2(1.00001, 1.00001)
+			if box.position.x < max_lo.x or box.position.z < max_lo.y or box.end.x > max_hi.x or box.end.z > max_hi.y:
 				return "extends outside the perceived cell: %s %s" % [kind, box]
 			var targets := Kit.feature_boxes(entry, variant)
 			if targets.is_empty():
@@ -42,17 +44,47 @@ func _perceived() -> String:
 			if kind == "entrance" and (box.end.y < 2.0 or not _stairs(mesh)):
 				return "missing arch or dark descending flight"
 			if kind == "cave_mouth":
-				if box.end.y > 1.0 + 0.3 or box.position.y > 0.3 - 0.6:
-					return "a cave's mouth is no hole between low rocks: %s" % box
+				if box.end.y > 2.0 + 0.3 or box.end.y < 1.2 + 0.3 or box.position.y > 0.3 - 0.6:
+					return "a cave's mouth is no hillside outcrop over a hole: %s" % box
 				for ground: String in ["grass", "dirt", "stone", "rock", "road"]:
 					var g_entry := entry.duplicate()
 					g_entry.ground = ground
 					var g_mesh := Kit.feature_mesh(g_entry, variant)
 					var g_box := g_mesh.get_aabb()
-					if g_box.position.x < 0 or g_box.position.z < 0 or g_box.end.x > 1.00001 or g_box.end.z > 1.00001:
-						return "cave_mouth on %s extends outside cell: %s" % [ground, g_box]
+					if g_box.position.x < max_lo.x or g_box.position.z < max_lo.y or g_box.end.x > max_hi.x or g_box.end.z > max_hi.y:
+						return "cave_mouth on %s extends outside outcrop footprint: %s" % [ground, g_box]
 	if materials.size() != 2:
 		return "features must share materials"
+	return ""
+
+
+## A click on the stones walks to the place nearest the player in one of their boxes. So every place in a
+## box is on the top of a stone, and every stone has its box.
+func _stones_are_where_they_are_drawn() -> String:
+	var entry := {"feature": "stones", "corners": Vector4i.ZERO, "visible": true}
+	for variant in 4:
+		var drawn := Kit.feature_mesh(entry, variant).surface_get_arrays(0)
+		# Each stone's top has a colour of its own, and only tops have no corner under water.
+		var tops: Dictionary[Color, Array] = {}
+		for i in range(0, drawn[Mesh.ARRAY_INDEX].size(), 3):
+			var face := PackedVector2Array()
+			for k in 3:
+				var point: Vector3 = drawn[Mesh.ARRAY_VERTEX][drawn[Mesh.ARRAY_INDEX][i + k]]
+				if point.y > 0.0:
+					face.append(Vector2(point.x, point.z))
+			if face.size() == 3:
+				tops.get_or_add(drawn[Mesh.ARRAY_COLOR][drawn[Mesh.ARRAY_INDEX][i]], []).append(face)
+		for box: AABB in Kit.feature_boxes(entry, variant):
+			var plan := Rect2(box.position.x, box.position.z, box.size.x, box.size.z).grow(-0.0002)
+			var under: Array = tops.keys().filter(func(stone: Color) -> bool:
+				return [plan.position, plan.end, Vector2(plan.position.x, plan.end.y), Vector2(plan.end.x, plan.position.y)].all(
+						func(corner: Vector2) -> bool: return tops[stone].any(func(face: PackedVector2Array) -> bool:
+							return Geometry2D.point_is_inside_triangle(corner, face[0], face[1], face[2]))))
+			if under.size() != 1:
+				return "variant %d: the box %s does not lie on one stone that has no other" % [variant, plan]
+			tops.erase(under[0])
+		if not tops.is_empty():
+			return "variant %d: %d stones have no box" % [variant, tops.size()]
 	return ""
 
 

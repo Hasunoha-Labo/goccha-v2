@@ -6,7 +6,7 @@ extends SceneTree
 
 const HumanScale := preload("res://explore/human_scale.gd")
 const ACTOR := "res://assets/v1/actors/actor_player_wanderer_anim.glb"
-const SWORD := "res://assets/v1/props/item_iron_sword.glb"
+const SWORD := "res://assets/v2/props/sword.glb"
 ## Owner decisions 2026-12-20 (#138): medicines show 1.5x their physical size,
 ## the whetstone and scroll 2x, tiny worn gear (the ring) 3x.
 const MEDICINE_DISPLAY := 1.5

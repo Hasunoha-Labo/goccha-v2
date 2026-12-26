@@ -3,6 +3,7 @@ extends SceneTree
 ## foot slides or sinks, none is up beside another for long, no knee jerks and no part of it goes into the ground.
 
 const Body := preload("res://actor/tests/many_legs_body.gd")
+const Shares := preload("res://actor/tests/shares.gd")
 const TICK := 1.0 / 64.0
 ## A sole lower than this stands [m].
 const STANDS := 0.004
@@ -28,38 +29,36 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+static func bodies() -> Array:
+	return Body.kinds()
+
+
 func _run() -> void:
-	for kind in Body.kinds():
-		# The beetle goes no faster than this (enemies.json).
-		var paces: Array = PACES if Body.Bodies.ROWS[kind].get("gait", false) else PACES.slice(0, 5)
-		var worst := {"slip": [0.0, ""], "drift": [0.0, ""], "sunk": [0.0, ""], "jerk": [0.0, ""]}
-		var both := Vector2i.ZERO
-		var count := 0
-		for i in paces.size():
-			for k in WAYS.size():
-				# Each pace with each way, and with each pair the next of the turns.
-				var pace: float = paces[i]
-				var way: float = WAYS[k] if pace <= WALKS else AHEAD[k]
-				var turn: float = TURNS[(i + k) % 3]
-				var script := [["idle", 20 + 13 * k], ["move", 70, pace, turn, way], ["idle", 8 + 9 * i], ["move", 40, paces[(i + 3) % paces.size()], 0.0, 0.0], ["idle", 40, 0.0, turn]]
-				both += _walked(kind, script, "%.2f m/s, %.2f aside, turning %.1f" % [pace, way, turn], worst)
-				count += 1
-		print("%s: in %d walks a standing foot slips %.4f m a tick and %.4f in all, %.4f m of it is in the ground, a knee changes pace by %.3f m a tick, two feet beside each other are up in %d of %d ticks" % [
-			kind, count, worst.slip[0], worst.drift[0], worst.sunk[0], worst.jerk[0], both.x, both.y])
-		for row: Array in [["slip", SLIPS], ["drift", DRIFTS], ["sunk", SUNK], ["jerk", JERKS]]:
-			if worst[row[0]][0] > row[1]:
-				_fail("%s: %s %.4f m: %s" % [kind, row[0], worst[row[0]][0], worst[row[0]][1]])
-				return
-		if both.x > both.y * BOTH:
-			_fail("%s: two feet beside each other are up in %d of %d ticks" % [kind, both.x, both.y])
-			return
-	print("GOCCHA_TEST_OK")
-	quit()
+	Shares.run(self, _trial)
 
 
-func _fail(what: String) -> void:
-	push_error(what)
-	quit(1)
+func _trial(kind: String) -> String:
+	var paces: Array = PACES
+	var worst := {"slip": [0.0, ""], "drift": [0.0, ""], "sunk": [0.0, ""], "jerk": [0.0, ""]}
+	var both := Vector2i.ZERO
+	var count := 0
+	for i in paces.size():
+		for k in WAYS.size():
+			# Each pace with each way, and with each pair the next of the turns.
+			var pace: float = paces[i]
+			var way: float = WAYS[k] if pace <= WALKS else AHEAD[k]
+			var turn: float = TURNS[(i + k) % 3]
+			var script := [["idle", 20 + 13 * k], ["move", 70, pace, turn, way], ["idle", 8 + 9 * i], ["move", 40, paces[(i + 3) % paces.size()], 0.0, 0.0], ["idle", 40, 0.0, turn]]
+			both += _walked(kind, script, "%.2f m/s, %.2f aside, turning %.1f" % [pace, way, turn], worst)
+			count += 1
+	print("%s: in %d walks a standing foot slips %.4f m a tick and %.4f in all, %.4f m of it is in the ground, a knee changes pace by %.3f m a tick, two feet beside each other are up in %d of %d ticks" % [
+		kind, count, worst.slip[0], worst.drift[0], worst.sunk[0], worst.jerk[0], both.x, both.y])
+	for row: Array in [["slip", SLIPS], ["drift", DRIFTS], ["sunk", SUNK], ["jerk", JERKS]]:
+		if worst[row[0]][0] > row[1]:
+			return "%s %.4f m: %s" % [row[0], worst[row[0]][0], worst[row[0]][1]]
+	if both.x > both.y * BOTH:
+		return "two feet beside each other are up in %d of %d ticks" % [both.x, both.y]
+	return ""
 
 
 ## In how many ticks two feet beside each other are up, and of how many.

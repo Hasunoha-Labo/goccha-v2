@@ -114,8 +114,6 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	# A headless run sleeps this long after every frame, and most cases wait for frames only.
-	OS.low_processor_usage_mode_sleep_usec = 1
 	Graphics.path = _dir.get_current_dir().path_join("graphics.cfg")
 	root.size = Driver.game_window()
 	await Runner.run(self, [_read, _placed, _waited, _play], _leave, func(n: int) -> String:

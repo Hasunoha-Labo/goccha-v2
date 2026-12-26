@@ -11,12 +11,17 @@ extends Node3D
 const LandView := preload("res://explore/land_view.gd")
 const Things := preload("res://explore/see_through/things.gd")
 const Form := preload("res://explore/see_through/form.gd")
+const Kit := preload("res://explore/v1_look/kit.gd")
 ## Read when the first building is told of: a game without one does without it.
 const EXTERIOR := "res://exterior/exterior.gd"
 ## So near nothing may be missing, nor come up out of nothing [m from the character to its walls].
 const NEAR := 4.0
 ## At an arrival nothing is shown yet, so more can be waited for: about what the screen shows.
 const ARRIVAL := 12.0
+## Maximum built exteriors kept across scene reloads, stair crossings and rescues.
+const CACHE_LIMIT := 64
+
+static var _cache: Dictionary[String, Array] = {}
 
 
 class House extends Node3D:
@@ -24,6 +29,8 @@ class House extends Node3D:
 	var row: Dictionary
 	var outside: Node3D
 	var thing: Things.Standing
+	## What the pointer meets of it: all of it, or nothing while it is seen through.
+	var met: Mesh
 	## How much it looks remembered, 0 to 1: now, and when it last came into sight or went out of it.
 	var memory := 0.0
 	var start := 0.0
@@ -55,24 +62,58 @@ class Job:
 var step_metres := 0.3
 ## Draws the ground; set before the first building is told of.
 var terrain: Node3D
+## When true, waits for every queued house on the frame it is told of (for deterministic whole-screen tests).
+var synchronous := false
 ## By the north-west corner of its rows, which no two share.
 var _houses: Dictionary[Vector2i, House] = {}
 var _by_cell: Dictionary[Vector2i, House] = {}
+## Every cell covered by a building told by the world, whether its mesh stands or is still being
+## made: cell -> row.at, and each building's last-told cells by row.at.
+var _covered: Dictionary[Vector2i, Vector2i] = {}
+var _known_cells: Dictionary[Vector2i, Array] = {}
+## What of which house is over a cell, eaves over the ground beside it included: [house, box].
+var _over: Dictionary[Vector2i, Array] = {}
 ## What the world told of those still to be made.
 var _waiting: Dictionary[Vector2i, Dictionary] = {}
+## Houses already known at arrival, so cold and warm caches place them alike.
+var _at_arrival: Dictionary[Vector2i, bool] = {}
 var _job: Job
 var _started := false
 var _things := Things.new()
+var _picking := Kit.Picking.new()
+
+
+## Records which cells the buildings in `told` cover, before land_view.gd draws the same frame.
+func note(told: Array) -> void:
+	for row: Dictionary in told:
+		var at: Vector2i = row.at
+		var cells := cells_of(row)
+		if _known_cells.get(at) == cells:
+			continue
+		for old: Vector2i in _known_cells.get(at, []):
+			if _covered.get(old) == at:
+				_covered.erase(old)
+		_known_cells[at] = cells
+		for cell in cells:
+			_covered[cell] = at
+
+
+## Whether a building told by the world covers `cell`, whether its mesh stands or is still being made.
+func covers(cell: Vector2i) -> bool:
+	return _covered.has(cell)
 
 
 ## Takes the buildings that are new or not as they were, as world_port.gd buildings() tells of them.
 ## `hero` is where the character stands.
 func refresh(told: Array, hero: Vector3, delta: float) -> void:
+	note(told)
 	for row: Dictionary in told:
 		var house := _houses.get(row.at) as House
 		if house != null and not _waiting.has(row.at) and _same(house.row, row):
 			_look(house, row)
 		else:
+			if not _started:
+				_at_arrival[row.at] = true
 			_waiting[row.at] = row
 	_make(hero, NEAR if _started else ARRIVAL)
 	for house: House in _houses.values():
@@ -85,6 +126,10 @@ static func _same(one: Dictionary, other: Dictionary) -> bool:
 	return ["storeys", "look", "fires", "height"].all(func(what: String) -> bool: return one.get(what) == other.get(what))
 
 
+static func _cache_key(row: Dictionary) -> String:
+	return JSON.stringify([row.storeys, row.look, row.get("fires", [])])
+
+
 ## Sets the thread to work on the nearest house, and takes what it has done. While one that is still
 ## missing is nearer than `near`, it is waited for.
 func _make(hero: Vector3, near: float) -> void:
@@ -94,10 +139,17 @@ func _make(hero: Vector3, near: float) -> void:
 			if _away(_waiting[at], hero) < _away(_waiting[next], hero):
 				next = at
 		if _job == null:
+			var key := _cache_key(_waiting[next])
+			if _cache.has(key):
+				var row: Dictionary = _waiting[next]
+				_waiting.erase(next)
+				var cached: Array = _cache[key]
+				_place(row, load(EXTERIOR).Outside.new(cached[0], cached[1]), cached[2])
+				continue
 			_job = Job.new()
 			_job.row = _waiting[next]
 			_job.task = WorkerThreadPool.add_task(_job.run, false, "a house")
-		if not WorkerThreadPool.is_task_completed(_job.task) and _away(_waiting[next], hero) >= near:
+		if not synchronous and not WorkerThreadPool.is_task_completed(_job.task) and _away(_waiting[next], hero) >= near:
 			return
 		_finish()
 
@@ -114,16 +166,35 @@ func _finish() -> void:
 		_waiting.erase(at)
 	if job.drawn == null:
 		return
+	var exterior: GDScript = load(EXTERIOR)
+	var outside: Node3D = exterior.stand(job.drawn)
+	var paints: Array[Material] = []
+	paints.assign(job.paints.map(exterior.paint_of))
+	var form := Form.new(job.parts, paints)
+	var key := _cache_key(job.row)
+	if not _cache.has(key):
+		if _cache.size() >= CACHE_LIMIT:
+			_cache.erase(_cache.keys()[0])
+		var meshes: Array[ArrayMesh] = []
+		for body: MeshInstance3D in outside.bodies:
+			meshes.append(body.mesh)
+		_cache[key] = [meshes, outside.shade.mesh, form]
+	_place(job.row, outside, form)
+
+
+func _place(row: Dictionary, outside: Node3D, form: Form) -> void:
+	var at: Vector2i = row.at
 	var house := House.new()
 	var before := _houses.get(at) as House
 	house.name = "House_%d_%d" % [at.x, at.y]
-	house.position = Vector3(at.x, job.row.height * step_metres, at.y)
-	house.outside = load(EXTERIOR).stand(job.drawn)
+	house.position = Vector3(at.x, row.height * step_metres, at.y)
+	house.outside = outside
 	house.add_child(house.outside)
-	house.row = job.row
-	house.memory = 0.0 if job.row.visible else 1.0
+	house.row = row
+	house.memory = 0.0 if row.visible else 1.0
 	# At an arrival all is there at once, and one that is made anew goes on as it was.
-	house.shown = 0.0 if _started else LandView.REVEAL
+	var arrival := _at_arrival.erase(at)
+	house.shown = LandView.REVEAL if not _started or arrival else 0.0
 	if before != null:
 		house.shown = before.shown
 		house.row = before.row
@@ -133,10 +204,8 @@ func _finish() -> void:
 		_drop(before)
 	add_child(house)
 	_houses[at] = house
-	var paints: Array[Material] = []
-	paints.assign(job.paints.map(load(EXTERIOR).paint_of))
-	house.thing = _standing_of(house, Form.new(job.parts, paints), cells_of(job.row))
-	_look(house, job.row)
+	house.thing = _standing_of(house, form, cells_of(row))
+	_look(house, row)
 	_fade(house, 0.0)
 
 
@@ -152,9 +221,14 @@ func _standing_of(house: House, form: Form, cells: Array[Vector2i]) -> Things.St
 		for body: MeshInstance3D in house.outside.bodies:
 			body.layers = 0 if out else 1
 		house.outside.shade.visible = not out
-	thing.meet = func(_mesh: Mesh) -> void: pass
+	house.met = thing.whole
+	thing.meet = func(mesh: Mesh) -> void: house.met = mesh
 	for cell in cells:
 		_by_cell[cell] = house
+	for box in form.boxes:
+		var placed: AABB = thing.place * box
+		for cell in _under(placed):
+			_over.get_or_add(cell, []).append([house, placed])
 	terrain.clear_meadow(cells)
 	return thing
 
@@ -162,8 +236,30 @@ func _standing_of(house: House, form: Form, cells: Array[Vector2i]) -> Things.St
 func _drop(house: House) -> void:
 	for cell in cells_of(house.row):
 		_by_cell.erase(cell)
+	for box in house.thing.form.boxes:
+		for cell in _under(house.thing.place * box):
+			_over[cell] = _over[cell].filter(func(entry: Array) -> bool: return entry[0] != house)
 	_houses.erase(house.row.at)
 	house.free()
+
+
+static func _under(box: AABB) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for y in range(floori(box.position.z), ceili(box.end.z)):
+		for x in range(floori(box.position.x), ceili(box.end.x)):
+			cells.append(Vector2i(x, y))
+	return cells
+
+
+## What the houses fill of `cell`, each square metre up to its own top.
+func standing_in(cell: Vector2i) -> Array[AABB]:
+	var boxes: Array[AABB] = []
+	for entry: Array in _over.get(cell, []):
+		var box: AABB = entry[1]
+		var low := Vector2(box.position.x, box.position.z).max(Vector2(cell))
+		var high := Vector2(box.end.x, box.end.z).min(Vector2(cell + Vector2i.ONE))
+		boxes.append(AABB(Vector3(low.x, box.position.y, low.y), Vector3(high.x - low.x, box.size.y, high.y - low.y)))
+	return boxes
 
 
 ## The cells of the land a building stands on, row by row.
@@ -211,6 +307,30 @@ func _fade(house: House, delta: float) -> void:
 func standing(cell: Vector2i) -> Things.Standing:
 	var house := _by_cell.get(cell) as House
 	return house.thing if house != null and house.shown >= LandView.REVEAL else null
+
+
+## The building over `cell`, be it only with its eaves, if a ray meets what is drawn of it nearer than
+## `limit`, as land_view.gd pointed_in() tells of a thing: {boxes: the ground it takes, cell by cell, cell:
+## one of its own}.
+func pointed_in(cell: Vector2i, from: Vector3, along: Vector3, limit: float) -> Dictionary:
+	var asked: Array[House] = []
+	var nearest: House
+	for entry: Array in _over.get(cell, []):
+		var house: House = entry[0]
+		# Seen through, a house has nothing left to meet: the pointer goes for what shows there.
+		if house in asked or house.met.get_surface_count() == 0:
+			continue
+		asked.append(house)
+		var met := _picking.distance(house.met, house.global_transform, from, along)
+		if met < limit:
+			limit = met
+			nearest = house
+	if nearest == null:
+		return {}
+	var boxes: Array[AABB] = []
+	for taken in cells_of(nearest.row):
+		boxes.append(AABB(Vector3(taken.x, nearest.position.y, taken.y), Vector3.ONE))
+	return {"boxes": boxes, "cell": cell if _by_cell.get(cell) == nearest else nearest.thing.cell, "along": limit}
 
 
 ## Draws what stands in `cells` see-through and brings all else back.

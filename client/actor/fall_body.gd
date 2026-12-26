@@ -73,6 +73,8 @@ const SPREAD_SECONDS := 0.35
 const CALM_SPEED := Vector2(0.08, 0.3)
 const CALM_SECONDS := Vector2(0.3, 0.1)
 const MIN_SEGMENT := 0.004
+## A held thing whose end in the ground is no further aside from the grip than this stands [m].
+const STANDS := 0.1
 ## How fast a box left in the ground is pushed out of it [m/s].
 const HULL_PUSH_SPEED := 3.0
 const HULL_OVERHANG := 0.25
@@ -178,6 +180,10 @@ var _grip := PackedFloat32Array()
 var _raised := PackedFloat32Array()
 var _floors := PackedFloat32Array()
 var _heights := PackedFloat32Array()
+var _lift_follow := PackedVector3Array()
+var _lift_touch := PackedVector3Array()
+var _lift_ih := PackedVector3Array()
+var _lift_denom := PackedFloat32Array()
 
 var _stick_a := PackedInt32Array()
 var _stick_b := PackedInt32Array()
@@ -306,6 +312,35 @@ func held_at(pose: Pose, from: Pose = null, share := 1.0) -> Transform3D:
 		place = from.places[-1].lerp(place, share)
 		turn = _part_way(from.turns[-1], turn, share)
 	return Transform3D(Basis(turn).scaled_local(_scales[-1]), place)
+
+
+## The same on `skeleton`, which put() has brought there. Between two poses, where nothing has looked
+## to the ground, what is held would go into it: that much it is raised.
+func held_clear(skeleton: Skeleton3D, pose: Pose, from: Pose, share: float) -> Transform3D:
+	var held := held_at(pose, from, share)
+	if from == null or share >= 1.0:
+		return held
+	var part: Shape.Part = _shape.parts[-1]
+	var hand := _to_skeleton.affine_inverse() * skeleton.get_bone_global_pose(_shape.parts[part.parent].bone)
+	var grip := hand * held
+	for attempt in part.hull.size():
+		var deepest := 0.0
+		var arm := Vector3.ZERO
+		for other in part.hull:
+			var at := grip * other
+			var deep := _ground.height(at.x, at.z) - at.y
+			if deep > deepest:
+				deepest = deep
+				arm = at - grip.origin
+		if deepest <= 0.0:
+			break
+		# What lies is turned up, what stands is lifted: turning it would swing its other end far.
+		var aside := Vector3(arm.x, 0.0, arm.z).length()
+		var angle := deepest * aside / (aside * aside + STANDS * STANDS)
+		if aside > MIN_SEGMENT:
+			grip.basis = Basis(arm.cross(Vector3.UP).normalized(), angle) * grip.basis
+		grip.origin.y += deepest - aside * angle
+	return hand.affine_inverse() * grip
 
 
 ## `turn` with the sign that has it go on from `last`.
@@ -827,16 +862,31 @@ func _clearance(joint: Joint, i: int, up: Vector3, eased: float) -> float:
 ## `settle`, by place alone. True when any was.
 func _solve_hulls(eased: float, settle: bool) -> bool:
 	var lifted := false
+	var rem := 1.0 - eased
+	var level := _ground.level
+	var highest := _ground.highest
 	for joint in _joints:
-		if joint.hull.is_empty() or _pos[joint.origin].y - _ground.highest >= joint.reach:
+		var hull := joint.hull
+		if hull.is_empty() or _pos[joint.origin].y - highest >= joint.reach:
 			continue
 		_update_basis(joint)
-		var up := Vector3(joint.basis.x.y, joint.basis.y.y, joint.basis.z.y)
-		_heights.resize(joint.hull.size())
+		var basis := joint.basis
+		var at := _pos[joint.origin]
+		var up := Vector3(basis.x.y, basis.y.y, basis.z.y)
+		var n := hull.size()
+		if _heights.size() != n:
+			_heights.resize(n)
+		var sunk := joint.sunk
 		var lowest := 0.0
-		for i in joint.hull.size():
-			_heights[i] = _clearance(joint, i, up, eased)
-			lowest = minf(lowest, _heights[i])
+		for i in n:
+			var corner := hull[i]
+			var under := 0.0
+			if not level:
+				var arm := basis * corner
+				under = _ground.height(at.x + arm.x, at.z + arm.z)
+			var h := at.y - under + up.dot(corner) + sunk[i] * rem
+			_heights[i] = h
+			lowest = minf(lowest, h)
 		if lowest < 0.0:
 			_lift_hull(joint, settle)
 			lifted = true
@@ -853,23 +903,51 @@ func _lift_hull(joint: Joint, settle: bool) -> void:
 		if points[i] >= 0:
 			inverse[i] = _inv_mass[points[i]]
 			falls[i] = _fell[points[i]]
+	var n := _heights.size()
+	if _lift_follow.size() < n:
+		_lift_follow.resize(n)
+		_lift_touch.resize(n)
+		_lift_ih.resize(n)
+		_lift_denom.resize(n)
+	var along := (_pos[joint.tip] - _pos[joint.origin]) if joint.tip >= 0 else Vector3.ZERO
+	var reach := maxf(along.length_squared(), 0.000001)
+	var across := (_pos[joint.side] - _pos[joint.origin]) if joint.tip >= 0 and joint.side >= 0 else Vector3.ZERO
+	var normal := along.cross(across)
+	var area := normal.length_squared()
+	var use_side := joint.tip >= 0 and joint.side >= 0 and area > 1e-10
+	var shear := along.dot(across) if use_side else 0.0
+	for i in n:
+		var at := Vector2.ZERO
+		if joint.tip >= 0:
+			var arm := joint.basis * joint.hull[i]
+			var lever := (arm.dot(along) - arm.y * along.y) / reach
+			if use_side:
+				var roll := normal.y * arm.cross(Vector3.UP).dot(along) / area
+				at = Vector2(lever - roll * shear / reach, roll)
+			else:
+				at = Vector2(lever, 0.0)
+		var follow := Vector3(1.0 - at.x - at.y, at.x, at.y)
+		var held := at.clampf(-HULL_OVERHANG, 1.0 + HULL_OVERHANG)
+		var hold := Vector3(1.0 - held.x - held.y, held.x, held.y)
+		var ih := inverse * hold
+		_lift_follow[i] = follow
+		_lift_touch[i] = hold.clampf(0.0, 1.0)
+		_lift_ih[i] = ih
+		_lift_denom[i] = maxf(ih.dot(follow), 0.000001)
 	var lift := Vector3.ZERO
 	var touch := Vector3.ZERO
+	var spent := joint.spent
 	for sweep in HULL_SWEEPS:
-		for i in _heights.size():
-			# How far the corner follows each point up, and how each is raised to raise the corner.
-			var at := _corner_span(joint, joint.basis * joint.hull[i])
-			var follow := Vector3(1.0 - at.x - at.y, at.x, at.y)
+		for i in n:
+			var follow := _lift_follow[i]
 			var depth := -(_heights[i] + follow.dot(lift))
 			if depth <= 0.0:
 				continue
-			var held := at.clampf(-HULL_OVERHANG, 1.0 + HULL_OVERHANG)
-			var hold := Vector3(1.0 - held.x - held.y, held.x, held.y)
-			touch = touch.max(hold.clampf(0.0, 1.0))
+			touch = touch.max(_lift_touch[i])
 			if not settle:
-				depth = minf(depth, maxf(-follow.dot(falls) - joint.spent[i], 0.0))
-				joint.spent[i] += depth
-			lift += inverse * hold * (depth / maxf((inverse * hold).dot(follow), 0.000001))
+				depth = minf(depth, maxf(-follow.dot(falls) - spent[i], 0.0))
+				spent[i] += depth
+			lift += _lift_ih[i] * (depth / _lift_denom[i])
 	if settle:
 		lift = lift.clampf(-HULL_PUSH_SPEED * STEP, HULL_PUSH_SPEED * STEP)
 	for i in 3:
@@ -887,24 +965,6 @@ func _raise(point: int, by: float, settle: bool) -> void:
 		_prev[point].y += by
 	else:
 		_raised[point] += by
-
-
-## How far a corner `arm` from the joint follows the joint's end and its second child up.
-func _corner_span(joint: Joint, arm: Vector3) -> Vector2:
-	if joint.tip < 0:
-		return Vector2.ZERO
-	var along := _pos[joint.tip] - _pos[joint.origin]
-	var reach := maxf(along.length_squared(), 0.000001)
-	var lever := (arm.dot(along) - arm.y * along.y) / reach
-	if joint.side < 0:
-		return Vector2(lever, 0.0)
-	var across := _pos[joint.side] - _pos[joint.origin]
-	var normal := along.cross(across)
-	var area := normal.length_squared()
-	if area <= 1e-10:
-		return Vector2(lever, 0.0)
-	var roll := normal.y * arm.cross(Vector3.UP).dot(along) / area
-	return Vector2(lever - roll * along.dot(across) / reach, roll)
 
 
 ## The solid things the body could touch in this step.

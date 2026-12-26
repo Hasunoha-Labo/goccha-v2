@@ -131,6 +131,7 @@ func _shot(stage: SceneTree, id: String, version: String, view: String, frame: i
 		stage._title.text = "%s　%s　%s" % [Wildlife.kind(id).name_ja, "今の動き" if version == "today" else "頭の道をたどる（試作）",
 			"その場で後ろを向き、引き返す" if turns != 0.0 and order != "stand" else "坂を越える" if uphill else SAID.get(order, "")]
 		frame += 1
+		stage.view.terrain.run_wind(1.0 / FPS)
 		await RenderingServer.frame_post_draw
 		stage._save(stage.root.get_texture().get_image(), "%s_%s/frame_%04d.png" % [id, version, frame])
 	node.free()

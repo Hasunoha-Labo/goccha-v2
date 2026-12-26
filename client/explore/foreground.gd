@@ -115,6 +115,11 @@ static func things(eye: Vector3, points: Array[Vector3], terrain: Node3D, land: 
 					if thing == null or asked.has(thing) or found[source].has(thing.cell):
 						continue
 					asked[thing] = true
+					# Keep a cave mouth's rock solid while the body is inside its own cell viewed
+					# from the open front (+Z); ordinary stone entrances and viewing from behind
+					# still thin so nothing hides the hero.
+					if source == 1 and land.is_cave_stair(thing.cell) and Vector2i(floori(point.x), floori(point.z)) == thing.cell and eye.z > point.z + 0.1:
+						continue
 					if thing.hides(point, eye, HALF_WIDTH):
 						found[source][thing.cell] = true
 	return found

@@ -71,7 +71,7 @@
     "claw_tip_l": {
       "parent": "claw_lo_l",
       "godot_head_m": [
-        -0.20312,
+        -0.1875,
         0.21875,
         0.09375
       ]
@@ -95,7 +95,7 @@
     "claw_tip_r": {
       "parent": "claw_lo_r",
       "godot_head_m": [
-        0.20312,
+        0.1875,
         0.09375,
         0.09375
       ]
@@ -119,9 +119,9 @@
     "leg_tip_l": {
       "parent": "leg_lo_l",
       "godot_head_m": [
-        -0.20312,
-        0.21875,
-        -0.09375
+        -0.1875,
+        0.20312,
+        -0.07812
       ]
     },
     "leg_up_r": {
@@ -143,9 +143,9 @@
     "leg_tip_r": {
       "parent": "leg_lo_r",
       "godot_head_m": [
-        0.20312,
-        0.09375,
-        -0.09375
+        0.1875,
+        0.07812,
+        -0.07812
       ]
     },
     "ko_eyes": {
@@ -213,9 +213,9 @@
   },
   "vfx_sockets": {
     "strike": {
-      "bone": "claw_lo_l",
+      "bone": "claw_tip_l",
       "godot_position": [
-        -0.45312,
+        -0.04688,
         0.09375,
         0.01562
       ],
@@ -313,11 +313,11 @@
           "frame": 36
         }
       },
-      "contact_part": "claw_lo_l",
+      "contact_part": "claw_tip_l",
       "contact_at_m": [
-        -0.00133,
-        0.23495,
-        0.58411
+        -0.00729,
+        0.2264,
+        0.59529
       ]
     },
     "Death_Collapse": {

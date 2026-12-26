@@ -364,6 +364,7 @@ fn storeys(built: &Built, Site { turn, out }: Site, entrance: &Entrance) -> Vec<
                     _ => turn.cell(flight.top).center(),
                 },
                 steps: steps(flight, false),
+                walk: None,
             }];
             ways.extend(built.flights.get(nth + 1).map(|next| Way {
                 at: turn.cell(next.top),
@@ -371,6 +372,7 @@ fn storeys(built: &Built, Site { turn, out }: Site, entrance: &Entrance) -> Vec<
                 to: plane(nth + 1),
                 arrival: turn.cell(next.foot()).center(),
                 steps: steps(next, true),
+                walk: None,
             }));
             ways.extend(floor.back.map(|back| Way {
                 at: turn.cell(back),
@@ -378,6 +380,7 @@ fn storeys(built: &Built, Site { turn, out }: Site, entrance: &Entrance) -> Vec<
                 to: Plane::default(),
                 arrival: out,
                 steps: None,
+                walk: None,
             }));
             let mut things: Vec<_> = built.things[nth].iter().map(put).collect();
             let laid = things

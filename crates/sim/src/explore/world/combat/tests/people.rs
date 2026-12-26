@@ -20,13 +20,18 @@ fn busy() -> Content {
         ("/schedule/dwell_seconds", 5),
         ("/schedule/day_seconds", 90),
     ];
-    edited(&CONTENT, Kind::Shopkeeper, None, day)
+    edited(&OWN, Kind::Shopkeeper, None, day)
 }
 
-/// What the traveller sees of the only one who lives there.
+/// What the traveller sees of the shopkeeper.
 fn seen(w: &World) -> ResidentView {
-    let [one] = w.objects().residents.try_into().unwrap();
-    one
+    let keeper = w.individuals.residents()[0];
+    let look = w.individuals.look(keeper, w.seed);
+    w.objects()
+        .residents
+        .into_iter()
+        .find(|r| r.look == Some(look))
+        .unwrap()
 }
 
 /// The one who keeps the shop two tiles before the traveller, with everything looked at again.
@@ -48,10 +53,10 @@ fn meet(w: &mut World) -> PersistentId {
 #[test]
 fn whoever_lives_on_the_land_has_the_body_their_record_names() {
     let (own, other) = (
-        CONTENT.people()[0].hp_points.get() as u16,
-        edited(&CONTENT, Kind::Person, Some("grown"), [("/hp_points", 7)]),
+        OWN.people()[0].hp_points.get() as u16,
+        edited(&OWN, Kind::Person, Some("grown"), [("/hp_points", 7)]),
     );
-    for (content, hp) in [(&*CONTENT, own), (&other, 7)] {
+    for (content, hp) in [(&*OWN, own), (&other, 7)] {
         let mut w = journey(7, content);
         let keeper = meet(&mut w);
         let f = w.individuals.fighter(keeper).unwrap();
@@ -70,7 +75,7 @@ fn whoever_lives_on_the_land_has_the_body_their_record_names() {
 
 /// A creature goes for a passer-by as it goes for the traveller. Whoever is struck stands the
 /// blow out and goes on with their day. Whoever fell lies there, deals with nobody and strikes
-/// nobody, and the caravan passes by.
+/// nobody, while the shop keeps its goods and money.
 #[test]
 fn a_creature_goes_for_whoever_comes_by_and_they_can_fall() {
     let mut w = journey(7, &busy()).with_foe_on_the_road();
@@ -78,6 +83,15 @@ fn a_creature_goes_for_whoever_comes_by_and_they_can_fall() {
     let start = w.observe().player.position;
     let keeper = meet(&mut w);
     let foe = w.individuals.creatures()[0];
+    // On the far side of the creature, so that the way home leads past it.
+    let (dx, dy) = w.area.facing;
+    let past = w.position(foe);
+    let past = Pos {
+        x: past.x + dx * 2048,
+        y: past.y + dy * 2048,
+    };
+    w.individuals.move_character(keeper, |p, _, _| *p = past);
+    w.refresh_objects();
     assert_eq!(w.individuals.plane(foe), Plane::default());
     let mut told = Vec::new();
     let mut struck_at = None;
@@ -104,17 +118,13 @@ fn a_creature_goes_for_whoever_comes_by_and_they_can_fall() {
     assert_eq!(w.individuals.fighter(me).unwrap().hp, 36);
     assert_eq!(w.observe().player.position, start);
     let (lies, handle) = (w.position(keeper), seen(&w).observed_id);
-    let purse = w.individuals.shop(keeper).is_some();
+    let shop = w.individuals.kept_shop(keeper).unwrap();
+    let purse = w.individuals.shop(shop).is_some() && w.individuals.purse(shop).is_some();
     let stock = |w: &World| {
         let (_, rows) = w.individuals.projection();
-        rows.filter(|(_, parts)| {
-            parts
-                .stocked_by
-                .as_ref()
-                .is_some_and(|by| by.keeper == keeper)
-        })
-        .map(|(id, _)| id)
-        .collect::<Vec<_>>()
+        rows.filter(|(_, parts)| parts.stocked_by.as_ref().is_some_and(|by| by.shop == shop))
+            .map(|(id, _)| id)
+            .collect::<Vec<_>>()
     };
     let shelf = stock(&w);
     assert!(purse && !shelf.is_empty());
@@ -273,7 +283,7 @@ const LANDS: u64 = 24;
 /// clothes do, which are the same from anywhere.
 #[test]
 fn a_shopkeeper_is_told_from_anybody_else_only_near() {
-    let mut w = journey(7, &CONTENT);
+    let mut w = journey(7, &OWN);
     let keeper = meet(&mut w);
     let (start, (dx, dy)) = (w.observe().player.position, w.area.facing);
     let mut answers = std::collections::BTreeSet::new();
@@ -284,7 +294,13 @@ fn a_shopkeeper_is_told_from_anybody_else_only_near() {
         };
         w.individuals.move_character(keeper, |p, _, _| *p = at);
         w.refresh_objects();
-        let Some(one) = w.objects().residents.pop() else {
+        let look = w.individuals.look(keeper, w.seed);
+        let Some(one) = w
+            .objects()
+            .residents
+            .into_iter()
+            .find(|r| r.look == Some(look))
+        else {
             continue;
         };
         let refused = w.query_trade(one.observed_id).err();
@@ -300,7 +316,7 @@ fn a_shopkeeper_is_told_from_anybody_else_only_near() {
 /// Only the traveller, and only above ground, notices from further off than before.
 #[test]
 fn nobody_else_notices_by_size() {
-    let w = journey(7, &CONTENT).with_foe_on_the_road();
+    let w = journey(7, &OWN).with_foe_on_the_road();
     let by_size = |id| {
         w.individuals
             .read_character(id, |_, _, k| k.far_sight_units(864).is_some())
@@ -310,7 +326,7 @@ fn nobody_else_notices_by_size() {
         .individuals
         .fighters()
         .into_iter()
-        .filter(|&id| id != w.control.0)
+        .filter(|&id| id != w.control.0 && w.individuals.animal(id).is_none())
     {
         assert!(!by_size(id));
     }

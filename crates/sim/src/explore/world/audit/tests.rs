@@ -156,6 +156,11 @@ fn every_way_to_break_the_population_is_found() {
         (Spoil::ShedByLiving, ground, Flaw::Shed),
         (Spoil::HollowSack, ground, Flaw::EmptySack),
         (Spoil::Stray, ground, Flaw::Unregistered),
+        (Spoil::ShopSettled, ground, Flaw::Changed),
+        (Spoil::DutyDangling, ground, Flaw::Duty),
+        (Spoil::DutyNotShop, ground, Flaw::Duty),
+        (Spoil::DutyTwice, ground, Flaw::Duty),
+        (Spoil::DutyOnCreature, ground, Flaw::Duty),
     ] {
         assert_eq!(found(spoil, item), flaw, "{spoil:?}");
         // What is wrong in itself, and not only since then, is no baseline.

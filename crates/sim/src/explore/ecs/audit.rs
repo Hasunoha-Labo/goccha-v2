@@ -31,6 +31,8 @@ pub enum Flaw {
     NoCarrier,
     /// For sale at nobody's who exists and trades, nor held by the trading house.
     NoKeeper,
+    /// A shop's duty held by one who cannot hold it, pointing at no shop, or held by two.
+    Duty,
     /// The money there is in all purses is not what there was.
     Money,
     /// The carrier does not hold it exactly once, or holds what it has not.
@@ -64,6 +66,7 @@ impl std::fmt::Display for Flaw {
             Self::TwoPlaces => "an item is in two places",
             Self::NoCarrier => "an item is carried by nobody",
             Self::NoKeeper => "an item is for sale at nobody's",
+            Self::Duty => "a shop's duty is broken",
             Self::Money => "there is more or less money than there was",
             Self::Unheld => "a carrier and what it carries disagree",
             Self::Bag => "a bag does not add up",
@@ -86,7 +89,8 @@ enum Kind {
     Cart,
     /// One that stays.
     Thing,
-    /// Nowhere, like the rescuer.
+    /// Nowhere, like the trading house and the rescuer.
+    Shop,
     House,
     Rescuer,
     Item {
@@ -148,6 +152,7 @@ impl Individuals {
             Err(_) if self.storage.get::<&Chest>(entity).is_ok() => Kind::Chest,
             Err(_) if self.storage.get::<&Cart>(entity).is_ok() => Kind::Cart,
             Err(_) if self.storage.get::<&Placed>(entity).is_ok() => Kind::Thing,
+            Err(_) if self.storage.get::<&Shop>(entity).is_ok() => Kind::Shop,
             Err(_) if self.storage.get::<&TradingHouse>(entity).is_ok() => Kind::House,
             Err(_) if self.storage.get::<&Rescuer>(entity).is_ok() => Kind::Rescuer,
             Err(_) => Kind::Body,
@@ -183,6 +188,9 @@ impl Individuals {
             if self.is_empty(id) {
                 return Err(Flaw::EmptySack);
             }
+            if self.has_duty(id) {
+                return Err(Flaw::Duty);
+            }
             found += 1;
         }
         Ok(found)
@@ -192,6 +200,17 @@ impl Individuals {
         let mut items = self.storage.query::<(&PersistentId, &Item)>();
         let gear = items.iter();
         gear.filter_map(|(id, item)| Some((*id, item.wear()?)))
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub(in crate::explore) fn surface_placed_cells(&self) -> Vec<Cell> {
+        self.by_id
+            .keys()
+            .filter_map(|&id| match self.place(id) {
+                Ok(Place::Ground(plane, at)) if plane.floor == 0 => Some(at.cell()),
+                _ => None,
+            })
             .collect()
     }
 
@@ -240,7 +259,12 @@ impl Individuals {
     }
 
     /// Runs once a tick: nothing is cloned but the pieces in bags.
-    pub(in crate::explore) fn audit(&self, surface: &Area, census: &Census) -> Result<(), Flaw> {
+    pub(in crate::explore) fn audit(
+        &self,
+        surface: &Area,
+        census: &Census,
+        tick: u64,
+    ) -> Result<(), Flaw> {
         if self.storage.len() as usize != self.by_id.len() {
             return Err(Flaw::Unregistered);
         }
@@ -262,6 +286,7 @@ impl Individuals {
         // Judged last, as both follow from who carries what.
         let (mut fighters, mut bags) = (Vec::new(), Vec::new());
         let mut pullers = BTreeSet::new();
+        let mut kept = BTreeSet::new();
         let mut covered = 0;
         for (id, kind) in self.lasting().zip(census.kinds.values()) {
             let entity = self.by_id[&id];
@@ -271,13 +296,21 @@ impl Individuals {
                 return Err(Flaw::Unregistered);
             }
             let same = match kind {
-                Kind::House => Some(row.has::<TradingHouse>()),
-                Kind::Rescuer => Some(row.has::<Rescuer>()),
+                Kind::Shop => Some(row.has::<Shop>() && row.has::<Purse>()),
+                Kind::House => Some(row.has::<TradingHouse>() && row.has::<Purse>()),
+                Kind::Rescuer => Some(row.has::<Rescuer>() && row.has::<Purse>()),
                 _ => None,
             };
             if let Some(same) = same {
-                // With a body it would be somebody.
-                if !same || self.place(id) != Err(Misplaced::Nowhere) {
+                if self.has_duty(id)
+                    || row
+                        .get::<&Shop>()
+                        .is_some_and(|s| s.vacant_since.is_some_and(|t| t > tick))
+                {
+                    return Err(Flaw::Duty);
+                }
+                // With a body or any other component it would be something else.
+                if !same || row.len() != 3 || self.place(id) != Err(Misplaced::Nowhere) {
                     return Err(Flaw::Changed);
                 }
                 continue;
@@ -291,6 +324,9 @@ impl Individuals {
                 if !floor.contains(at.cell()) {
                     return Err(Flaw::Unplaced);
                 }
+            }
+            if !matches!(kind, Kind::Body) && self.has_duty(id) {
+                return Err(Flaw::Duty);
             }
             let searched = match (kind, row.get::<&Item>()) {
                 (Kind::Item { looks, made }, Some(item)) => {
@@ -344,9 +380,33 @@ impl Individuals {
                     covered += placed.cells(at.cell()).count();
                     false
                 }
-                (Kind::Body, None) if !row.has::<Chest>() && !row.has::<Cart>() => {
+                (Kind::Body, None)
+                    if !row.has::<Chest>()
+                        && !row.has::<Cart>()
+                        && !row.has::<Shop>()
+                        && !row.has::<TradingHouse>()
+                        && !row.has::<Rescuer>() =>
+                {
                     if !matches!(place, Place::Ground(..)) {
                         return Err(Flaw::Unplaced);
+                    }
+                    let person =
+                        is_person(row.get::<&Fighter>().as_deref(), || row.has::<Routine>());
+                    if self.has_duty(id) && !person {
+                        return Err(Flaw::Duty);
+                    }
+                    if let Some(&KeepsShop(shop)) = row.get::<&KeepsShop>().as_deref() {
+                        let store = self
+                            .by_id
+                            .get(&shop)
+                            .and_then(|&e| self.storage.get::<&Shop>(e).ok());
+                        let alive = row.get::<&Fighter>().as_deref().is_none_or(Fighter::alive);
+                        if store.is_none()
+                            || !kept.insert(shop)
+                            || (alive && store.is_some_and(|s| s.vacant_since.is_some()))
+                        {
+                            return Err(Flaw::Duty);
+                        }
                     }
                     if let Some(seen) = row.get::<&Sightings>() {
                         let own = seen.records.values();
@@ -399,10 +459,24 @@ impl Individuals {
             let bag = self.storage.get::<&Bag>(entity).expect("just seen");
             self.validate_bag(owner, &bag).ok_or(Flaw::Bag)?;
         }
-        if self.money() != census.money {
+        let money = self
+            .storage
+            .query::<&Purse>()
+            .iter()
+            .try_fold(0u64, |sum, p| sum.checked_add(p.0));
+        if money.is_none_or(|money| money > Purse::LIMIT || money != census.money) {
             return Err(Flaw::Money);
         }
         Ok(())
+    }
+
+    fn has_duty(&self, id: PersistentId) -> bool {
+        let Some(&e) = self.by_id.get(&id) else {
+            return false;
+        };
+        self.storage.get::<&KeepsShop>(e).is_ok()
+            || self.storage.get::<&Calling>(e).is_ok()
+            || self.storage.get::<&Ties>(e).is_ok()
     }
 
     fn audit_shed(&self, body: PersistentId, place: Place) -> Result<(), Flaw> {

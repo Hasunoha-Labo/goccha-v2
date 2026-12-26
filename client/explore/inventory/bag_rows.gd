@@ -18,8 +18,8 @@ const GEAR_FIELDS := {"hand": ["force", "hardness", "reach", "windup_ticks", "re
 	"body": ["thickness", "hardness"]}
 ## How worn a piece is, as Rust names it (goccha_items Condition), from whole to useless.
 const CONDITIONS: PackedStringArray = ["good", "used", "worn", "broken"]
-## The tray is eight columns wide; its height follows max_slots.
-const COLUMNS := 8
+## The tray is as wide as the world's bag; its height follows max_slots.
+const COLUMNS := GocchaExplore.BAG_COLUMNS
 const ItemLook := preload("res://explore/item_look.gd")
 
 

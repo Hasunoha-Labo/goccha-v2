@@ -6,23 +6,27 @@ extends "save_stage.gd"
 const EditedMap := preload("res://explore/edited_map.gd")
 const EditedContent := preload("res://explore/tests/edited_content.gd")
 const WorldPort := preload("res://explore/world_port.gd")
+const HouseView := preload("res://explore/house_view.gd")
 const JourneyStart := preload("res://explore/tests/journey_start.gd")
+const Shares := preload("res://actor/tests/shares.gd")
 ## What tells the game's land apart, as this build makes it.
 const LAND := "res://../crates/map/land.json"
 const TODAY := "res://explore/tests/maps/land.json"
 const HOUSE := "res://explore/tests/maps/studio-house.json"
-const HILL := Vector2(768.5, 748.5)
-const TURN := Vector2(759.5, 748.5)
-## The north edge of the fence's cell (759, 754).
-const FENCE := 754.0
+## The map of TODAY was drawn where the town of this build stands: it is laid on the meadow north of it.
+const NORTH := 28
+const HILL := Vector2(768.5, 720.5)
+const TURN := Vector2(759.5, 720.5)
+## The north edge of the fence's cell (759, 726).
+const FENCE := 726.0
 
 
 func _cases() -> Array:
-	return [_the_fence_stops_the_walk, _the_same_steps_without_the_map, _a_bad_file_says_why,
-			_damage_anywhere_is_seen, _each_place_is_told_by_a_name_of_its_own,
+	return Shares.mine(get_script(), [_the_fence_stops_the_walk, _the_same_steps_without_the_map, _a_studio_house_is_drawn_and_fades,
+			_a_bad_file_says_why, _damage_anywhere_is_seen, _each_place_is_told_by_a_name_of_its_own,
 			_a_shut_shop_is_told, _a_map_without_changes_is_the_games_own_start,
 			_what_a_map_is_called_and_changes_is_told, _the_largest_file_is_opened,
-			_a_tree_on_a_cliff_is_played, _the_games_own_faults_are_not_the_maps]
+			_a_tree_on_a_cliff_is_played, _the_games_own_faults_are_not_the_maps])
 
 
 func _enter(world: Object, slot: String) -> void:
@@ -74,7 +78,12 @@ func _go(way: Vector2, frames: int) -> void:
 func _redrawn() -> String:
 	var kept: Dictionary = JSON.parse_string(_text(LAND))
 	var map: Dictionary = JSON.parse_string(_text(TODAY))
-	return _text(TODAY).replace(map.land.fingerprint, kept.fingerprint)
+	map.version = int(map.version)
+	map.land = {"seed": int(map.land.seed), "fingerprint": kept.fingerprint}
+	for part: String in ["heights", "ground", "standing"]:
+		map[part] = map[part].map(func(row: Array) -> Array:
+			return [int(row[0]), int(row[1]) - NORTH, int(row[2]) if part == "heights" else row[2]])
+	return JSON.stringify(map, "", false)
 
 
 func _text(path: String) -> String:
@@ -121,10 +130,88 @@ func _the_same_steps_without_the_map() -> String:
 	return "" if walked[2].y > FENCE + 0.5 else "stopped at %s without the map" % walked[2]
 
 
+## A one-cell house placed by World Studio has no building record: it is drawn by LandView,
+## stops the walk, can be pointed at and fades see-through, while cells of real town buildings
+## (including those still being built) never appear in LandView.
+func _a_studio_house_is_drawn_and_fades() -> String:
+	var kept: Dictionary = JSON.parse_string(_text(LAND))
+	var cell := Vector2i(766, 721)
+	var map := {"format": "goccha.map", "version": 1,
+			"land": {"seed": 7, "fingerprint": kept.fingerprint},
+			"standing": [[cell.x, cell.y, "house"]]}
+	var begun: Dictionary = EditedMap.begin(JSON.stringify(map).to_utf8_buffer())
+	if begun.has("error"):
+		return begun.error
+	# Clear the static cache so distant buildings are still building in _waiting on frame 0.
+	HouseView._cache.clear()
+	await _enter(begun.world, "studio_house")
+	var houses: Node3D = drive.view.houses
+	var land: Node3D = drive.view.land
+	var known_buildings: Array = drive.view.port._world.buildings(0)
+	if known_buildings.is_empty():
+		return "no town building is known at start"
+	var waiting := 0
+	for row: Dictionary in known_buildings:
+		waiting += int(houses._waiting.has(row.at))
+		for taken: Vector2i in houses.cells_of(row):
+			if not houses.covers(taken):
+				return "real building cell %s is not marked covered" % taken
+			if land._nodes.has(taken):
+				return "real building cell %s is also drawn by LandView" % taken
+	if waiting == 0:
+		return "expected at least one known building to still be queued on frame 0"
+	for goal: Vector2 in [HILL, Vector2(cell.x + 0.5, cell.y - 0.8)]:
+		var failure: String = drive.walk_to(goal, func() -> String: return "")
+		if failure != "":
+			return failure
+	for i in 30:
+		drive.frame(0.05)
+	if houses.covers(cell):
+		return "studio house cell %s was marked covered by HouseView" % cell
+	var node: MeshInstance3D = land._nodes.get(cell)
+	if node == null or node.mesh == null:
+		return "studio house at %s is not drawn by LandView" % cell
+	if land.standing_in(cell).is_empty():
+		return "studio house at %s has no standing boxes" % cell
+	_south(40)
+	if drive.here().y >= cell.y:
+		return "walked into the studio house: %s" % drive.here()
+	# Stand behind the studio house from the south camera: it goes see-through.
+	drive.view.camera.yaw = 0.0
+	drive.view.camera.pitch = 39.0
+	for i in 4:
+		drive.frame(0.5)
+	var thin := node.get_node_or_null("Thin_%d_%d" % [cell.x, cell.y])
+	if thin == null or node.layers != 0:
+		return "studio house at %s did not fade see-through when hiding the hero" % cell
+	# Turn the camera to the north so the house is solid again, then point at it.
+	drive.view.camera.yaw = 180.0
+	for i in 4:
+		drive.frame(0.5)
+	if node.get_node_or_null("Thin_%d_%d" % [cell.x, cell.y]) != null or node.layers != 1:
+		return "studio house at %s stayed see-through after turning away" % cell
+	var box := node.global_transform * node.mesh.get_aabb()
+	var screen: Vector2 = drive.view.camera.unproject_position(box.get_center())
+	var found: Dictionary = drive.view.pointer.at(screen)
+	if found.get("kind") != "ground" or found.get("cell") != cell:
+		return "pointing at studio house %s returned %s" % [cell, found]
+	drive.view.menu.open(found, screen)
+	var labels: Array = drive.view.menu.menu.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+	var ok: bool = drive.view.menu.is_open() and labels.has("家")
+	drive.view.menu.close()
+	if not ok:
+		return "right-clicking studio house opened %s" % [labels]
+	for row: Dictionary in drive.view.port._world.buildings(0):
+		for taken: Vector2i in houses.cells_of(row):
+			if land._nodes.has(taken):
+				return "real building cell %s appeared in LandView after walking" % taken
+	return ""
+
+
 func _a_bad_file_says_why() -> String:
 	var text := _redrawn()
-	var ground := "[757,750,\"road\"]"
-	var standing := "[753,750,\"tree\"]"
+	var ground := "[757,722,\"road\"]"
+	var standing := "[753,722,\"tree\"]"
 	var spoiled := {
 		"": "壊れている",
 		text.left(500): "壊れている",
@@ -132,15 +219,15 @@ func _a_bad_file_says_why() -> String:
 		" ".repeat(600000): "大きすぎ",
 		text.replace('"seed":7', '"seed":8'): "違う土地",
 		text.replace('"version":1', '"version":9'): "形式",
-		text.replace(ground, "[766,750,\"road\"]"): "変えられています（東へ 766、南へ 750）",
-		text.replace(standing, "[768,750,\"fence\"]"): "旅の始まる場所に立てません（東へ 768、南へ 750）",
-		text.replace(ground, "[768,749,\"water\"]"): "落ちている石が埋まっています（東へ 768、南へ 749）",
-		text.replace(ground, _moat()): "最初の墓所へ歩いて行けません（東へ 768、南へ 733）",
-		text.replace("[753,750,\"grass\"]", "[753,750,\"water\"]"): "置けないものがあります（東へ 753、南へ 750）",
-		text.replace(ground, "[757,750,\"lava\"]"): "読み取れないマスがあります（東へ 757、南へ 750）",
-		text.replace("[762,747,5]", "[762,747,99]"): "読み取れない高さがあります（東へ 762、南へ 747）",
+		text.replace(ground, "[764,741,\"road\"]"): "変えられています（東へ 764、南へ 741）",
+		text.replace(standing, "[768,736,\"fence\"]"): "旅の始まる場所に立てません（東へ 768、南へ 736）",
+		text.replace(ground, "[768,735,\"water\"]"): "落ちている石が埋まっています（東へ 768、南へ 735）",
+		text.replace(ground, _moat()): "最初の墓所へ歩いて行けません（東へ 768、南へ 686）",
+		text.replace("[753,722,\"grass\"]", "[753,722,\"water\"]"): "置けないものがあります（東へ 753、南へ 722）",
+		text.replace(ground, "[757,722,\"lava\"]"): "読み取れないマスがあります（東へ 757、南へ 722）",
+		text.replace("[762,719,5]", "[762,719,99]"): "読み取れない高さがあります（東へ 762、南へ 719）",
 		text.replace('"title":""', '"title":"%s"' % "あ".repeat(61)): "題名か作者の名前が長すぎる",
-		text.replace(ground, "[768,734,\"water\"]"): "墓地、積石のある場所に立てません（東へ 768、南へ 734）",
+		text.replace(ground, "[768,687,\"water\"]"): "墓地、積石のある場所に立てません（東へ 768、南へ 687）",
 		FileAccess.get_file_as_string(HOUSE): "まだゲームで使えません",
 	}
 	for map: String in spoiled:
@@ -186,8 +273,8 @@ func _damage_anywhere_is_seen() -> String:
 func _moat() -> String:
 	var rows: Array[String] = []
 	for x: int in [767, 768, 769]:
-		for y: int in range(748, 753):
-			if x != 768 or y == 748 or y > 750:
+		for y: int in range(734, 739):
+			if x != 768 or y == 734 or y > 736:
 				rows.append("[%d,%d,\"water\"]" % [x, y])
 	return ",".join(rows)
 
@@ -216,7 +303,7 @@ func _a_map_without_changes_is_the_games_own_start() -> String:
 
 
 func _a_shut_shop_is_told() -> String:
-	var text := _redrawn().replace("[753,750,\"tree\"]", "[769,750,\"fence\"]")
+	var text := _redrawn().replace("[753,722,\"tree\"]", "[762,763,\"fence\"]")
 	var begun: Dictionary = EditedMap.begin(text.to_utf8_buffer())
 	return "" if begun.get("notice", "").contains("街の店") else "told %s" % begun
 
@@ -308,7 +395,7 @@ func _a_tree_on_a_cliff_is_played() -> String:
 	if begun.has("error"):
 		return begun.error
 	await _enter(begun.world, "cliff")
-	for goal: Vector2 in [HILL, Vector2(792.5, 748.5), Vector2(792.5, 708.5)]:
+	for goal: Vector2 in [HILL, Vector2(792.5, 720.5), Vector2(792.5, 708.5)]:
 		var failure: String = drive.walk_to(goal, func() -> String: return "")
 		if failure != "":
 			return failure

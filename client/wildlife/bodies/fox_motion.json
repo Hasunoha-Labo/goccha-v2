@@ -2,6 +2,29 @@
  "schema": "goccha.wildlife-motion",
  "body": "fox",
  "fps": 30,
+ "mouth": {
+  "joint": "jaw",
+  "parent": "head",
+  "hinge_m": [
+   0.0,
+   0.03125,
+   0.03125
+  ],
+  "upper_m": [
+   0.0,
+   0.0,
+   0.125
+  ],
+  "lower_m": [
+   0.0,
+   0.0,
+   0.125
+  ],
+  "depth_m": 0.09375,
+  "open_deg": 72.0,
+  "shut_deg": 0.0,
+  "inside": "mouth"
+ },
  "actions": {
   "rest": {
    "play_range": [
@@ -112,6 +135,80 @@
      1.55
     ]
    }
+  },
+  "stalk": {
+   "play_range": [
+    0,
+    23
+   ],
+   "duration_sec": 0.8,
+   "loop": true,
+   "elevation_mode": "ground",
+   "events": {},
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.02,
+     "share": 0.54
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.52,
+     "share": 0.54
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.8,
+     "share": 0.54
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.3,
+     "share": 0.54
+    }
+   ],
+   "stride_cycles": 3,
+   "locomotion": {
+    "cycle_distances_m": [
+     0.32,
+     0.32,
+     0.32
+    ]
+   }
+  },
+  "bite": {
+   "play_range": [
+    0,
+    19
+   ],
+   "duration_sec": 0.633333,
+   "loop": false,
+   "elevation_mode": "ground",
+   "events": {
+    "contact": 8
+   },
+   "contacts": [
+    {
+     "joint": "foot_f_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_f_r",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_l",
+     "start": 0.0,
+     "share": 1.0
+    },
+    {
+     "joint": "foot_b_r",
+     "start": 0.0,
+     "share": 1.0
+    }
+   ]
   }
  }
 }

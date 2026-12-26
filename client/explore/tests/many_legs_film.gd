@@ -192,6 +192,7 @@ func _round(kinds: PackedStringArray) -> String:
 				for i in bodies.size():
 					_show(bodies[i], rows[i], frame * TPS / FPS, null)
 				_look(middle, distance, 39.0, 0.35)
+				view.terrain.run_wind(1.0 / FPS)
 				await RenderingServer.frame_post_draw
 				film.add(root.get_texture().get_image())
 			for body in bodies:
@@ -261,6 +262,7 @@ func _film(name: String, how: String) -> String:
 			seen = bodies[0].position if not seen.is_finite() else seen.lerp(bodies[0].position, 0.08)
 			middle = seen
 		_look(middle, {"near": NEAR, "turns": NEAR, "fall": 3.4}.get(how, PLAY if name != "rule" else 9.0), 39.0 if how == "play" else 33.0, 0.45)
+		view.terrain.run_wind(1.0 / FPS)
 		await RenderingServer.frame_post_draw
 		film.add(root.get_texture().get_image())
 	for body in bodies:

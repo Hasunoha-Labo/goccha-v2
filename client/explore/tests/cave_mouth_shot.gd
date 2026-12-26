@@ -29,8 +29,8 @@ const ALIKE := Vector2(0.97, 1.03)
 const HOURS: Array[int] = [12, 18, 23]
 ## From here the mouth is only remembered.
 const AWAY := Vector2(0.5, 9.0)
-## So steeply [degrees] the turf is looked down on, and at so many places at least.
-const FROM_ABOVE := 65.0
+## So steeply [degrees] the turf is looked down on from the open south side, and at so many places.
+const FROM_ABOVE := 78.0
 const SPOTS := 100
 
 var _game: Driver
@@ -117,7 +117,7 @@ func _turf(cells: Dictionary, mouths: Array[Vector2i], slopes: Array[Vector4i], 
 			world.warp(Vector2(mouths[i]) + place)
 			for k in 20:
 				game.frame(0.1)
-			_look(camera, mouths[i], slopes[i], -45.0)
+			_look(camera, mouths[i], slopes[i], 0.0)
 			camera.pitch = FROM_ABOVE
 			for hour in HOURS:
 				world.clock.hour = hour

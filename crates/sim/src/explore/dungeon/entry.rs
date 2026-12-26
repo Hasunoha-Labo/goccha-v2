@@ -61,7 +61,7 @@ impl EntryLaws {
             !self.kinds[..i].iter().any(|other| other.kind == own.kind)
                 && !planned(own.kind)
                 && own.style.valid()
-                && layout::ring(&own.style, Some(&guard)).is_some()
+                && layout::ring(&own.style, Some(&guard), own.style.blob).is_some()
         })
     }
 
@@ -73,13 +73,21 @@ impl EntryLaws {
         let place = places.find(|place| place.id == entrance);
         let arrival = place.expect("an entrance of this land").position;
         let (series, guard) = ((self.revision, &own.style), Some(&guard));
-        let (area, layout) = room_floor(seed, entrance, series, guard, super::ATTEMPTS);
+        let (area, layout) = room_floor(
+            seed,
+            entrance,
+            series,
+            guard,
+            super::ATTEMPTS,
+            own.style.blob,
+        );
         let up = Way {
             at: area.start(),
             leads: Leads::Up,
             to: Plane::default(),
             arrival,
             steps: None,
+            walk: own.style.blob.then_some(super::WalkSteps::UP_SOUTH),
         };
         let storey = Storey::new(area, vec![up], Laid::Rooms(layout));
         surface.add_basement(entrance, vec![storey]);

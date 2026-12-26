@@ -1,5 +1,5 @@
 //! Which creatures live on the floors below, besides the one posted in sight of the arrival.
-use crate::{Bounded, Definition, Fault, Key, Version};
+use crate::{Bounded, Definition, Key, Version};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -36,7 +36,8 @@ pub struct Places {
 }
 
 /// All of one entry wait together, in a room that nobody sees from the arrival and that leaves a
-/// way past to what the floor holds. A floor without such a room goes without.
+/// way past to what the floor holds. A floor without such a room goes without. Two entries of one
+/// creature are two who live apart.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -59,16 +60,4 @@ impl Places {
     }
 }
 
-impl Definition for Dwellers {
-    fn check(&self) -> Result<(), Fault> {
-        for (place, dwellers) in self.places.by_name() {
-            for (i, own) in dwellers.iter().enumerate() {
-                if dwellers[..i].iter().any(|d| d.enemy == own.enemy) {
-                    let at = format!("places.{place}[{i}].enemy");
-                    return Err(Fault::new(at, "given twice"));
-                }
-            }
-        }
-        Ok(())
-    }
-}
+impl Definition for Dwellers {}

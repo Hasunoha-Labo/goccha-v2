@@ -1,9 +1,10 @@
 """Install the pinned editor, stage the Rust bridge, and run the client.
 
 GODOT_BIN names an official editor to use in place of the downloaded one. GOCCHA_SMOKE_JOBS=1..10 is
-how many Godot tests run at once. Each has a home of its own but shares the imported project, so a
-test writes nothing into the project. A Godot started by hand has neither: give it a HOME of its own, or
-it writes into the player's saves, and stage the bridge first, or it runs the old rules. Import again
+how many Godot tests run at once. Each has a home of its own (marked with GOCCHA_ISOLATED_HOME) and
+shares the imported project, so a test writes nothing into the project. A Godot script started by hand
+without both HOME and GOCCHA_ISOLATED_HOME pointing to a scratch folder refuses to run, so it cannot
+touch the player's settings or saves; stage the bridge first, or it runs the old rules. Import again
 with --reimport when a picture looks out of date.
 """
 
@@ -16,6 +17,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -131,6 +133,7 @@ def build_bridge() -> None:
 
 
 WATCHDOG_SECONDS = 120
+SLOW_SECONDS = WATCHDOG_SECONDS / 2
 # A runtime error ends the function it is in, so the script may never reach its quit(). One that
 # reports with push_error goes on to more failures and to its own quit, and is left to it.
 RUNTIME_ERROR = b"SCRIPT ERROR:"
@@ -138,7 +141,7 @@ RUNTIME_ERROR = b"SCRIPT ERROR:"
 ERROR_GRACE_SECONDS = 1.5
 
 
-def headless(binary: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+def headless(binary: Path, env: dict[str, str], *args: str, client: Path | None = None, on_start=None) -> subprocess.CompletedProcess[str]:
     cmd = [binary, "--headless", *args]
     stop_on_error = "--import" not in args
     chunks: list[bytes] = []
@@ -164,8 +167,10 @@ def headless(binary: Path, env: dict[str, str], *args: str) -> subprocess.Comple
     deadline = time.perf_counter() + WATCHDOG_SECONDS
     stopped = False
     with subprocess.Popen(
-        cmd, cwd=CLIENT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        cmd, cwd=CLIENT if client is None else client, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
     ) as proc:
+        if on_start is not None:
+            on_start(proc)
         thread = Thread(target=reader, args=(proc.stdout,), daemon=True)
         thread.start()
         try:
@@ -207,6 +212,32 @@ def checked_output(result: subprocess.CompletedProcess[str]) -> str:
 SMOKE = "res://tests/smoke.gd"
 # At the client's root only: what Godot, the build and vendors put there.
 SKIPPED_DIRS = {".godot", "bin", "addons"}
+GODOT_HOOKS = frozenset(
+    "_init _initialize _finalize _ready _enter_tree _exit_tree _process _physics_process _input _unhandled_input "
+    "_unhandled_key_input _shortcut_input _gui_input _notification _draw _to_string _get _set _get_property_list "
+    "_validate_property _property_can_revert _property_get_revert _get_minimum_size _has_point _make_custom_tooltip "
+    "_get_drag_data _can_drop_data _drop_data _get_configuration_warnings".split()
+)
+GD_TOKEN = re.compile(r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|#[^\n]*')
+GD_FUNC = re.compile(r"^([ \t]*)(?:static\s+)?func\s+([A-Za-z_]\w*)\s*\(", re.M)
+GD_DYN = re.compile(r"""\b(?:call|call_deferred|callv|has_method|Callable)\s*\([^)\n]*&?["']([A-Za-z_]\w*)["']""")
+
+
+def uncalled_test_functions(client: Path) -> list[str]:
+    """Functions in client/**/*_test.gd never referenced in client/**/*.gd outside comments, strings and defs.
+    Indirect forms (string lists with call(name), scene [connection]s, uncommon callbacks, nested parens) are not recognised.
+    """
+    referenced, defined = set(), []
+    for path in sorted(p for p in client.rglob("*.gd") if p.relative_to(client).parts[0] not in SKIPPED_DIRS):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        no_comments = GD_TOKEN.sub(lambda m: "" if m[0].startswith("#") else m[0], text)
+        code = GD_TOKEN.sub(lambda m: "\n" * m[0].count("\n"), text)
+        if path.name.endswith("_test.gd"):
+            rel = path.relative_to(client.parent if client.name == "client" else client).as_posix()
+            defined.extend((rel, code.count("\n", 0, m.start()) + 1, m[2]) for m in GD_FUNC.finditer(code))
+        referenced.update(re.findall(r"\b[A-Za-z_]\w*\b", GD_FUNC.sub(lambda m: m[1] + "func (", code)))
+        referenced.update(GD_DYN.findall(no_comments))
+    return [f"{rel}:{line} {name}" for rel, line, name in defined if name not in GODOT_HOOKS and name not in referenced]
 
 
 def discover_tests(client: Path) -> list[str]:
@@ -230,6 +261,9 @@ def isolated_env(home: str) -> dict[str, str]:
         XDG_DATA_HOME=f"{home}/data",
         XDG_CACHE_HOME=f"{home}/cache",
         XDG_CONFIG_HOME=f"{home}/config",
+        GOCCHA_ISOLATED_HOME=home,
+        # For a test that has its inputs made by a tool, as client/actor/tests/worn_samples.gd does.
+        GOCCHA_PYTHON=sys.executable,
     )
 
 
@@ -284,6 +318,12 @@ def run_tests(binary: Path, scripts: list[str], jobs: int) -> None:
                 raise
             print(split_frame_sample(output)[0], end="")
             print(f"godot-test {script} {elapsed:.3f}s", flush=True)
+            if elapsed >= SLOW_SECONDS:
+                print(
+                    f"---> slow Godot test: {script} {elapsed:.3f}s "
+                    f"(>= {SLOW_SECONDS:.0f}s, half of {WATCHDOG_SECONDS}s limit)",
+                    flush=True,
+                )
             # A script that fails to parse can still exit 0, so require its own marker.
             if marker(script) not in output.splitlines():
                 sys.exit(f"Missing {marker(script)} from {script}")
@@ -304,9 +344,16 @@ def scene_argument(client: Path, scene: str) -> list[str]:
     return ["--scene", "res://" + path.relative_to(client.resolve()).as_posix()]
 
 
+def smoke_jobs() -> int:
+    raw = os.environ.get("GOCCHA_SMOKE_JOBS", "1")
+    if raw not in map(str, range(1, 11)):
+        sys.exit("GOCCHA_SMOKE_JOBS must be a whole number from 1 to 10")
+    return int(raw)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("setup", "smoke", "run"))
+    parser.add_argument("command", choices=("setup", "smoke", "run", "check-tests"))
     parser.add_argument("--reimport", action="store_true")
     parser.add_argument(
         "target",
@@ -321,14 +368,16 @@ def main() -> None:
     if args.told and not args.told.startswith("seed="):
         parser.error(f"expected seed=<n>, got {args.told}")
     command = args.command
+    if command == "check-tests":
+        if problems := uncalled_test_functions(CLIENT):
+            sys.exit("Uncalled test functions in client/**/*_test.gd:\n" + "\n".join(f"  {p}" for p in problems))
+        return
     start = time.perf_counter()
     scene = scene_argument(CLIENT, args.target) if command == "run" else []
     tests = [t for t in discover_tests(CLIENT) if args.target in t]
     if command == "smoke" and not tests:
         sys.exit(f"No Godot test matches {args.target!r}")
-    jobs = os.environ.get("GOCCHA_SMOKE_JOBS", "1")
-    if command == "smoke" and jobs not in map(str, range(1, 11)):
-        sys.exit("GOCCHA_SMOKE_JOBS must be a whole number from 1 to 10")
+    jobs = smoke_jobs() if command == "smoke" else 1
     binary = editor()
     if command == "setup":
         print(f"Godot {VERSION}: {binary}")
@@ -346,11 +395,11 @@ def main() -> None:
     built = time.perf_counter()
     # Every script has a time limit, so a single one is a short job.
     what = f"just smoke {args.target}".rstrip()
-    with place(min(int(jobs), len(tests)), what, short=len(tests) == 1):
+    with place(min(jobs, len(tests)), what, short=len(tests) == 1):
         began = time.perf_counter()
         cached = import_client(binary, args.reimport)
         imported = time.perf_counter()
-        run_tests(binary, tests, int(jobs))
+        run_tests(binary, tests, jobs)
         finished = time.perf_counter()
     print(
         f"bridge={built - before_build:.3f}s "

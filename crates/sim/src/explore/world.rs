@@ -1,14 +1,14 @@
 mod floors;
 mod stairs;
 pub use floors::Floor;
-pub use stairs::Stair;
+pub use stairs::{STAIRS_REACH, Stair};
 
 use super::area::{Area, Cell, EntityId, Pos, Terrain, UNITS_PER_TILE};
 use super::chest::Standing;
 use super::dungeon::FloorLaws;
 use super::ecs::Individuals;
 use super::identity::{Control, PersistentId};
-use super::knowledge::{EntityView, Knowledge, LandView};
+use super::knowledge::{BuildingView, EntityView, Knowledge, LandView};
 use super::motion::turn::{self, Angle, Heading, Turning};
 use super::motion::{
     self, BODY_RADIUS_UNITS, Collision, Exact, MOVE_FULL, MoveIntent, Velocity, WALK_DENOMINATOR,
@@ -89,6 +89,9 @@ pub enum Event {
         /// How much of the blow came through to the body, in hundredths of it: 0 where it was
         /// stopped whole. None with every cue but a block.
         through: Option<u8>,
+        /// With a block the outermost thing that the blow met, and with a hurt the outside of the
+        /// body it came through to. None with every other cue.
+        outside: Option<super::Outside>,
     },
     /// Something a creature wore fell where the observer sees it, once, at
     /// the moment it dropped. Never repeated on return, rebuild or reload.
@@ -120,6 +123,15 @@ pub enum Event {
     HungerTier {
         tick: u64,
         tier: goccha_vitals::Tier,
+    },
+    /// The controlled character walked across a stepped passage onto another floor.
+    FloorChanged {
+        tick: u64,
+        from: Cell,
+        to: Cell,
+        towards: (i32, i32),
+        shift: i32,
+        down: bool,
     },
 }
 
@@ -206,6 +218,14 @@ impl Motion {
         }
     }
 
+    pub(super) fn has_travel(&self) -> bool {
+        self.travel.is_some()
+    }
+
+    pub(super) fn clear_travel(&mut self) {
+        self.travel = None;
+    }
+
     /// Where a body now at `at` was before the last tick moved it.
     pub(super) fn before(&self, at: Pos) -> Pos {
         let (x, y) = whole(at);
@@ -215,7 +235,7 @@ impl Motion {
 
     /// Go this way, or stand still. A body has a direction or a route, never both: these two
     /// are the only ones that give it either.
-    fn steer(&mut self, intent: MoveIntent) {
+    pub(in crate::explore) fn steer(&mut self, intent: MoveIntent) {
         self.travel = None;
         self.intent = intent;
     }
@@ -300,6 +320,19 @@ impl Motion {
             self.pace = Velocity::default();
         }
         moving && self.unled()
+    }
+
+    pub(super) fn exact(&self, at: Pos) -> Exact {
+        let (x, y) = whole(at);
+        (x + self.fraction.0, y + self.fraction.1)
+    }
+
+    pub(super) fn place(&mut self, at: Exact) -> Pos {
+        self.fraction = (
+            at.0.rem_euclid(WALK_DENOMINATOR),
+            at.1.rem_euclid(WALK_DENOMINATOR),
+        );
+        shown(at)
     }
 }
 
@@ -467,13 +500,21 @@ impl World {
     ) -> Self {
         let mut world = Self::empty_surface(area, seed, tuning, laws, spacing);
         if let Some(content) = content {
+            let (locals, ties): (std::collections::BTreeMap<_, _>, Vec<_>) =
+                super::residents::settle(&world.area, content.shopkeeper())
+                    .into_iter()
+                    .map(|(k, (at, r, t))| ((k, (at, r)), t))
+                    .unzip();
             super::step::populate(
                 &mut world.individuals,
                 &world.area,
                 tuning,
                 super::items::initial(&world.area, &super::content::catalog(content)),
-                super::residents::settle(&world.area, content.shopkeeper()),
+                locals,
             );
+            for (id, t) in world.individuals.residents().into_iter().zip(ties) {
+                world.individuals.set_ties(id, t);
+            }
         }
         world
     }
@@ -689,10 +730,22 @@ impl World {
         let chase = self.chase();
         self.pursue(&chase);
         let walk = self.tuning.walk_mm_per_second;
+        let (before, had_travel) = self
+            .individuals
+            .read_character(self.control.0, |at, m, _| (at, m.has_travel()));
         self.advance_character(self.control.0, None, None, walk, &chase, events);
+        let after = self
+            .individuals
+            .read_character(self.control.0, |at, _, _| at);
+        self.step_across_passage(before, after, had_travel, events);
+        // Before residents walk or anyone looks: pass on any duty vacant long enough.
+        self.individuals.advance_duties(self.control.0, self.tick);
         self.advance_residents(&chase);
+        self.advance_animals();
         self.individuals.draw_carts(&self.area);
-        // Before anyone looks: a save is made of what was seen last.
+        // Before anyone looks: a successor who has reached the shop dresses for it, and
+        // caravans deliver; a save is made of what was seen last.
+        self.individuals.dress_keepers();
         self.receive_caravan();
         let known = self.individuals.standing(self.control.0).known;
         let taken = self.refresh_objects();
@@ -1004,6 +1057,16 @@ impl World {
             })
     }
 
+    /// The buildings seen that are new to whoever asks, or not as they were, since land revision
+    /// `since`; pass 0 for all of them.
+    pub fn buildings_since(&self, since: u64) -> Vec<BuildingView> {
+        let area = self.current_area();
+        self.individuals
+            .read_character(self.control.0, |_, _, knowledge| {
+                knowledge.buildings_since(area, since)
+            })
+    }
+
     // Route order is not exposed to clients. Only equivalence tests need
     // the actual cell sequence selected by a successful MoveTo.
     #[cfg(test)]
@@ -1011,6 +1074,17 @@ impl World {
         self.individuals.read_character(self.control.0, |_, m, _| {
             m.travel.as_ref().expect("active order").route.cells.clone()
         })
+    }
+
+    /// The traveller stands there and has looked round.
+    #[cfg(test)]
+    pub(super) fn set_down(&mut self, at: Pos) {
+        let (area, tick) = (&self.area, self.tick);
+        self.individuals.move_character(self.control.0, |p, _, k| {
+            *p = at;
+            k.perceive(area, at.cell(), tick);
+        });
+        self.refresh_objects();
     }
 
     #[cfg(test)]
@@ -1022,11 +1096,22 @@ impl World {
     }
 
     #[cfg(test)]
+    pub(crate) fn area(&self) -> &Area {
+        &self.area
+    }
+
+    #[cfg(test)]
+    pub(crate) fn surface_placed_cells(&self) -> Vec<Cell> {
+        self.individuals.surface_placed_cells()
+    }
+
+    #[cfg(test)]
     pub(crate) fn area_mut(&mut self) -> &mut Area {
         self.individuals
             .character_mut(self.control.0)
             .2
             .invalidate_sight();
+        self.individuals.alter();
         &mut self.area
     }
 }
@@ -1648,6 +1733,7 @@ mod control_tests {
     }
 }
 
+pub(super) mod animal;
 #[path = "knowledge/appraisal/api.rs"]
 mod appraisal;
 #[cfg(any(test, feature = "audit"))]
@@ -1679,6 +1765,8 @@ mod perception;
 mod reconstruction;
 #[cfg(test)]
 mod routine;
+#[cfg(test)]
+mod twins;
 
 #[cfg(test)]
 #[path = "ability/tests.rs"]

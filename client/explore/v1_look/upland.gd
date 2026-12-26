@@ -20,12 +20,24 @@ static func ridge(variant: int) -> ArrayMesh:
 	return b.mesh()
 
 
+## Where the top of a shard lies over a place on its foot.
+static func _over(foot: Vector2, height: float) -> Vector2:
+	return foot * 0.82 + Vector2(0.09, -0.07) * height
+
+
+## A part of such a shard's top that is stone right into its corners: between the ends of the first
+## and the last but one of the cuts, whose lines meet no other cut.
+static func tread_of(rect: Rect2, height: float) -> Rect2:
+	var from := _over(rect.position + rect.size * CUT[0], height)
+	return Rect2(from, _over(rect.position + rect.size * CUT[5], height) - from)
+
+
 static func shard(b: Blocks, rect: Rect2, height: float, rake: Vector2, tone: Color) -> void:
 	var low: Array[Vector3] = []
 	var high: Array[Vector3] = []
 	for corner: Vector2 in CUT:
 		var foot := rect.position + rect.size * corner
-		var top := foot * 0.82 + Vector2(0.09, -0.07) * height
+		var top := _over(foot, height)
 		low.append(Vector3(foot.x, -4, foot.y) / 32.0)
 		high.append(Vector3(top.x, height + top.dot(rake), top.y) / 32.0)
 	for i in high.size():

@@ -44,9 +44,8 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
-## The beetle steps by creature_steps.gd as yet.
 static func bodies() -> Array:
-	return Body.kinds().filter(func(kind: String) -> bool: return kind != "iron_beetle")
+	return Body.kinds()
 
 
 func _run() -> void:

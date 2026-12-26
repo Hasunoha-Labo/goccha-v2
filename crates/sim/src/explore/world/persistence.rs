@@ -6,6 +6,7 @@ use super::combat::data::Bestiary;
 use super::first_visit::Unvisited;
 use super::{World, combat::Laws as FighterLaws, state::WorldState};
 use crate::explore::appraisal::AppraisalRules;
+use crate::explore::area::Misfit;
 use crate::explore::catalog;
 use crate::explore::dungeon::{Dungeons, EntryLaws, FloorLaws};
 use goccha_definitions::content::Rules;
@@ -360,6 +361,11 @@ fn check<'a>(bytes: &'a [u8], expected: &Expected<'a>) -> Result<Checked<'a>, Sa
     if !tail.is_empty() {
         return Err(invalid());
     }
+    // A part or a use this build does not have is no damage: another build raised it.
+    state.raise().map_err(|misfit| match misfit {
+        Misfit::Use => SaveError::IncompatibleDefinitions,
+        Misfit::Place => SaveError::Invalid,
+    })?;
     // The floors leave room for the recorded encounter, as in a new game.
     let fighters = match (combat, content) {
         (None, _) => None,

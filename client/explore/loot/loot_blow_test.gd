@@ -15,7 +15,7 @@ func _cases() -> Array:
 
 
 func _the_next_blow() -> String:
-	var failure := CladBeetle.put(dir.get_current_dir())
+	var failure := CladBeetle.put(dir.get_current_dir(), CladBeetle.alone_in_the_crypt())
 	if failure != "":
 		return failure
 	await _open("blow")
@@ -130,14 +130,18 @@ func _descend() -> String:
 	return "" if port.stairs.return_at != null else "the stairs led nowhere"
 
 
-## Down the nearest stairs and up to the creature below until it winds up, then still: the
-## health its one blow costs, or what went wrong.
+## Down to the creature in the crypt and up to it until it winds up, then still: the health its one
+## blow costs, or what went wrong.
 func _blow_below() -> Variant:
 	var failure := _descend()
 	if failure != "":
 		return failure
 	var port: RefCounted = drive.view.port
-	failure = CryptByStart.go(port, [CryptByStart.MEET], drive.frame.bind(TICK))
+	failure = CryptByStart.go(port, CryptByStart.DOWN[0], drive.frame.bind(TICK))
+	if failure != "":
+		return failure
+	_stairs()
+	failure = CryptByStart.go(port, CryptByStart.BATS, drive.frame.bind(TICK))
 	if failure != "":
 		return failure
 	var fighters: Array = port.objects.combatants

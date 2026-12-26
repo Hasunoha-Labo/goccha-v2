@@ -1,10 +1,12 @@
 //! Internal value rows at a completed observation boundary. H1c supplies
 //! the corresponding area and elapsed tick. Domain components stay intact.
+mod animal;
 mod fighter;
 mod metabolism;
 mod records;
 mod shop;
 use super::*;
+use crate::explore::CombatantKind;
 use crate::explore::ability::AbilitiesRecord;
 use crate::explore::appraisal::{AppraisalRules, AppraiserRecord};
 use crate::explore::cart::DRAWN_WITHIN;
@@ -44,17 +46,22 @@ pub(in crate::explore) struct Row {
     /// One of the pieces by its id, and the way it looks.
     placed: Option<(String, (i8, i8))>,
     drawn: Option<u64>,
-    /// Whose it is, and since which tick.
+    /// Whose shop or house it is at, and since which tick.
     stocked_by: Option<(u64, u64)>,
     #[serde(with = "records::bag")]
     bag: Option<Bag>,
     purse: Option<u64>,
     shop: Option<shop::ShopRecord>,
+    keeps_shop: Option<u64>,
+    calling: Option<Calling>,
+    #[serde(with = "records::ties")]
+    ties: Option<Ties>,
     trading_house: Option<shop::HouseRecord>,
     rescuer: bool,
     #[serde(with = "records::routine")]
     routine: Option<Routine>,
     fighter: Option<fighter::FighterRecord>,
+    animal: Option<animal::AnimalRecord>,
     drive: Option<fighter::DriveRecord>,
     abilities: Option<AbilitiesRecord>,
     seat: Option<Seat>,
@@ -86,10 +93,14 @@ impl From<Components> for Row {
             bag,
             purse,
             shop,
+            keeps_shop,
+            calling,
+            ties,
             trading_house,
             rescuer,
             routine,
             fighter,
+            animal,
             drive,
             abilities,
             seat,
@@ -116,14 +127,18 @@ impl From<Components> for Row {
             cart,
             placed: placed.map(|own| (own.piece.id.clone(), own.facing)),
             drawn: drawn.map(|by| by.0.stored()),
-            stocked_by: stocked_by.map(|by| (by.keeper.stored(), by.since)),
+            stocked_by: stocked_by.map(|by| (by.shop.stored(), by.since)),
             bag,
             purse: purse.map(|purse| purse.0),
             shop: shop.map(Into::into),
+            keeps_shop: keeps_shop.map(|by| by.0.stored()),
+            calling,
+            ties,
             trading_house: trading_house.map(Into::into),
             rescuer: rescuer.is_some(),
             routine,
             fighter: fighter.map(Into::into),
+            animal: animal.map(Into::into),
             drive: drive.map(Into::into),
             abilities: abilities.map(Into::into),
             seat,
@@ -159,6 +174,7 @@ impl Row {
             &mut self.shed_from,
             &mut self.inside,
             &mut self.drawn,
+            &mut self.keeps_shop,
         ] {
             id.iter_mut().for_each(&mut f);
         }
@@ -248,7 +264,9 @@ impl Population {
 
     /// Whether any body fights by the combat table and its kind's record.
     pub(in crate::explore) fn needs_combat(&self) -> bool {
-        self.rows.iter().any(|(_, r)| r.fighter.is_some())
+        self.rows
+            .iter()
+            .any(|(_, r)| r.fighter.is_some() || r.animal.is_some())
     }
 
     /// Whether any body lives by the vitals laws.
@@ -289,6 +307,9 @@ impl Population {
             }
             if let Some(fighter) = &mut row.fighter {
                 fighter.resolve(fighters?)?;
+            }
+            if let Some(animal) = &mut row.animal {
+                animal.resolve(fighters?)?;
             }
             if let Some(drive) = &mut row.drive {
                 drive.resolve(fighters?)?;
@@ -360,8 +381,13 @@ impl Row {
         tick: u64,
         pieces: &BTreeMap<String, Arc<Piece>>,
     ) -> Option<Components> {
-        if self.trading_house.is_some() || self.rescuer {
-            // One of the two with its money and nothing else: no place, no body and no shop.
+        if self.shop.is_some() || self.trading_house.is_some() || self.rescuer {
+            // One of the three with its money and nothing else: no place, no body and no other.
+            let shop = Row {
+                shop: self.shop.clone(),
+                purse: self.purse,
+                ..Row::default()
+            };
             let house = Row {
                 trading_house: self.trading_house.clone(),
                 purse: self.purse,
@@ -372,10 +398,14 @@ impl Row {
                 purse: self.purse,
                 ..Row::default()
             };
-            if self != house && self != rescuer {
+            if self != shop && self != house && self != rescuer {
                 return None;
             }
             return Some(Components {
+                shop: match self.shop {
+                    Some(shop) => Some(shop.restore(surface, tick)?),
+                    None => None,
+                },
                 trading_house: match self.trading_house {
                     Some(house) => Some(house.restore()?),
                     None => None,
@@ -430,7 +460,7 @@ impl Row {
             placed.is_some(),
         ];
         let things = things.into_iter().filter(|&is| is).count();
-        let (knowledge, sightings) = if things > 0 {
+        let (knowledge, sightings, animal) = if things > 0 {
             if things > 1
                 || self.item.is_none() && self.shed_from.is_some()
                 || self.cart.is_none() && self.drawn.is_some()
@@ -441,18 +471,48 @@ impl Row {
                 || self.appraiser.is_some()
                 || self.bag.is_some()
                 || self.purse.is_some()
-                || self.shop.is_some()
+                || self.keeps_shop.is_some()
+                || self.calling.is_some()
+                || self.ties.is_some()
                 || self.routine.is_some()
                 || fighter.is_some()
+                || self.animal.is_some()
                 || self.abilities.is_some()
                 || self.metabolism.is_some()
             {
                 return None;
             }
-            (None, None)
+            (None, None, None)
+        } else if let Some(record) = self.animal {
+            let own = fighter.as_ref()?;
+            if !own.is_animal()
+                || self.shed_from.is_some()
+                || self.drawn.is_some()
+                || self.knowledge.is_some()
+                || self.routine.is_some()
+                || self.drive.is_some()
+                || self.seat.is_some()
+                || self.attention.is_some()
+                || self.appraiser.is_some()
+                || self.shop.is_some()
+                || self.purse.is_some()
+                || !self.motion.as_ref()?.valid_for(area)
+            {
+                return None;
+            }
+            let animal = record.restore(area, tick, own.alive())?;
+            if own.kind() != &CombatantKind::Animal(animal.law.id.clone()) {
+                return None;
+            }
+            let sightings = match self.sightings {
+                Some(seen) => Some(seen.rebuild(ids, surface, tick)?),
+                None => None,
+            };
+            (None, sightings, Some(animal))
         } else {
             if self.shed_from.is_some()
                 || self.drawn.is_some()
+                || fighter.as_ref().is_some_and(Fighter::is_animal)
                 || !self.motion.as_ref()?.valid_for(area)
             {
                 return None;
@@ -468,6 +528,7 @@ impl Row {
                     tick,
                 )?),
                 Some(self.sightings?.rebuild(ids, surface, tick)?),
+                None,
             )
         };
         // A drive moves a body and strikes with it.
@@ -519,13 +580,13 @@ impl Row {
         let stocked_by = match self.stocked_by {
             Some((_, since)) if since > tick => return None,
             Some((raw, since)) => Some(StockedBy {
-                keeper: ids.live_id(raw)?,
+                shop: ids.live_id(raw)?,
                 since,
             }),
             None => None,
         };
-        let shop = match self.shop {
-            Some(record) => Some(record.restore()?),
+        let keeps_shop = match self.keeps_shop {
+            Some(raw) => Some(KeepsShop(ids.live_id(raw)?)),
             None => None,
         };
         Some(Components {
@@ -545,6 +606,7 @@ impl Row {
                 None => None,
             },
             fighter,
+            animal,
             drive,
             seat: self.seat,
             attention: self.attention,
@@ -553,7 +615,10 @@ impl Row {
             felled: None,
             bag: self.bag,
             purse: self.purse.map(Purse),
-            shop,
+            shop: None,
+            keeps_shop,
+            calling: self.calling,
+            ties: self.ties,
             trading_house: None,
             rescuer: None,
             carried_by,
@@ -575,10 +640,12 @@ fn validate_links(rows: &[(PersistentId, Components)], control: Control) -> Opti
     let mut carried = BTreeMap::new();
     let mut money = 0u64;
     let mut pullers = BTreeSet::new();
+    let mut kept = BTreeSet::new();
     let holders: BTreeSet<_> = rows
         .iter()
         .filter_map(|(_, c)| c.inside.map(|i| i.0))
         .collect();
+    let person = |p: &Components| is_person(p.fighter.as_ref(), || p.routine.is_some());
     for (id, parts) in rows {
         // An empty sack would never go away.
         if parts.sack.is_some() && !holders.contains(id) {
@@ -586,11 +653,23 @@ fn validate_links(rows: &[(PersistentId, Components)], control: Control) -> Opti
         }
         if let Some(Purse(held)) = parts.purse {
             money = money.checked_add(held)?;
-        } else if parts.shop.is_some() {
+        }
+        if parts.shop.is_some() || parts.trading_house.is_some() || parts.rescuer.is_some() {
+            continue;
+        }
+        if (parts.calling.is_some() || parts.ties.is_some()) && !person(parts) {
             return None;
         }
-        if parts.trading_house.is_some() || parts.rescuer.is_some() {
-            continue;
+        if let Some(KeepsShop(shop)) = parts.keeps_shop {
+            let store = live.get(&shop).and_then(|s| s.shop.as_ref())?;
+            let alive = parts.fighter.as_ref().is_none_or(Fighter::alive);
+            if *id == control.0
+                || !person(parts)
+                || !kept.insert(shop)
+                || (alive && store.vacant_since.is_some())
+            {
+                return None;
+            }
         }
         let place = Place::of(parts).ok()?;
         if parts.item.is_none() && !matches!(place, Place::Ground(..)) {
@@ -635,11 +714,19 @@ fn validate_links(rows: &[(PersistentId, Components)], control: Control) -> Opti
     if rows.iter().filter(|(_, c)| c.rescuer.is_some()).count() > 1 {
         return None;
     }
-    let person = |p: &Components| is_person(p.fighter.as_ref(), || p.routine.is_some());
     for (observer, parts) in rows {
         let Some(seen) = &parts.sightings else {
             continue;
         };
+        if parts.animal.is_some()
+            && (seen.things_after(None).next().is_some()
+                || seen
+                    .records
+                    .values()
+                    .any(|k| !matches!(k.state, Seen::Carried)))
+        {
+            return None;
+        }
         let mut things = seen.things_after(None);
         if things.any(|(_, id)| live.get(&id).is_none_or(|p| p.placed.is_none())) {
             return None;

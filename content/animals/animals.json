@@ -1,0 +1,43 @@
+{
+  "$schema": "../schemas/animals.schema.json",
+  "version": 1,
+  "records": [
+    {
+      "id": "rabbit",
+      "name": "ウサギ",
+      "body": {
+        "walk_radius_units": 160,
+        "struck_radius_units": 224,
+        "height_units": 448,
+        "longest_units": 448,
+        "solid": true
+      },
+      "hp_points": 5,
+      "layers": [
+        {
+          "of": "flesh",
+          "depth_hundredths_mm": 120
+        }
+      ],
+      "attack": {
+        "power_points": 1,
+        "form": {
+          "width_mm": 12,
+          "thickness_mm": 4
+        },
+        "of": "bone"
+      },
+      "diet": "grass",
+      "nerve_points": 100,
+      "sight_units": 10240,
+      "run_mm_per_second": 6000,
+      "breath_seconds": 10,
+      "grip_mm_per_second_squared": 20000,
+      "remains": {
+        "item": "raw_meat",
+        "least_count": 1,
+        "most_count": 1
+      }
+    }
+  ]
+}

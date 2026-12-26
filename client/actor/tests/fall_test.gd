@@ -486,4 +486,4 @@ func _a_run_may_be_dropped_at_any_time() -> String:
 		if i % 4 != 0:
 			run.stop()
 			run.stop()
-	return ""
+	return "" if Run.active == 0 else "%d fall workers still active after dropping runs" % Run.active

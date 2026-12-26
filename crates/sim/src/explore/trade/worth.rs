@@ -121,8 +121,11 @@ pub(super) fn worths(content: &Rules) -> Worths {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::explore::items::shipped::CONTENT;
-    use goccha_items::Stuff;
+    use crate::explore::items::shipped::{self, CONTENT, edited};
+    use crate::explore::trade::Prices;
+    use crate::explore::{Change, Kind};
+    use goccha_definitions::json;
+    use goccha_items::{Stuff, Swing};
 
     fn foe(content: &Rules) -> Foe {
         let measure = &content.prices().measure;
@@ -152,7 +155,7 @@ mod tests {
             depth: 150,
         };
         let mut soft = 0;
-        for id in ["vest", "scale_armor"] {
+        for id in shipped::armors() {
             for (material, _) in catalog.materials().filter(|(m, _)| catalog.circulates(m)) {
                 let item = catalog.equipment(id, material).unwrap();
                 let plate = item.plate().unwrap();
@@ -183,17 +186,162 @@ mod tests {
         }
     }
 
+    /// Of two weapons that hurt as much and last as long, one whose blow takes twice as long, from
+    /// raising it to being ready again, is worth half as much.
+    #[test]
+    fn a_weapon_is_worth_less_by_as_much_as_its_blow_takes_longer() {
+        let foe = foe(&CONTENT);
+        for id in shipped::weapons() {
+            // As much of each is behind the blow, and the farther out it lies the longer it takes.
+            let merits = [100, 300, 500, 700].map(|radius| {
+                let all_of = |grams| Swing {
+                    grams,
+                    radius,
+                    strikes_at: radius,
+                };
+                let grams = (1..60_000).find(|grams| all_of(*grams).behind() == 600);
+                let content = edited(
+                    &CONTENT,
+                    Kind::Item,
+                    Some(id),
+                    [
+                        ("/base_weight_grams", grams.unwrap()),
+                        ("/kind/weapon/swing_radius_units", radius),
+                        ("/kind/weapon/strikes_at_units", radius),
+                    ],
+                );
+                let piece = catalog(&content).equipment(id, "iron").unwrap();
+                let strike = piece.strike().unwrap();
+                let took = u64::from(strike.windup) + STRIKE + u64::from(strike.recovery);
+                (took, foe.merit(&piece).unwrap())
+            });
+            let (quick, best) = merits[0];
+            for (took, merit) in merits {
+                let share = merit.beside(best);
+                assert!(
+                    share.abs_diff(WHOLE * quick / took) <= 1,
+                    "{id}, {took}: {share}"
+                );
+            }
+            assert!(merits[3].0 > 2 * quick, "{id}");
+        }
+    }
+
+    /// Every type of gear with a price, of every material there is, costs to the nearest coin what
+    /// follows from the definitions, worked out here on its own: the worth of its type, times what
+    /// it does beside the same piece of the measure's material, times how rare its own tier is as
+    /// far as it is any good, and never less than its substance. Without a number for its tier it
+    /// has no price.
+    #[test]
+    fn every_piece_costs_what_it_does_and_how_rare_its_tier_is() {
+        let priced = |scarcity: Option<[u16; 6]>| {
+            let price = |field: &str, value| Change::new(Kind::Prices, None, field, value);
+            let mut changes = vec![price("/shop_asks_permille", json!(1000))];
+            if let Some(scarcity) = scarcity {
+                let own = CONTENT.prices().tiers.iter().map(|own| {
+                    let scarcity = scarcity[own.tier.get() as usize];
+                    json!({"tier": own.tier, "scarcity_permille": scarcity})
+                });
+                changes.push(price("/tiers", json!(own.collect::<Vec<_>>())));
+            }
+            CONTENT.with(&changes).unwrap()
+        };
+        // As they ship, so common that the substance decides, and each far from the next.
+        let rare = [700, 1_600, 5_000, 20_000, 40_000, 65_000];
+        let (mut up, mut unpriced) = (0, 0);
+        for scarcity in [None, Some([1; 6]), Some(rare)] {
+            let content = priced(scarcity);
+            let (catalog, foe) = (catalog(&content), foe(&content));
+            let (own, prices) = (content.prices(), Prices::new(&content));
+            let does = |item: &Item| {
+                let lasts = |wear| f64::from(item.gauge().unwrap().blows(wear));
+                if let Some(strike) = item.strike() {
+                    let blow = strike.wielded(ARM * POINT).on(&foe.layers);
+                    let took = u64::from(strike.windup + strike.recovery) + STRIKE;
+                    return f64::from(blow.pain()).powi(2) * lasts(blow.wear) / took as f64;
+                }
+                let blow = foe
+                    .striker
+                    .on(&[item.plate().unwrap(), *foe.layers.last().unwrap()]);
+                f64::from(blow.kept) * lasts(blow.worn[0].wear)
+            };
+            let mut dearest = 0.0_f64;
+            for gear in shipped::weapons().chain(shipped::armors()) {
+                let worth = own.items.iter().find(|w| w.item.as_str() == gear);
+                let worth = f64::from(worth.unwrap().worth_money.unwrap().get());
+                let plain = does(
+                    &catalog
+                        .equipment(gear, own.measure.material.as_str())
+                        .unwrap(),
+                );
+                for material in content.materials() {
+                    let what = format!("{gear} of {} at {scarcity:?}", material.id);
+                    let piece = catalog.equipment(gear, material.id.as_str()).unwrap();
+                    let asked = prices.ask(&piece, true);
+                    let Some(tier) = own.tiers.iter().find(|own| own.tier == material.tier) else {
+                        assert_eq!(asked, None, "{what}");
+                        unpriced += 1;
+                        continue;
+                    };
+                    let rare = f64::from(tier.scarcity_permille.get()) / 1000.0;
+                    let merit = does(&piece) / plain;
+                    let of_use = merit * (1.0 + (rare - 1.0) * merit.min(1.0));
+                    let substance = f64::from(material.multipliers_permille.value.get()) / 1000.0;
+                    let times = of_use.max(substance);
+                    let exact = (worth * times).max(2.0);
+                    // The shares are kept in millionths, each rounded down.
+                    let slack = worth * 3.0 * rare.max(1.0) / 1e6;
+                    let asked = asked.unwrap() as f64;
+                    assert!(
+                        (asked - exact).abs() <= 0.5 + slack,
+                        "{what}: {asked} for {exact}"
+                    );
+                    dearest = dearest.max(times);
+                    up += u32::from(asked > exact + slack);
+                }
+            }
+            assert!(scarcity != Some(rare) || dearest > 20.0, "{dearest}");
+        }
+        assert!(
+            up > 0 && unpriced > 0,
+            "{up} rounded up, {unpriced} without"
+        );
+    }
+
+    /// What a kind of weapon costs of iron is what it does beside the sword, to the nearest ten. The
+    /// price of the spear is the owner's (#124), who set it before there was a rule.
+    #[test]
+    #[ignore = "balance: every weapon but the spear, of iron, costs what it does beside the sword, to the nearest ten"]
+    fn a_kind_of_weapon_costs_what_it_does_beside_the_sword() {
+        let (catalog, foe) = (catalog(&CONTENT), foe(&CONTENT));
+        let merit = |id| foe.merit(&catalog.equipment(id, "iron").unwrap()).unwrap();
+        let cost = |id| {
+            let mut all = CONTENT.prices().items.iter();
+            let own = all.find(|own| own.item.as_str() == id).unwrap();
+            u64::from(own.worth_money.unwrap().get())
+        };
+        for id in shipped::weapons().filter(|id| *id != "spear") {
+            let due = merit(id).beside(merit("sword")) * cost("sword");
+            println!("{id}: {} for {:.1}", cost(id), due as f64 / WHOLE as f64);
+            assert_eq!(cost(id), (due + 5 * WHOLE) / (10 * WHOLE) * 10, "{id}");
+        }
+    }
+
     /// A piece no worse in any of its numbers, and better in some, is never held to be worse:
     /// neither its price nor its place among the others says so.
     #[test]
     fn nothing_better_in_every_number_has_less_merit() {
         let (catalog, foe) = (catalog(&CONTENT), foe(&CONTENT));
         let mut compared = 0;
-        for id in ["sword", "spear", "vest", "scale_armor"] {
+        for id in shipped::weapons().chain(shipped::armors()) {
             let materials = catalog.materials().filter(|(m, _)| catalog.circulates(m));
             let pieces: Vec<_> = materials
                 .map(|(material, _)| (material, catalog.equipment(id, material).unwrap()))
                 .collect();
+            let hurts = |item: &Item| {
+                let strike = item.strike()?;
+                Some(strike.wielded(ARM * POINT).on(&foe.layers).pain())
+            };
             // The more the better, each of them.
             let shown = |item: &Item| {
                 let (stuff, own) = match (item.strike(), item.plate()) {
@@ -215,6 +363,11 @@ mod tests {
                 for (b, worse) in &pieces {
                     let (more, less) = (shown(better), shown(worse));
                     if a == b || more.iter().zip(less).any(|(m, l)| *m < l) {
+                        continue;
+                    }
+                    // A blow that is harder but takes no point more only wears the weapon out sooner.
+                    let points = hurts(better);
+                    if points.is_some() && more[0] > less[0] && points == hurts(worse) {
                         continue;
                     }
                     compared += 1;

@@ -1,21 +1,21 @@
 extends RefCounted
-## The protagonist's body with what it wears, drawn from the composed cells of
-## worn_looks.json (tools/art/wear.py) and skinned to the rig's skeleton with the motion
-## meta's contract, as v1 drew an armoured figure (voxel_compositor.gd build_skinned_mesh
-## @ ba6af630). The baked body is hidden; the face overlay stays (#138, #144).
+## The protagonist's body with what it wears, drawn from the cells of worn_looks.json (tools/art/wear.py)
+## and the faces of worn_piece.gd's files, skinned to the rig's skeleton with the motion meta's contract, as
+## v1 drew an armoured figure (voxel_compositor.gd build_skinned_mesh @ ba6af630). The baked body is
+## hidden; the face overlay stays (#138, #144).
 ##
-## A look is chosen only by the public appearance key of the worn body item ("" for none), and
-## dye() gives it the colours of the item's material once that is known.
+## A piece is chosen only by the public appearance key of the worn item, and dye() gives it the colours of the
+## item's material once that is known.
 ## Faces between cells of one skin segment are dropped; across segments they stay as caps.
-## Body colours reuse the baked body's materials, armour colours the floor model's materials
-## (ItemLook.mesh), so one item looks the same on the floor and on the body.
+## Body colours reuse the baked body's materials, a piece's colours the floor model's (worn_paint.gd).
 
-const BrokenLook := preload("res://explore/broken_look.gd")
-const BrokenShape := preload("res://explore/broken_shape.gd")
-const ItemLook := preload("res://explore/item_look.gd")
 const LookSurfaces := preload("res://actor/look_surfaces.gd")
+const WornPaint := preload("res://actor/worn_paint.gd")
+const WornPiece := preload("res://actor/worn_piece.gd")
 const DATA := "res://actor/worn_looks.json"
 const ARM_BONES := {"l": ["arm_l_up", "arm_l_lo", "hand_l"], "r": ["arm_r_up", "arm_r_lo", "hand_r"]}
+## The numbers of a cell in a look: its place, material, region and kind (WornPiece.Kind).
+const STRIDE := 6
 
 ## The materials of composed characters by name, so every mesh of one colour shares one.
 static var _mixed: Dictionary = {}
@@ -34,12 +34,12 @@ static func has_look(key: String) -> bool:
 	return (data().looks as Dictionary).has(key)
 
 
-## Adds a look composed at run time (character_parts.gd composed()) under `key`: `cells` as in
+## Adds a body composed at run time (character_parts.gd composed()) under `key`: `cells` as in
 ## worn_looks.json, `materials` its own list of names "rgb/<rrggbb>/<roughness>/<metallic>", of which
-## `skin` colours the lids and `neck` the neck plug. The arms stay where the bare body has them.
+## `skin` colours the lids and `neck` the neck plug.
 static func add_look(key: String, composed: Dictionary) -> void:
 	var looks: Dictionary = data().looks
-	looks[key] = composed.merged({"room": [0, 0], "fit": looks[""].fit})
+	looks[key] = composed.merged({"fit": looks[""].fit})
 
 
 ## The names the look's cells number their materials by.
@@ -53,44 +53,28 @@ static func lids(key: String, baked: Mesh) -> Material:
 	return _material(skin, baked) if skin != "" else null
 
 
-## Cells each arm moved out ([left, right]), which the arm bones follow.
-static func room(key: String) -> Vector2i:
-	var pair: Array = data().looks[key].room
-	return Vector2i(int(pair[0]), int(pair[1]))
-
-
-## The look's cells as cell -> [material, region].
+## The cells of a body, without anything worn over it, as cell -> [material, region, kind].
 static func cells(key: String) -> Dictionary:
 	return unpacked(data().looks[key].cells)
 
 
 static func unpacked(flat: Array) -> Dictionary:
 	var out := {}
-	for i in range(0, flat.size(), 5):
-		out[Vector3i(int(flat[i]), int(flat[i + 1]), int(flat[i + 2]))] = [int(flat[i + 3]), int(flat[i + 4])]
+	for i in range(0, flat.size(), STRIDE):
+		out[Vector3i(int(flat[i]), int(flat[i + 1]), int(flat[i + 2]))] = [int(flat[i + 3]), int(flat[i + 4]), int(flat[i + 5])]
 	return out
 
 
-## The same without what breaks off the armour. Where the armour stood in place of the clothes, they
-## are back, so that nothing opens the body.
-static func broken_cells(key: String) -> Dictionary:
-	var left := cells(key)
-	var bare := cells("")
-	var names: Array = data().materials
-	var armour := left.keys().filter(func(cell: Vector3i) -> bool: return str(names[left[cell][0]]).get_slice("/", 0) == key)
-	# As the floor model stands: up is y, the front is z.
-	var stood := func(cell: Vector3i) -> Vector3: return Vector3(cell.x, cell.z, -cell.y - 1)
-	var box := AABB(stood.call(armour[0]), Vector3.ONE)
-	for cell: Vector3i in armour:
-		box = box.merge(AABB(stood.call(cell), Vector3.ONE))
-	for cell: Vector3i in armour:
-		if not BrokenShape.lost(stood.call(cell) + Vector3.ONE * 0.5, box):
-			continue
-		if bare.has(cell):
-			left[cell] = bare[cell]
-		else:
-			left.erase(cell)
-	return left
+## Of those what is drawn under `worn` (worn_piece.gd).
+static func under(key: String, worn: Array) -> Dictionary:
+	return WornPiece.under(cells(key), worn, data().hair_tuck)
+
+
+## The surfaces of the body `key` in `worn`, for committed(). May run beside the main thread, with the `doc` of
+## data() and the look itself in place of its key.
+static func surfaces(look: Dictionary, worn: Array, doc: Dictionary, contract: RefCounted, bone_index: Dictionary) -> Dictionary:
+	var neck: int = look.get("materials", doc.materials).find(str(look.get("neck", "body/" + str(doc.neck_plug.color))))
+	return LookSurfaces.of(unpacked(look.cells), neck, doc, contract, bone_index, worn)
 
 
 ## Bone name -> bind index of `skin`. A skinned mesh's bone numbers index the skin's binds,
@@ -105,38 +89,39 @@ static func binds(skin: Skin, skeleton: Skeleton3D) -> Dictionary:
 	return out
 
 
-## The skinned mesh of a look, in the baked body's space, numbering bones by `bone_index`
-## (binds() of the skin it is drawn with), with what is left of the armour if it is broken.
-static func mesh(key: String, broken: bool, contract: RefCounted, bone_index: Dictionary, baked: Mesh) -> ArrayMesh:
-	var doc := data()
-	var names := materials(key)
-	var neck := names.find(str(doc.looks[key].get("neck", "body/" + str(doc.neck_plug.color))))
-	var surfaces := LookSurfaces.of(broken_cells(key) if broken else cells(key), neck, doc, contract, bone_index)
-	return committed(surfaces, names, baked)
-
-
-## The mesh of surfaces built by look_surfaces.gd, their materials numbered by `names`.
-static func committed(surfaces: Dictionary, names: Array, baked: Mesh) -> ArrayMesh:
+## The skinned mesh of surfaces(), in the baked body's space: the body's by their numbers in `names`, then those
+## of what is worn, whose paint dye() puts on.
+static func committed(made: Dictionary, names: Array, baked: Mesh) -> ArrayMesh:
 	var built := ArrayMesh.new()
-	var order := surfaces.keys()
-	order.sort()
-	for material: int in order:
-		built.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surfaces[material].arrays())
+	var order := made.keys()
+	order.sort_custom(func(a: Variant, b: Variant) -> bool: return a < b if typeof(a) == typeof(b) else a is int)
+	for key: Variant in order:
+		built.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, made[key].arrays())
 		var at := built.get_surface_count() - 1
-		built.surface_set_name(at, str(names[material]))
-		built.surface_set_material(at, _material(str(names[material]), baked))
+		built.surface_set_name(at, str(names[key]) if key is int else key)
+		if key is int:
+			built.surface_set_material(at, _material(str(names[key]), baked))
 	return built
 
 
-## Gives the armour of the look `key` on `body` the colours of `material`, "" for one its observer
-## does not know, and the look of a broken piece where it is one. Every surface is set anew, so
-## nothing of what was worn before stays.
-static func dye(body: MeshInstance3D, key: String, material: String, broken: bool) -> void:
+## The key of the piece a surface of a committed() mesh is of, "" for the body's own.
+static func piece_of(surface: String) -> String:
+	var source := surface.get_slice("/", 0)
+	return "" if source in ["body", "rgb"] else source
+
+
+## Gives each piece that `body` wears the colours of its material, "" for one its observer does not know, and
+## the look of a broken piece where it is one: `materials` and `worn` by the pieces' keys. Every surface is
+## set anew, so nothing of what was worn before stays.
+static func dye(body: MeshInstance3D, materials: Dictionary, worn: Array) -> void:
+	var broken := {}
+	for one: Array in worn:
+		broken[one[0]] = one[1]
 	for surface in body.mesh.get_surface_count():
 		var name := (body.mesh as ArrayMesh).surface_get_name(surface)
-		var dyed := (material != "" or broken) and name.get_slice("/", 0) == key
-		var paint := _named(name, ItemLook.mesh(key, material)) if dyed else null
-		body.set_surface_override_material(surface, BrokenLook.on_body(paint) if broken and dyed else paint)
+		var key := piece_of(name)
+		body.set_surface_override_material(surface, null if key == "" else WornPaint.of(
+			WornPiece.of(key).model, name.get_slice("/", 1).split(","), materials.get(key, ""), broken[key]))
 
 
 ## The baked body's skin with the arm bones bound where the arms were moved out, so the moved
@@ -158,8 +143,7 @@ static func skin(baked: Skin, skeleton: Skeleton3D, arm_room: Vector2i) -> Skin:
 	return fitted
 
 
-## "body/<colour>" is the baked body's vox_<colour>; "<key>/<colour>" the floor model's, of a
-## material nobody has told; "rgb/<rrggbb>/<roughness>/<metallic>" a baked body material in that
+## "body/<colour>" is the baked body's vox_<colour>; "rgb/<rrggbb>/<roughness>/<metallic>" a baked body material in that
 ## colour.
 static func _material(name: String, baked: Mesh) -> Material:
 	var source := name.get_slice("/", 0)
@@ -172,14 +156,4 @@ static func _material(name: String, baked: Mesh) -> Material:
 			mixed.metallic = float(name.get_slice("/", 3))
 			_mixed[name] = mixed
 		return _mixed[name]
-	return _named(name, baked if source == "body" else ItemLook.mesh(source, ""))
-
-
-static func _named(name: String, from: Mesh) -> Material:
-	var colour := name.get_slice("/", 1)
-	for surface in from.get_surface_count():
-		var material := from.surface_get_material(surface)
-		if material != null and material.resource_name in [colour, "vox_" + colour]:
-			return material
-	push_error("WornBody: no material %s" % name)
-	return null
+	return WornPaint.named(name.get_slice("/", 1), baked)
