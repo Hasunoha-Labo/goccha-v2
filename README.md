@@ -6,6 +6,8 @@ goccha-v2 is a **voxel simulation adventure built around a world model**, curren
 
 The world model is the game's executable simulation. Rust advances the world using an entity component system. Godot renders what the player can observe. Both a headless test and a player walking through town use the same simulation rules.
 
+![A person in a red cape walks up a cobbled street between tiled houses. A resident stands on the pavement.](docs/images/town.jpg)
+
 ## Run the game
 
 Use an Apple silicon Mac or x86-64 Linux with Git, rustup, Python 3.11 or newer, curl and a C linker. On macOS install the Xcode Command Line Tools. The toolchain file selects Rust 1.94.0.
@@ -31,8 +33,8 @@ Start in [the schedule planner](crates/sim/residents/src/lib.rs). It requests a 
 
 | Directory | What it does |
 | --- | --- |
-| [crates/map](crates/map/) | Generates the region from a seed. |
-| [crates/sim](crates/sim/) | Updates residents, items, combat and persistent world state. |
+| [crates/sim](crates/sim/) | [Generates the region from a seed](crates/sim/src/explore/surface/plan.rs) and updates residents, items, combat and persistent world state. |
+| [crates/map](crates/map/) | Defines the map file format, checks drawn maps and decides which tiles can be walked. |
 | [crates/water](crates/water/) and [crates/rock](crates/rock/) | Compute how water flows and how underground rock walls are shaped. |
 | [crates/lab](crates/lab/) | Compares balance changes by running battles without a screen. |
 | [content](content/) | Defines game data, including residents and dungeon contents. |
